@@ -98,9 +98,9 @@ const config = {
             position: 'left',
           },
           {
-            // Current vibeD release. Bump on release.
-            href: `${GH}/vibeD/releases`,
-            label: 'v0.6.0',
+            // Current release, shown left of the GitHub link. Bump on release.
+            href: 'https://github.com/vibed-project/vibeD/releases',
+            label: 'v0.6.1',
             position: 'right',
           },
           {
