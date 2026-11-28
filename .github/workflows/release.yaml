@@ -26,6 +26,10 @@ jobs:
           - { image: vibed-controller,            dockerfile: cmd/vibed-controller/Dockerfile }
           - { image: vibed-router,                dockerfile: cmd/vibed-router/Dockerfile }
           - { image: vibed-workerd-loader,        dockerfile: cmd/vibed-workerd-loader/Dockerfile }
+          # Egress control (values-production.yaml enables it): the proxy and its
+          # authz helper must ship with every release or that install can't pull.
+          - { image: vibed-egress-authz,          dockerfile: cmd/vibed-egress-authz/Dockerfile }
+          - { image: vibed-egress-proxy,          dockerfile: deploy/egress-proxy/Dockerfile }
           - { image: vibed-runner-node,           dockerfile: templates/node-24/Dockerfile }
           - { image: vibed-runner-python,         dockerfile: templates/python-313/Dockerfile }
           - { image: vibed-template-go-123,       dockerfile: templates/go-123/Dockerfile }

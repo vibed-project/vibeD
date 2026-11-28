@@ -4,7 +4,7 @@ All notable changes to vibeD are recorded here. The format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); each release is also a signed
 git tag, and the Helm chart's `appVersion` tracks the release.
 
-## Unreleased (v0.6.1)
+## v0.6.1 — 2026-11-28
 
 A security patch: it completes three of the v0.6.0 fixes that were partial, and
 closes two authorization gaps and a fast-lane cleanup gap.
@@ -50,6 +50,11 @@ closes two authorization gaps and a fast-lane cleanup gap.
   `docs/` overrides `tinypool` to `>=2.1.2`.
 
 ### Changed
+- `values-production.yaml` no longer pins the server image to `v0.4.2`, a tag
+  three releases old and in a format the pipeline doesn't publish. Every image
+  now defaults to the chart's `appVersion`. Release builds now also publish the
+  `vibed-egress-authz` and `vibed-egress-proxy` images that the production
+  values' `egressControl` needs.
 - `agentAuth.require` now defaults to `true`, so the agent's control API fails
   closed if no token is configured. With `agentAuth.autoGenerate` (the default)
   a token is always present. If you manage the Secret yourself, create it in both
