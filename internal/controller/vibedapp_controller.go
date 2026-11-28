@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
@@ -329,7 +330,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		// Drop (and cancel) any in-flight inject; its result has no app to
 		// drive anymore.
 		r.injects.forget(app.UID)
-		return reconcile.Result{}, nil
+		return r.finalizeFastLane(ctx, &app)
 	}
 
 	// Snapshot status so we only patch if something changed.
@@ -364,6 +365,15 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	// into one deploy step handled separately from the general-lane state
 	// machine below.
 	if isWorkerdFastLane(&app) {
+		// The worker lives outside Kubernetes (a script on the loader's disk),
+		// so nothing cascades on delete: hold the CR with a finalizer until
+		// the worker is unloaded, or a deleted app keeps serving.
+		if r.FastLane != nil && !controllerutil.ContainsFinalizer(&app, FastLaneFinalizer) {
+			controllerutil.AddFinalizer(&app, FastLaneFinalizer)
+			if err := r.Update(ctx, &app); err != nil {
+				return reconcile.Result{}, client.IgnoreNotFound(err)
+			}
+		}
 		return r.reconcileFastLane(ctx, &app, before)
 	}
 
@@ -608,6 +618,31 @@ func isWorkerdFastLane(app *vibedv1.VibedApp) bool {
 // script to the loader, record the returned target, publish the route. There's
 // no Claiming/Starting — workerd is always running, so a successful deploy is
 // immediately Ready.
+// FastLaneFinalizer holds a fast-lane VibedApp's deletion until its worker has
+// been unloaded from the shared workerd runtime.
+const FastLaneFinalizer = "vibed.dev/fastlane-worker"
+
+// finalizeFastLane unloads a deleted fast-lane app's worker and then releases
+// the finalizer. Apps without the finalizer (general lane, or pre-upgrade fast
+// lane apps) are left to Kubernetes. A Remove failure is returned so
+// controller-runtime retries with backoff; the CR stays visible (Terminating)
+// meanwhile, which is the honest state — the worker is still loaded.
+func (r *Reconciler) finalizeFastLane(ctx context.Context, app *vibedv1.VibedApp) (reconcile.Result, error) {
+	if !controllerutil.ContainsFinalizer(app, FastLaneFinalizer) {
+		return reconcile.Result{}, nil
+	}
+	if r.FastLane != nil {
+		if err := r.FastLane.Remove(ctx, app); err != nil {
+			return reconcile.Result{}, fmt.Errorf("unload fast-lane worker for deleted app: %w", err)
+		}
+	}
+	controllerutil.RemoveFinalizer(app, FastLaneFinalizer)
+	if err := r.Update(ctx, app); err != nil {
+		return reconcile.Result{}, client.IgnoreNotFound(err)
+	}
+	return reconcile.Result{}, nil
+}
+
 func (r *Reconciler) reconcileFastLane(ctx context.Context, app *vibedv1.VibedApp, before *vibedv1.VibedAppStatus) (reconcile.Result, error) {
 	requeueAfter := r.transitionalRequeueAfter(app)
 	// Steady state: nothing to do once Ready (a spec change bumps generation

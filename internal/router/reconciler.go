@@ -135,9 +135,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 
 	// Only Ready apps with a populated URL + routable upstream get a route.
 	// Anything else means the controller hasn't finished spinning up; ensure
-	// no stale route persists.
+	// no stale route persists. A Terminating app (held by a cleanup finalizer)
+	// stops serving as soon as its deletion starts, not when the CR is gone.
 	upstream := r.upstream(&app)
-	if app.Status.Phase != vibedv1.PhaseReady || app.Status.URL == "" || upstream == "" {
+	if app.DeletionTimestamp != nil || app.Status.Phase != vibedv1.PhaseReady || app.Status.URL == "" || upstream == "" {
 		if dErr := r.Caddy.DeleteRoute(ctx, id); dErr != nil {
 			return reconcile.Result{}, fmt.Errorf("delete stale route %s: %w", id, dErr)
 		}
