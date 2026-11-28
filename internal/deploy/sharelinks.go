@@ -10,6 +10,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/vibed-project/vibeD/internal/authz"
 	"github.com/vibed-project/vibeD/pkg/api"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
@@ -20,8 +21,13 @@ func (s *Service) CreateShareLink(ctx context.Context, owner, appID, password st
 	if s.ShareLinks == nil {
 		return nil, fmt.Errorf("share links require the sqlite store backend")
 	}
-	if _, err := s.Get(ctx, owner, appID); err != nil { // ownership-checked
+	app, err := s.Get(ctx, owner, appID) // ownership-checked
+	if err != nil {
 		return nil, err
+	}
+	if aerr := s.authorize(ctx, authz.ActionAppShare, app, owner); aerr != nil {
+		_ = s.record(ctx, "share.create", appID, "denied", aerr.Error())
+		return nil, aerr
 	}
 
 	tokenBytes := make([]byte, 32)
@@ -66,10 +72,36 @@ func (s *Service) ListShareLinks(ctx context.Context, owner, appID string, limit
 	if s.ShareLinks == nil {
 		return nil, fmt.Errorf("share links require the sqlite store backend")
 	}
-	if _, err := s.Get(ctx, owner, appID); err != nil {
+	app, err := s.Get(ctx, owner, appID)
+	if err != nil {
 		return nil, err
 	}
-	return s.ShareLinks.ListShareLinks(ctx, appID, limit, offset)
+	if aerr := s.authorize(ctx, authz.ActionAppShare, app, owner); aerr != nil {
+		return nil, aerr
+	}
+	links, err := s.ShareLinks.ListShareLinks(ctx, appID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	// Rows are keyed by app NAME, so links minted for an earlier app that used
+	// this name (and its creator's identity) would otherwise show up for the
+	// new owner. Hide anything older than the current app.
+	out := links[:0]
+	for _, l := range links {
+		if !linkPredatesApp(&l, app) {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+// linkPredatesApp reports whether a share link was minted before the current
+// app of that name existed, i.e. for a previous, deleted app. Deleting an app
+// revokes its links, but only best-effort; this makes a missed revoke harmless
+// instead of re-binding the old link to someone else's new app
+// (GHSA-ffr3-5qfr-3h2v).
+func linkPredatesApp(link *api.ShareLink, app *vibedv1.VibedApp) bool {
+	return !app.CreationTimestamp.IsZero() && link.CreatedAt.Before(app.CreationTimestamp.Time)
 }
 
 // RevokeShareLink revokes a token if owner owns the app it points at.
@@ -81,8 +113,13 @@ func (s *Service) RevokeShareLink(ctx context.Context, owner, token string) erro
 	if err != nil {
 		return err
 	}
-	if _, err := s.Get(ctx, owner, link.ArtifactID); err != nil {
+	app, err := s.Get(ctx, owner, link.ArtifactID)
+	if err != nil {
 		return err
+	}
+	if aerr := s.authorize(ctx, authz.ActionAppShare, app, owner); aerr != nil {
+		_ = s.record(ctx, "share.revoke", link.ArtifactID, "denied", aerr.Error())
+		return aerr
 	}
 	return s.ShareLinks.RevokeShareLink(ctx, token)
 }
@@ -111,6 +148,9 @@ func (s *Service) ResolveShareLink(ctx context.Context, token, password string) 
 
 	app := &vibedv1.VibedApp{}
 	if gerr := s.Client.Get(ctx, types.NamespacedName{Name: link.ArtifactID, Namespace: s.Namespace}, app); gerr != nil {
+		return nil, &api.ErrShareLinkNotFound{Token: token}
+	}
+	if linkPredatesApp(link, app) {
 		return nil, &api.ErrShareLinkNotFound{Token: token}
 	}
 	return app, nil

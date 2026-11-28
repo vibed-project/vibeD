@@ -315,10 +315,12 @@ func (s *Service) Deploy(ctx context.Context, req Request) (*Result, error) {
 	// caller must own it (or be an admin). Without this, deploying under a name
 	// someone else already used silently takes over their app — replacing its
 	// source and serving the attacker's code on the victim's URL — because
-	// nothing downstream compares owners. Apps with no recorded owner (legacy
-	// rows) stay open so this can't strand them.
+	// nothing downstream compares owners. The comparison is strict, matching
+	// Get: an app with no recorded owner is redeployable only by an
+	// unauthenticated caller (auth disabled, where every owner is "") or an
+	// admin — not by the first authenticated user who guesses its name.
 	callerRole := vibedauth.RoleFromContext(ctx)
-	if !isNew && existing.Spec.Owner != "" && existing.Spec.Owner != req.Owner && callerRole != "admin" {
+	if !isNew && existing.Spec.Owner != req.Owner && callerRole != "admin" {
 		aerr := &authz.DeniedError{
 			Action: authz.ActionAppDeploy,
 			Reason: "app is owned by another user",
@@ -333,7 +335,7 @@ func (s *Service) Deploy(ctx context.Context, req Request) (*Result, error) {
 	// describe every request as self-owned and blind any ownership-aware
 	// authorizer (e.g. the enterprise RBAC one) to a takeover attempt.
 	resourceOwner := req.Owner
-	if !isNew && existing.Spec.Owner != "" {
+	if !isNew {
 		resourceOwner = existing.Spec.Owner
 	}
 	if s.Authz != nil {

@@ -1,6 +1,8 @@
 package deploy
 
 import (
+	"github.com/vibed-project/vibeD/internal/authz"
+
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -138,6 +140,12 @@ func (s *Service) Rollback(ctx context.Context, owner, id string, version int) (
 	app, err := s.Get(ctx, owner, id) // ownership-checked
 	if err != nil {
 		return nil, err
+	}
+	// Get only asks the Authorizer for app.get; a reader (e.g. a teammate an
+	// RBAC policy lets see the app) must not be able to change what it serves.
+	if aerr := s.authorize(ctx, authz.ActionAppRollback, app, owner); aerr != nil {
+		_ = s.record(ctx, "rollback", id, "denied", aerr.Error())
+		return nil, aerr
 	}
 	history := loadVersions(app)
 	var target *VersionRecord
