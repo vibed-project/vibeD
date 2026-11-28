@@ -116,7 +116,7 @@ agentAuth:
   #    when NO token is configured, instead of serving it unauthenticated to the
   #    untrusted workload sharing the pod. With autoGenerate on a token is always
   #    present, so this is defense-in-depth. Health/info probes stay open.
-  require: false
+  require: true
 
 # -- Bring-your-own base-image validation. When enabled (default), the
 #    controller periodically boots-checks each warm-pool image (agent /info +
@@ -215,6 +215,11 @@ router:
 caddy:
   enabled: true
   replicaCount: 1
+  # -- Restrict Caddy's admin API (:2019, full route control) to vibed-router
+  #    with a NetworkPolicy. On by default; also implied by
+  #    networkPolicy.enabled. Only disable it if your CNI rejects
+  #    NetworkPolicy objects.
+  adminNetworkPolicy: true
   image:
     repository: caddy
     tag: "2-alpine"

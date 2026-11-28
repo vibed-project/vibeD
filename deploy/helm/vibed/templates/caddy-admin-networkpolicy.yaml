@@ -15,9 +15,13 @@ for the pods it selects... which is exactly why the second rule below
 re-permits 80/443 from everywhere. Without it, selecting the caddy pod for
 Ingress would default-deny all other ingress and take the data plane down.
 
-Enabled with networkPolicy.enabled (same switch as the sandbox policy).
+Rendered by DEFAULT (caddy.adminNetworkPolicy, independent of
+networkPolicy.enabled) so a default install doesn't hand route control to
+every pod in the cluster (GHSA-p8xq-3x87-39wr). It is harmless on its own: the
+data plane stays open, so it only ever narrows :2019. It needs a CNI that
+enforces NetworkPolicy; on one that doesn't, the admin API remains reachable.
 */ -}}
-{{- if .Values.networkPolicy.enabled }}
+{{- if and .Values.caddy.enabled (or .Values.networkPolicy.enabled .Values.caddy.adminNetworkPolicy) }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
