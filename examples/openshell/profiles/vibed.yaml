@@ -10,7 +10,7 @@
 # real key. The OpenShell supervisor swaps in the real key only on requests
 # that the policy allows.
 #
-#   openshell profile lint -f vibed.yaml
+#   openshell profile lint -f vibed.yaml     # needs a selected gateway
 #   openshell profile import -f vibed.yaml
 #   openshell provider create --name vibed --type vibed --credential VIBED_API_KEY
 id: vibed

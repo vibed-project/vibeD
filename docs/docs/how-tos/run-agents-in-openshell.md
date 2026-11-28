@@ -48,12 +48,13 @@ Then check the two things that depend on your setup:
 - **`binaries`.** OpenShell matches rules by the real path of the calling executable. The presets list `/usr/bin/claude` and `/usr/local/bin/claude`. If you run a different agent, or Claude Code lives somewhere else in your image, change the list.
 - **Port.** The presets assume HTTPS on `443`. For a plain-HTTP dev instance, change `port` to match.
 
-Validate the files locally. This needs no gateway:
+Validate the policy locally. This needs no gateway:
 
 ```bash
 openshell policy lint ./vibed-policy.yaml
-openshell profile lint -f examples/openshell/profiles/vibed.yaml
 ```
+
+`openshell profile lint -f examples/openshell/profiles/vibed.yaml` checks the provider profile too, but it needs a gateway selected (`openshell gateway select <name>`).
 
 ## 2. Register the vibeD provider
 

@@ -52,5 +52,5 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: Lint provider profile
-        run: openshell profile lint -f examples/openshell/profiles/vibed.yaml
+      # `openshell profile lint` needs a running gateway (v0.1.10), so the
+      # provider profile is not linted here.
