@@ -64,6 +64,24 @@ spec:
         runAsUser: 1000
         fsGroup: 1000
         seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Stage the control-API token from the Secret into a pod-private
+        # in-memory emptyDir. The runtime container (which runs user code) sees
+        # only the staged copy, and the agent deletes it before serving.
+        - name: stage-agent-token
+          image: {{ include "vibed.warmPoolImage" (dict "image" $cfg.image "root" $root) | quote }}
+          imagePullPolicy: IfNotPresent
+          command: ["vibed-agent", "stage-token", "/var/run/secrets/vibed-agent/token", "/run/vibed-agent/token"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits:   { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: agent-token-secret, mountPath: /var/run/secrets/vibed-agent, readOnly: true }
+            - { name: agent-token,        mountPath: /run/vibed-agent }
       containers:
         - name: runtime
           image: {{ include "vibed.warmPoolImage" (dict "image" $cfg.image "root" $root) | quote }}
@@ -82,22 +100,18 @@ spec:
             - { name: https_proxy, value: {{ $proxy | quote }} }
             - { name: no_proxy,    value: "localhost,127.0.0.1" }
             {{- end }}
-            # Bearer token for the agent control API (:9000). This reads a Secret
-            # of the same name in THIS (apps) namespace; the controller reads a
-            # separate Secret object of the same name in the release namespace, so
-            # create both with the SAME token value or injects 401. optional:true
-            # keeps installs without the Secret working (unauthenticated — dev /
-            # single-node). Create it to authenticate the control API against the
-            # untrusted workload that shares this pod's network namespace:
-            #   kubectl create secret generic {{ include "vibed.fullname" $root }}-agent-token \
-            #     --from-literal=token=$(openssl rand -hex 32) -n {{ $root.Values.namespaces.apps }}
-            # (the controller reads the same Secret in its own namespace).
-            - name: VIBED_AGENT_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "vibed.fullname" $root }}-agent-token
-                  key: token
-                  optional: true
+            # Bearer token for the agent control API (:9000), delivered as a
+            # FILE the agent reads once and deletes at startup — never as an env
+            # var. The user process runs as the same uid, and any env var here is
+            # readable by it through /proc/1/environ of tini (GHSA-68h4-xcp6-5j3v).
+            # The stage-agent-token init container copies it from the Secret,
+            # which is never mounted into this container. The Secret lives in
+            # THIS (apps) namespace; the controller reads a separate Secret of the
+            # same name in the release namespace, so both must hold the SAME
+            # value (agentAuth.autoGenerate does that). If it is absent the agent
+            # runs without a token, and agentAuth.require decides whether the
+            # control API then fails closed.
+            - { name: VIBED_AGENT_TOKEN_FILE, value: /run/vibed-agent/token }
             {{- with $root.Values.agentAuth }}
             {{- if .require }}
             # Fail closed: the control API refuses inject/stop/status/logs when no
@@ -117,9 +131,16 @@ spec:
           volumeMounts:
             - { name: workspace, mountPath: /workspace }
             - { name: tmp,       mountPath: /tmp }
+            - { name: agent-token, mountPath: /run/vibed-agent }
       volumes:
         - { name: workspace, emptyDir: { sizeLimit: 200Mi } }
         - { name: tmp,       emptyDir: { sizeLimit: 64Mi } }
+        - { name: agent-token, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+        - name: agent-token-secret
+          secret:
+            secretName: {{ include "vibed.fullname" $root }}-agent-token
+            optional: true
+            defaultMode: 0440   # group-readable: fsGroup 1000 is how the non-root init reads it
 ---
 apiVersion: extensions.agents.x-k8s.io/v1beta1
 kind: SandboxWarmPool

@@ -77,8 +77,8 @@ spec:
       nodePort: {{ .Values.caddy.service.httpsNodePort }}
       {{- end }}
     {{- end }}
-    # admin: cluster-internal only. Restrict to the router with a
-    # NetworkPolicy in production — it is a powerful management API.
+    # admin: cluster-internal only, and restricted to vibed-router by the
+    # caddy-admin NetworkPolicy (caddy.adminNetworkPolicy, on by default).
     - { name: admin, port: 2019, targetPort: 2019 }
 ---
 apiVersion: apps/v1

@@ -4,6 +4,60 @@ All notable changes to vibeD are recorded here. The format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); each release is also a signed
 git tag, and the Helm chart's `appVersion` tracks the release.
 
+## Unreleased (v0.6.1)
+
+A security patch: it completes three of the v0.6.0 fixes that were partial, and
+closes two authorization gaps and a fast-lane cleanup gap.
+
+### Security
+- **Control-API token still reachable by user code (critical, completes
+  the v0.6.0 fix)**: v0.6.0 stopped passing the agent's `VIBED_*` environment to
+  the user process, but the user process runs as the same uid as the agent. It
+  could still read the token from `/proc/$PPID/environ` (the agent), or from
+  `/proc/1/environ` (tini, which was started with the token in its env). The
+  token is now delivered as a file: an init container (`vibed-agent
+  stage-token`) copies it from the Secret into a pod-private in-memory
+  emptyDir. The agent reads that file once and deletes it before serving. The
+  Secret is never mounted into the runtime container. The agent also marks
+  itself non-dumpable (`PR_SET_DUMPABLE=0`), which makes its `/proc` entries
+  root-owned and unreadable to the workload. `VIBED_AGENT_TOKEN` in the
+  environment still works for bring-your-own setups, but logs a warning.
+- **Caddy admin API reachable cluster-wide on default installs (high, completes
+  the v0.6.0 fix)**: the NetworkPolicy that restricts `:2019` to vibed-router
+  was rendered only with `networkPolicy.enabled`. It is now on by default
+  (`caddy.adminNetworkPolicy: true`). It needs a CNI that enforces
+  NetworkPolicy.
+- **Share links for a deleted app could resurface (high, completes the v0.6.0
+  fix)**: deleting an app revokes its links best-effort, and rows are keyed by
+  app name. A link minted before the current app of that name existed now never
+  resolves, and it no longer appears in the new owner's list (along with the old
+  creator's identity).
+- **Ownerless apps claimable by name**: an app with no recorded owner could be
+  redeployed by any authenticated user. The redeploy ownership check is now
+  strict, matching `GET`. Admins can still redeploy such apps.
+- **Rollback and share-link management bypassed the authorization seam**:
+  `Rollback` and the share-link create/list/revoke calls only asked the
+  Authorizer for `app.get`. They now also check `app.rollback` and `app.share`,
+  so a read-only grant can no longer change what an app serves or mint public
+  links.
+- **Deleted fast-lane apps kept serving**: the workerd worker lives outside
+  Kubernetes, so nothing removed it on delete. Fast-lane apps now carry a
+  `vibed.dev/fastlane-worker` finalizer that unloads the worker before the CR
+  goes away. vibed-router also drops an app's route as soon as its deletion
+  starts.
+- Dependencies: `go-jose/v4` 4.1.6, `kin-openapi` 0.149.0, `klauspost/compress`
+  1.18.7, OpenTelemetry 1.47.0, plus npm lockfile fixes in `web/` and `docs/`.
+  `docs/` overrides `tinypool` to `>=2.1.2`.
+
+### Changed
+- `agentAuth.require` now defaults to `true`, so the agent's control API fails
+  closed if no token is configured. With `agentAuth.autoGenerate` (the default)
+  a token is always present. If you manage the Secret yourself, create it in both
+  namespaces, or set `agentAuth.require=false`.
+- Warm-pool pods gain a `stage-agent-token` init container and two volumes. A
+  bring-your-own runner image must have `vibed-agent` on its `PATH`, as it
+  already does for the entrypoint.
+
 ## v0.6.0 — 2026-08-16
 
 A platform performance pass and the consolidation of the API onto `/v1`. It

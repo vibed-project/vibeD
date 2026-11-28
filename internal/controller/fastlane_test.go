@@ -5,8 +5,11 @@ import (
 	"errors"
 	"testing"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
@@ -116,5 +119,34 @@ func TestFastLaneUnconfiguredFailsCleanly(t *testing.T) {
 	}
 	if res.RequeueAfter == 0 {
 		t.Error("expected requeue")
+	}
+}
+
+// The worker lives outside Kubernetes, so deleting a fast-lane app must unload
+// it from the shared workerd runtime before the CR goes away — otherwise the
+// deleted app keeps serving.
+func TestFastLaneDeleteUnloadsWorker(t *testing.T) {
+	app := workerdApp("doomed")
+	fl := &fakeFastLane{target: "vibed-workerd-0.vibed-workerd.vibed-system.svc:9137"}
+	r := newReconciler(t, app, func(r *Reconciler) { r.FastLane = fl })
+
+	got, _ := runOnce(t, r, app)
+	if !controllerutil.ContainsFinalizer(got, FastLaneFinalizer) {
+		t.Fatalf("fast-lane app has no %s finalizer after first reconcile", FastLaneFinalizer)
+	}
+
+	ctx := context.Background()
+	if err := r.Delete(ctx, got); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: app.Name, Namespace: app.Namespace}}); err != nil {
+		t.Fatalf("reconcile on delete: %v", err)
+	}
+	if fl.removes != 1 {
+		t.Errorf("FastLane.Remove calls = %d, want 1", fl.removes)
+	}
+	gone := &vibedv1.VibedApp{}
+	if err := r.Get(ctx, types.NamespacedName{Name: app.Name, Namespace: app.Namespace}, gone); !apierrors.IsNotFound(err) {
+		t.Errorf("app still present after finalizing (err=%v, finalizers=%v)", err, gone.Finalizers)
 	}
 }
