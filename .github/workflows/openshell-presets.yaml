@@ -1,0 +1,56 @@
+name: OpenShell presets
+
+# Lints examples/openshell with the real OpenShell CLI. Name drift against
+# vibeD's MCP tools is covered separately by
+# internal/mcp/openshell_presets_test.go in the main CI.
+#
+# Non-blocking for now: OpenShell is pre-1.0 and releases weekly. Bump
+# OPENSHELL_VERSION and OPENSHELL_SHA256 together.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'examples/openshell/**'
+      - '.github/workflows/openshell-presets.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OPENSHELL_VERSION: v0.1.10
+  OPENSHELL_SHA256: 2467a09d839bb9af43bf1d649d72e77e596578cbd8e567b6e55a0c504c222f5f
+  OPENSHELL_TELEMETRY_ENABLED: 'false'
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install OpenShell CLI (pinned, checksum-verified)
+        run: |
+          set -euo pipefail
+          asset=openshell-x86_64-unknown-linux-musl.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$asset" \
+            "https://github.com/ai-openshell/openshell/releases/download/${OPENSHELL_VERSION}/${asset}"
+          echo "${OPENSHELL_SHA256}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/openshell"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/openshell"
+          bin=$(find "$RUNNER_TEMP/openshell" -type f -name openshell | head -n1)
+          install -m 0755 "$bin" /usr/local/bin/openshell
+          openshell --version
+
+      - name: Lint sandbox policies
+        run: |
+          set -euo pipefail
+          for f in examples/openshell/policies/*.yaml; do
+            echo "::group::$f"
+            openshell policy lint "$f"
+            echo "::endgroup::"
+          done
+
+      - name: Lint provider profile
+        run: openshell profile lint -f examples/openshell/profiles/vibed.yaml

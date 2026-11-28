@@ -1,0 +1,28 @@
+# OpenShell provider profile for a vibeD API key.
+#
+# The profile is endpointless on purpose: it only says where the key comes
+# from. Which host, path and MCP tools the key may be used for is decided by
+# the sandbox policy (../policies/*.yaml) through
+# `credential_binding: {provider: vibed}`. That keeps one place that grants
+# reach.
+#
+# Inside the sandbox, VIBED_API_KEY holds an opaque placeholder, never the
+# real key. The OpenShell supervisor swaps in the real key only on requests
+# that the policy allows.
+#
+#   openshell profile lint -f vibed.yaml
+#   openshell profile import -f vibed.yaml
+#   openshell provider create --name vibed --type vibed --credential VIBED_API_KEY
+id: vibed
+display_name: vibeD
+description: vibeD API key for deploying apps through vibeD's MCP server
+category: other
+credentials:
+  - name: api_key
+    description: vibeD API key (vibed_sk_...)
+    env_vars: [VIBED_API_KEY]
+    required: true
+    auth_style: bearer
+    header_name: authorization
+discovery:
+  credentials: [api_key]
