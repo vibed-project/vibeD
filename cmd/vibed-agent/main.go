@@ -7,7 +7,11 @@
 //
 //	VIBED_AGENT_CONTROL_ADDR  control API listen address   (default ":9000")
 //	VIBED_AGENT_WORKDIR       where user source is written  (default "/workspace")
-//	VIBED_AGENT_TOKEN         bearer token for the control API (default: none)
+//	VIBED_AGENT_TOKEN_FILE    file holding the control-API bearer token; read
+//	                          once and DELETED at startup (preferred; see below)
+//	VIBED_AGENT_TOKEN         legacy: the token itself (default: none). Avoid —
+//	                          an env-delivered token is readable by the user
+//	                          process via /proc/1/environ of the init (tini).
 //	VIBED_AGENT_APP_PORT      default port for the user app  (default 8080)
 //	VIBED_AGENT_LOG_LINES     user-process log ring size     (default 500)
 //	VIBED_TEMPLATE_LANGUAGE   image's declared language, reported by GET /info
@@ -15,6 +19,11 @@
 //
 // The container image should run this under a minimal init (e.g. tini) so
 // orphaned grandchildren of the user process are reaped.
+//
+// `vibed-agent stage-token <src> <dst>` is a helper for the init container: it
+// copies the token from the (read-only) Secret mount into the pod-private
+// emptyDir that VIBED_AGENT_TOKEN_FILE points at, so the Secret itself is never
+// mounted into the container that runs user code.
 package main
 
 import (
@@ -31,10 +40,44 @@ import (
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 
+	if len(os.Args) > 1 && os.Args[1] == "stage-token" {
+		if len(os.Args) != 4 {
+			logger.Error("usage: vibed-agent stage-token <src> <dst>")
+			os.Exit(2)
+		}
+		if err := runneragent.StageTokenFile(os.Args[2], os.Args[3]); err != nil {
+			logger.Error("staging agent token failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	// Before anything sensitive is in memory: make our /proc entries unreadable
+	// to the same-uid user process (GHSA-68h4-xcp6-5j3v).
+	if err := runneragent.HardenProcess(); err != nil {
+		logger.Error("marking agent non-dumpable failed; refusing to start", "error", err)
+		os.Exit(1)
+	}
+
+	token := os.Getenv("VIBED_AGENT_TOKEN")
+	if path := os.Getenv("VIBED_AGENT_TOKEN_FILE"); path != "" {
+		t, err := runneragent.LoadTokenFile(path)
+		if err != nil {
+			logger.Error("loading agent token failed; refusing to start", "error", err)
+			os.Exit(1)
+		}
+		if t != "" {
+			token = t
+		}
+	}
+	if os.Getenv("VIBED_AGENT_TOKEN") != "" {
+		logger.Warn("VIBED_AGENT_TOKEN is set in the environment: the user process can read it from its init's /proc/1/environ. Deliver it via VIBED_AGENT_TOKEN_FILE instead (the Helm chart does).")
+	}
+
 	cfg := runneragent.Config{
 		ControlAddr:  env("VIBED_AGENT_CONTROL_ADDR", ":9000"),
 		Workdir:      env("VIBED_AGENT_WORKDIR", "/workspace"),
-		Token:        os.Getenv("VIBED_AGENT_TOKEN"),
+		Token:        token,
 		RequireAuth:  os.Getenv("VIBED_AGENT_REQUIRE_AUTH") == "true",
 		AppPort:      envInt("VIBED_AGENT_APP_PORT", 8080),
 		LogLines:     envInt("VIBED_AGENT_LOG_LINES", 500),
