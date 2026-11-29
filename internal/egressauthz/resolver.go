@@ -22,6 +22,9 @@ type Policy struct {
 	// InspectHosts are hosts this app declared egress credentials for: its
 	// HTTPS connections to them are TLS-terminated by the gateway.
 	InspectHosts []string
+	// App ("namespace/name") and Credentials feed the credential injector.
+	App         string
+	Credentials []vibedv1.EgressCredential
 }
 
 // PolicyResolver is the richer form of Resolver the Envoy path uses.
@@ -92,5 +95,10 @@ func (r *K8sResolver) PolicyFor(ctx context.Context, srcIP string) (Policy, bool
 	// As before, the first listed match wins (an IP bound to two apps is a
 	// transient state at most).
 	app := &list.Items[0]
-	return Policy{AllowedHosts: app.Spec.Egress.AllowedHosts, InspectHosts: InspectHostsOf(app)}, true
+	return Policy{
+		AllowedHosts: app.Spec.Egress.AllowedHosts,
+		InspectHosts: InspectHostsOf(app),
+		App:          app.Namespace + "/" + app.Name,
+		Credentials:  app.Spec.Egress.Credentials,
+	}, true
 }

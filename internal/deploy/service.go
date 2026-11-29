@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
@@ -31,6 +32,7 @@ import (
 	vibedauth "github.com/vibed-project/vibeD/internal/auth"
 	"github.com/vibed-project/vibeD/internal/authz"
 	"github.com/vibed-project/vibeD/internal/classifier"
+	"github.com/vibed-project/vibeD/internal/egresscreds"
 	"github.com/vibed-project/vibeD/internal/meter"
 	"github.com/vibed-project/vibeD/internal/metrics"
 	"github.com/vibed-project/vibeD/internal/policy"
@@ -50,6 +52,10 @@ type Service struct {
 	Client     client.Client
 	Store      tarball.Store
 	Classifier classifier.Classifier
+
+	// EgressCredentials is the operator policy for spec.egress.credentials.
+	// The zero value refuses any deploy that declares credentials.
+	EgressCredentials egresscreds.Policy
 
 	// Watcher, when set, lets waitReady watch the VibedApp for its Ready/Failed
 	// transition instead of re-Getting it every PollInterval — one API call plus
@@ -122,6 +128,9 @@ type Auditor interface {
 	Record(ctx context.Context, action, target, outcome, detail string) error
 }
 
+// ErrInvalidCredentials wraps every egress-credential validation failure.
+var ErrInvalidCredentials = errors.New("invalid egress credentials")
+
 // Request is one deploy. Tarball is consumed fully (and capped) by Deploy.
 type Request struct {
 	Name    string
@@ -139,6 +148,10 @@ type Request struct {
 	// AllowedHosts is the per-app egress allow-list (hostnames the app may
 	// reach through the egress proxy). Empty = no external egress.
 	AllowedHosts []string
+
+	// Credentials are secrets the egress gateway adds to the app's requests
+	// to declared hosts (alpha). Checked against Service.EgressCredentials.
+	Credentials []vibedv1.EgressCredential
 }
 
 // Result is what the API returns. Ready reports whether the app reached
@@ -181,6 +194,9 @@ func (s *Service) Deploy(ctx context.Context, req Request) (*Result, error) {
 	}
 	if req.Owner == "" {
 		return nil, fmt.Errorf("owner is required")
+	}
+	if err := s.EgressCredentials.Validate(req.Credentials, req.AllowedHosts); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidCredentials, err)
 	}
 
 	t, err := s.tenant(ctx)
@@ -427,7 +443,7 @@ func (s *Service) Deploy(ctx context.Context, req Request) (*Result, error) {
 			Entrypoint: req.Entrypoint,
 			Env:        req.Env,
 		},
-		Egress: vibedv1.Egress{AllowedHosts: req.AllowedHosts},
+		Egress: vibedv1.Egress{AllowedHosts: req.AllowedHosts, Credentials: req.Credentials},
 		TTL:    req.TTL,
 	}
 

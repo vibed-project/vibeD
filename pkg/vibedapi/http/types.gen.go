@@ -91,12 +91,39 @@ type DeployResponse struct {
 	Url       *string `json:"url,omitempty"`
 }
 
+// EgressCredential defines model for EgressCredential.
+type EgressCredential struct {
+	// Format Header value with {{value}} where the secret goes, e.g. "Bearer {{value}}". Empty means the bare secret.
+	Format *string `json:"format,omitempty"`
+
+	// Header Request header the gateway sets, e.g. "Authorization".
+	Header string `json:"header"`
+
+	// Host Exact destination hostname (no wildcard, no port).
+	Host string `json:"host"`
+
+	// Name Identifies the credential in audit logs and the placeholder.
+	Name string `json:"name"`
+
+	// PlaceholderEnv Environment variable the app gets with an opaque placeholder (no secret), for client libraries that insist on an API key.
+	PlaceholderEnv *string `json:"placeholder_env,omitempty"`
+
+	// ValueFrom Secret reference through vibeD's secret schemes, e.g. "file:/etc/vibed/egress-secrets/openai".
+	ValueFrom string `json:"value_from"`
+}
+
 // EgressPolicy Per-app outbound allow-list. The egress proxy default-denies; only
 // these hosts (plus vibeD's system hosts) are reachable. Omitting it (or
 // an empty list) means no external egress.
 type EgressPolicy struct {
 	// AllowedHosts Destination hostnames, e.g. "api.openai.com" or "*.example.com".
 	AllowedHosts *[]string `json:"allowed_hosts,omitempty"`
+
+	// Credentials Alpha. Secrets the egress gateway adds to the app's HTTPS requests
+	// to a declared host, so the app never holds them. Each host must
+	// also be in allowed_hosts. Requires the operator to enable egress
+	// credentials and to allow the referenced secret (allowedRefs).
+	Credentials *[]EgressCredential `json:"credentials,omitempty"`
 }
 
 // EnvVar defines model for EnvVar.

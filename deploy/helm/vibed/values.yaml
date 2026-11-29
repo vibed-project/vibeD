@@ -227,6 +227,16 @@ egressControl:
   #    docs: Egress Control). Other hosts and other apps stay blind tunnels.
   credentials:
     enabled: false
+    # -- valueFrom prefixes apps may reference. Empty refuses every
+    #    credential. Checked by the deploy API and again by the gateway on
+    #    every request. Only secret schemes compiled into vibed-egress-authz
+    #    work (core: file:, env:), e.g. ["file:/etc/vibed/egress-secrets/"].
+    allowedRefs: []
+    # -- Optional Secret (in the release namespace) mounted read-only into
+    #    vibed-egress-authz at /etc/vibed/egress-secrets, one file per key, so
+    #    apps can reference file:/etc/vibed/egress-secrets/<key>. Every app
+    #    allowed by allowedRefs can use every key: one Secret per trust domain.
+    secretName: ""
   proxy:
     # replicaCount applies to both engines; image is the Squid image.
     replicaCount: 1

@@ -107,7 +107,7 @@ The `metadata` field is a JSON object:
 | ---------- | -------- | ----------------------------------------------------------------------------------------------- |
 | `name`     | yes      | URL-safe slug (`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`, ≤ 63 chars). Becomes the `app_id` and subdomain. |
 | `runtime`  | no       | Classifier override. `lane` (`fast` \| `general`), `template`, and `entrypoint` are each optional. |
-| `egress`   | no       | Per-app outbound allow-list. Omitting it (or an empty list) means no external egress. See [Egress Control](../configuration/egress-control.md). |
+| `egress`   | no       | `allowed_hosts`: per-app outbound allow-list; omitting it (or an empty list) means no external egress. `credentials` (alpha): secrets the egress gateway adds to requests to a declared host, referenced by name only. See [Egress Control](../configuration/egress-control.md#egress-credentials-alpha). |
 | `env`      | no       | Environment variables injected into the runner.                                                 |
 | `ttl`      | no       | Idle TTL before suspend (Go duration, default `30m`).                                            |
 

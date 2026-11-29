@@ -34,8 +34,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/vibed-project/vibeD/internal/config"
 	"github.com/vibed-project/vibeD/internal/egressauthz"
 	"github.com/vibed-project/vibeD/internal/egressca"
+	"github.com/vibed-project/vibeD/internal/egresscreds"
 	"github.com/vibed-project/vibeD/internal/egressxds"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
@@ -58,6 +60,8 @@ func main() {
 	var denyPrivate, serveXDS, inspect bool
 	var proxyPort uint
 	var caNamespace, caSecret, bundleNamespace, bundleConfigMap, systemRootsFile, upstreamCAFile string
+	var allowedRefsCSV string
+	flag.StringVar(&allowedRefsCSV, "allowed-refs", "", "inspect: comma-separated valueFrom prefixes credentials may reference (empty: none)")
 	flag.BoolVar(&inspect, "inspect", false, "xds: TLS-terminate hosts that apps declared egress credentials for (alpha)")
 	flag.StringVar(&caNamespace, "ca-namespace", "", "inspect: namespace of the egress CA Secret (default: this pod's namespace via POD_NAMESPACE)")
 	flag.StringVar(&caSecret, "ca-secret", "vibed-egress-ca", "inspect: kubernetes.io/tls Secret holding the egress CA (created if missing)")
@@ -140,7 +144,19 @@ func main() {
 				return err
 			}
 			gs := grpc.NewServer()
-			authv3.RegisterAuthorizationServer(gs, &egressauthz.ExtAuthz{D: decider})
+			ea := &egressauthz.ExtAuthz{D: decider}
+			if serveXDS && inspect {
+				ea.Creds = &egressauthz.CredentialInjector{
+					Policy: egresscreds.Policy{
+						Enabled:     true,
+						AllowedRefs: splitCSV(allowedRefsCSV),
+						HasScheme:   config.HasScheme,
+					},
+					Resolve: config.ResolveSecretContext,
+					Logger:  logger,
+				}
+			}
+			authv3.RegisterAuthorizationServer(gs, ea)
 			if serveXDS {
 				xs := egressxds.NewServer(logger)
 				pub := &egressxds.Publisher{

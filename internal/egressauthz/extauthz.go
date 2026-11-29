@@ -36,6 +36,9 @@ const (
 type ExtAuthz struct {
 	authv3.UnimplementedAuthorizationServer
 	D *Decider
+	// Creds, when set, adds the app's declared credentials on the
+	// TLS-inspected hop.
+	Creds *CredentialInjector
 }
 
 // Check answers one CONNECT or plain-HTTP forward request.
@@ -49,7 +52,8 @@ func (s *ExtAuthz) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3
 		return denied(ReasonBadAuthority), nil
 	}
 	var d Decision
-	if attrs.GetContextExtensions()[HopContextKey] == HopInspect {
+	inner := attrs.GetContextExtensions()[HopContextKey] == HopInspect
+	if inner {
 		// Source comes from the PROXY protocol header the gateway itself
 		// wrote on its internal hop, i.e. the original sandbox pod IP.
 		d = s.D.DecideInspected(ctx, src, h.GetHost())
@@ -60,6 +64,14 @@ func (s *ExtAuthz) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3
 		return denied(d.Reason), nil
 	}
 	ok := &authv3.OkHttpResponse{Headers: []*corev3.HeaderValueOption{setHeader(UpstreamHeader, d.Upstream)}}
+	if inner && s.Creds != nil {
+		host, _, _ := splitAuthority(h.GetHost(), false)
+		creds, err := s.Creds.Headers(ctx, s.D.policy(ctx, src), host)
+		if err != nil {
+			return denied(ReasonCredentialUnavailable), nil
+		}
+		ok.Headers = append(ok.Headers, creds...)
+	}
 	if d.Inspect {
 		ok.Headers = append(ok.Headers, setHeader(InspectHeader, "1"))
 	} else {

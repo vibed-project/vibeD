@@ -114,12 +114,22 @@ jobs:
 
       - name: Install vibeD (dev overlay + e2e mis-imaged slot)
         run: |
+          set -euo pipefail
+          extra=()
+          if [ "${{ matrix.egress }}" = envoy ]; then
+            # Egress credentials: a test secret the gateway injects (never
+            # visible to the app), plus the overlay that allows it.
+            kubectl create namespace vibed-system
+            kubectl create secret generic vibed-egress-e2e-credentials -n vibed-system \
+              --from-literal=probe=e2e-egress-secret-7f3a9c
+            extra=(-f deploy/helm/vibed/values-e2e-credentials.yaml)
+          fi
           helm install vibed deploy/helm/vibed/ \
             -n vibed-system --create-namespace \
             -f deploy/helm/vibed/values-kind.yaml \
             -f deploy/helm/vibed/values-e2e.yaml \
+            "${extra[@]}" \
             --set egressControl.engine=${{ matrix.egress }} \
-            --set egressControl.credentials.enabled=${{ matrix.egress == 'envoy' }} \
             --wait --timeout 5m
 
       - name: Wait for the static-nginx warm pool

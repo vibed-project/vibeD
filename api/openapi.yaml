@@ -496,6 +496,38 @@ components:
           type: array
           description: 'Destination hostnames, e.g. "api.openai.com" or "*.example.com".'
           items: { type: string }
+        credentials:
+          type: array
+          maxItems: 32
+          description: |
+            Alpha. Secrets the egress gateway adds to the app's HTTPS requests
+            to a declared host, so the app never holds them. Each host must
+            also be in allowed_hosts. Requires the operator to enable egress
+            credentials and to allow the referenced secret (allowedRefs).
+          items: { $ref: '#/components/schemas/EgressCredential' }
+
+    EgressCredential:
+      type: object
+      required: [name, host, header, value_from]
+      properties:
+        name:
+          type: string
+          description: Identifies the credential in audit logs and the placeholder.
+        host:
+          type: string
+          description: Exact destination hostname (no wildcard, no port).
+        header:
+          type: string
+          description: 'Request header the gateway sets, e.g. "Authorization".'
+        format:
+          type: string
+          description: 'Header value with {{value}} where the secret goes, e.g. "Bearer {{value}}". Empty means the bare secret.'
+        value_from:
+          type: string
+          description: 'Secret reference through vibeD''s secret schemes, e.g. "file:/etc/vibed/egress-secrets/openai".'
+        placeholder_env:
+          type: string
+          description: Environment variable the app gets with an opaque placeholder (no secret), for client libraries that insist on an API key.
 
     EnvVar:
       type: object

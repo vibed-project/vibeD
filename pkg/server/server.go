@@ -31,6 +31,7 @@ import (
 	"github.com/vibed-project/vibeD/internal/classifier"
 	"github.com/vibed-project/vibeD/internal/config"
 	"github.com/vibed-project/vibeD/internal/deploy"
+	"github.com/vibed-project/vibeD/internal/egresscreds"
 	"github.com/vibed-project/vibeD/internal/events"
 	"github.com/vibed-project/vibeD/internal/frontend"
 	"github.com/vibed-project/vibeD/internal/gc"
@@ -633,6 +634,11 @@ func buildDeployService(cfg *config.Config, k8sClients *k8s.Clients, logger *slo
 		Classifier: classifier.Classifier{},
 		Namespace:  appsNS,
 		Metrics:    metrics.New(),
+		EgressCredentials: egresscreds.Policy{
+			Enabled:     cfg.Egress.Credentials.Enabled,
+			AllowedRefs: cfg.Egress.Credentials.AllowedRefs,
+			HasScheme:   config.HasScheme,
+		},
 	}, nil
 }
 

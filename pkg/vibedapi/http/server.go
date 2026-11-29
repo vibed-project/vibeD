@@ -250,6 +250,18 @@ func (s *Server) runDeploy(w http.ResponseWriter, r *http.Request, owner, forced
 	if meta.Egress != nil && meta.Egress.AllowedHosts != nil {
 		req.AllowedHosts = *meta.Egress.AllowedHosts
 	}
+	if meta.Egress != nil && meta.Egress.Credentials != nil {
+		for _, c := range *meta.Egress.Credentials {
+			ec := vibedv1.EgressCredential{Name: c.Name, Host: c.Host, Header: c.Header, ValueFrom: c.ValueFrom}
+			if c.Format != nil {
+				ec.Format = *c.Format
+			}
+			if c.PlaceholderEnv != nil {
+				ec.PlaceholderEnv = *c.PlaceholderEnv
+			}
+			req.Credentials = append(req.Credentials, ec)
+		}
+	}
 	if meta.Env != nil {
 		for _, e := range *meta.Env {
 			ev := vibedv1.EnvVar{Name: e.Name}

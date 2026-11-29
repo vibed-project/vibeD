@@ -142,7 +142,7 @@ func (c *SandboxClaimer) buildClaim(app *vibedv1.VibedApp, template string) *uns
 	}
 	// Push the user's env through to the claim — agent-sandbox forwards
 	// these into the user-container env at bind time.
-	if envs := app.Spec.Runtime.Env; len(envs) > 0 {
+	if envs := appEnv(app); len(envs) > 0 {
 		flat := make([]any, 0, len(envs))
 		for _, e := range envs {
 			flat = append(flat, map[string]any{
