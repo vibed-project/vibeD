@@ -28,7 +28,7 @@
 image:
   # -- Empty = the chart's appVersion, i.e. the images of exactly this chart
   #    release (pinned, and kept in step on every chart upgrade). Released images
-  #    are tagged without a "v" (e.g. "0.6.1"). Never use "latest" in production.
+  #    are tagged without a "v" (e.g. "0.7.0"). Never use "latest" in production.
   tag: ""
   pullPolicy: Always
 

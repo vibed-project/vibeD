@@ -9,7 +9,7 @@ package version
 // Version is the release this binary was built from. The release image build
 // injects it at link time:
 //
-//	go build -ldflags "-X github.com/vibed-project/vibeD/internal/version.Version=0.6.1"
+//	go build -ldflags "-X github.com/vibed-project/vibeD/internal/version.Version=0.7.0"
 //
 // Local and development builds leave it as "dev" — deliberately not a real
 // version number, so an unreleased binary can never masquerade as a release.
