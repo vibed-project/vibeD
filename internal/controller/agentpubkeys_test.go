@@ -21,7 +21,7 @@ func TestAgentPubKeyPublisher(t *testing.T) {
 	}
 	c := fake.NewClientBuilder().WithScheme(s).Build()
 	cur, next := credsSigner(t), credsSigner(t)
-	p := &AgentPubKeyPublisher{Client: c, Reader: c, Namespace: credsNS, Keys: []ed25519.PublicKey{cur.PublicKey(), next.PublicKey()}}
+	p := &AgentPubKeyPublisher{Client: c, Reader: c, Namespaces: []string{credsNS}, Keys: []ed25519.PublicKey{cur.PublicKey(), next.PublicKey()}}
 
 	get := func() corev1.ConfigMap {
 		t.Helper()
@@ -32,7 +32,7 @@ func TestAgentPubKeyPublisher(t *testing.T) {
 		return cm
 	}
 
-	if err := p.Publish(ctx); err != nil {
+	if err := p.Publish(ctx, credsNS); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	cm := get()
@@ -52,7 +52,7 @@ func TestAgentPubKeyPublisher(t *testing.T) {
 
 	// Unchanged: no write.
 	rv := cm.ResourceVersion
-	if err := p.Publish(ctx); err != nil {
+	if err := p.Publish(ctx, credsNS); err != nil {
 		t.Fatal(err)
 	}
 	if get().ResourceVersion != rv {
@@ -64,7 +64,7 @@ func TestAgentPubKeyPublisher(t *testing.T) {
 	if err := c.Update(ctx, &cm); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Publish(ctx); err != nil {
+	if err := p.Publish(ctx, credsNS); err != nil {
 		t.Fatal(err)
 	}
 	if got := get().Data; len(got) != 2 || got["evil.pem"] != "" {
@@ -73,14 +73,14 @@ func TestAgentPubKeyPublisher(t *testing.T) {
 
 	// Rotation finished: only the new key remains.
 	p.Keys = []ed25519.PublicKey{next.PublicKey()}
-	if err := p.Publish(ctx); err != nil {
+	if err := p.Publish(ctx, credsNS); err != nil {
 		t.Fatal(err)
 	}
 	if got := get().Data; len(got) != 1 {
 		t.Fatalf("retired key still published: %v", got)
 	}
 
-	if err := (&AgentPubKeyPublisher{Client: c, Reader: c, Namespace: credsNS}).Publish(ctx); err == nil {
+	if err := (&AgentPubKeyPublisher{Client: c, Reader: c}).Publish(ctx, credsNS); err == nil {
 		t.Error("publishing an empty key set succeeded")
 	}
 }

@@ -2,6 +2,7 @@ package workerd
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/vibed-project/vibeD/internal/runneragent"
+	"github.com/vibed-project/vibeD/internal/sandboxauth"
 )
 
 // DeployRequest is the body of POST /deploy.
@@ -37,10 +39,14 @@ type fetcher interface {
 
 // Handler is the loader's HTTP control API (POST /deploy, DELETE /apps/{id},
 // GET /healthz). Token, when set, is required as a bearer credential.
+// Verifier, when set, replaces it with per-replica tokens (see
+// sandboxauth.WorkerdAudience): /deploy needs a "deploy" token, DELETE
+// /apps/{id} a "remove" token, and the shared Token is ignored.
 type Handler struct {
-	Loader  *Loader
-	Token   string
-	Fetcher fetcher
+	Loader   *Loader
+	Token    string
+	Verifier runneragent.TokenVerifier
+	Fetcher  fetcher
 }
 
 // NewHandler wires a Handler with the default runneragent SourceFetcher.
@@ -51,14 +57,25 @@ func NewHandler(l *Loader, token string) *Handler {
 func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	mux.HandleFunc("/deploy", h.auth(h.handleDeploy))
-	mux.HandleFunc("/apps/", h.auth(h.handleApp))
+	mux.HandleFunc("/deploy", h.auth(sandboxauth.ActDeploy, h.handleDeploy))
+	mux.HandleFunc("/apps/", h.auth(sandboxauth.ActRemove, h.handleApp))
 	return mux
 }
 
-func (h *Handler) auth(next http.HandlerFunc) http.HandlerFunc {
+func (h *Handler) auth(act string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h.Token != "" && r.Header.Get("Authorization") != "Bearer "+h.Token {
+		if h.Verifier != nil {
+			// Per-replica tokens: bound to this loader and the action. The
+			// shared token is never accepted in this mode.
+			got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !ok || got == "" || h.Verifier.Verify(got, act) != nil {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			next(w, r)
+			return
+		}
+		if h.Token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+h.Token)) != 1 {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}

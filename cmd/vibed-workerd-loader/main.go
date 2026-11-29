@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vibed-project/vibeD/internal/runneragent"
+	"github.com/vibed-project/vibeD/internal/sandboxauth"
 	"github.com/vibed-project/vibeD/internal/workerd"
 )
 
@@ -60,6 +62,29 @@ func main() {
 	}
 
 	handler := workerd.NewHandler(loader, token)
+	switch mode := envOr("VIBED_AGENT_AUTH", "legacy"); mode {
+	case "legacy":
+	case "jwt":
+		// Per-replica tokens bound to this StatefulSet pod and the action;
+		// the shared token is ignored. POD_NAME/POD_NAMESPACE come from the
+		// downward API.
+		self := sandboxauth.WorkerdAudience(os.Getenv("POD_NAMESPACE"), os.Getenv("POD_NAME"))
+		if os.Getenv("POD_NAMESPACE") == "" || os.Getenv("POD_NAME") == "" {
+			logger.Error("VIBED_AGENT_AUTH=jwt needs POD_NAME and POD_NAMESPACE; refusing to start")
+			os.Exit(1)
+		}
+		j, err := runneragent.NewJWTAuth(self, envOr("VIBED_AGENT_PUBKEYS_DIR", "/etc/vibed-agent/pubkeys"), logger)
+		if err != nil {
+			logger.Error("jwt auth misconfigured; refusing to start", "error", err)
+			os.Exit(1)
+		}
+		handler.Verifier = j
+		handler.Token = ""
+		logger.Info("control API uses per-replica tokens", "audience", self)
+	default:
+		logger.Error("unknown VIBED_AGENT_AUTH; refusing to start", "value", mode, "want", "legacy|jwt")
+		os.Exit(1)
+	}
 	srv := &http.Server{
 		Addr:              listenAddr,
 		Handler:           handler.Routes(),
@@ -97,4 +122,11 @@ func reloadFunc(reloadCmd string, logger *slog.Logger) func() error {
 		}
 		return nil
 	}
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
 }

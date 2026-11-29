@@ -116,7 +116,46 @@ agentAuth:
   #    when NO token is configured, instead of serving it unauthenticated to the
   #    untrusted workload sharing the pod. With autoGenerate on a token is always
   #    present, so this is defense-in-depth. Health/info probes stay open.
+  #    Applies to legacy mode only; jwt mode always fails closed.
   require: true
+  # -- "jwt" (default): per-sandbox tokens. The controller signs a short-lived
+  #    token per call, bound to the target pod's UID and the action; sandboxes
+  #    hold only the public key (ConfigMap vibed-agent-pubkeys, published by the
+  #    controller), so nothing a sandbox can read works against another one.
+  #    New warm-pool pods get no shared token at all. "legacy": the shared
+  #    token for every sandbox (pre-v0.7 behavior; needed for runner images
+  #    whose vibed-agent predates jwt mode).
+  mode: jwt
+  # -- Keep creating and wiring the shared "<release>-agent-token" for sandbox
+  #    pods created before the upgrade to jwt mode. The controller sends it
+  #    only to pods WITHOUT the vibed.dev/agent-auth=jwt-v1 annotation. Once
+  #    the controller metric vibed_agent_auth_legacy_total stops increasing
+  #    (all old pods are gone), set false and delete the Secret in both
+  #    namespaces. Required true in legacy mode.
+  legacyToken: true
+  # -- The controller's Ed25519 signing key (jwt mode). With autoGenerate and
+  #    neither field set, the chart generates "<release>-agent-signing-key"
+  #    once and reuses it on upgrade. existingSecret: a Secret in the release
+  #    namespace holding a PKCS#8 PEM under `key`
+  #    (`openssl genpkey -algorithm ed25519`). ref: a secret reference the
+  #    controller resolves instead (e.g. "openbao:..."), no Secret mounted.
+  signingKey:
+    existingSecret: ""
+    key: signing-key.pem
+    ref: ""
+  # -- Rotation: the NEXT key. Its public key is published next to the current
+  #    one so sandboxes accept both, but it does not sign. Rotate: set this,
+  #    wait for the ConfigMap to propagate (~1-2 min) or pools to roll, move it
+  #    to signingKey, then clear this.
+  nextSigningKey:
+    existingSecret: ""
+    key: signing-key.pem
+    ref: ""
+  # -- NetworkPolicy so only the controller can reach the agent's :9000 in the
+  #    sandbox namespace; every other port stays open (app traffic unaffected).
+  #    With networkPolicy.enabled the production sandbox policy applies the
+  #    same rule instead. Needs a CNI that enforces NetworkPolicy.
+  networkPolicy: true
 
 # -- Bring-your-own base-image validation. When enabled (default), the
 #    controller periodically boots-checks each warm-pool image (agent /info +
@@ -267,6 +306,11 @@ workerd:
     repository: ghcr.io/vibed-project/vibed-workerd-loader
     tag: ""              # empty -> chart appVersion
     pullPolicy: IfNotPresent
+  # -- Loader control-API auth: "jwt" (per-replica tokens from the controller)
+  #    or "legacy" (the shared agent token). Empty follows agentAuth.mode.
+  #    Switching rolls the StatefulSet; deploys to a replica that hasn't rolled
+  #    yet fail with 401 and are retried by the controller.
+  agentAuth: ""
 
 # -- Master switch for rendering the SandboxTemplate + SandboxWarmPool objects,
 #    which require the agent-sandbox *extensions* CRDs

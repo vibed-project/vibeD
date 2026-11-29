@@ -199,6 +199,75 @@ kata-deploy ships a `configuration.toml` per hypervisor (default vCPUs, memory, 
 - `warmPools.<pool>.image` / `.resources`: the template image and per-sandbox requests/limits. Requests matter: `replicas × requests.memory` is standing reserved memory.
 - `warmPoolsEnabled: false`: bring up the control plane with no pools (e.g. before Kata exists), then re-enable with a `helm upgrade`.
 
+## Agent control-API authentication
+
+Every sandbox runs `vibed-agent`, which serves a small control API on `:9000`
+(`/inject`, `/status`, `/logs`, `/stop`). The controller uses it to load your
+source and start the process. The untrusted code in the same pod runs as the
+same uid, so nothing it can read may let it drive another sandbox's agent.
+
+Since v0.7 the default (`agentAuth.mode: jwt`) uses **per-sandbox tokens**:
+
+- The controller holds an Ed25519 signing key. For each call it mints a token
+  that names **one pod** (its UID) and **one action** (for example `inject`),
+  and expires within 60 seconds. Each token works once.
+- Sandboxes get only the **public key**, from the `vibed-agent-pubkeys`
+  ConfigMap that the controller publishes. The pod learns its own UID from the
+  downward API and rejects tokens for any other pod or action.
+- So a sandbox holds **nothing secret**. Anything user code can read (its env,
+  files, `/proc`) authorizes nothing anywhere else.
+- Before calling an agent, the controller resolves the target IP to exactly
+  one live pod of the app's sandbox and sends nothing if it can't.
+- A NetworkPolicy (`agentAuth.networkPolicy`, on by default) also allows `:9000`
+  only from the controller. It needs a CNI that enforces NetworkPolicy.
+
+The workerd loaders use the same scheme, with the StatefulSet pod name as the
+audience.
+
+### Keys
+
+By default the chart generates the key once (`<release>-agent-signing-key`,
+kept on uninstall). To bring your own, set `agentAuth.signingKey.existingSecret`
+(a PKCS#8 PEM from `openssl genpkey -algorithm ed25519`) or
+`agentAuth.signingKey.ref` (a secret reference such as an `openbao:` path; the
+controller resolves it and nothing is mounted).
+
+To rotate:
+
+1. Put the new key in `agentAuth.nextSigningKey`. The controller publishes both
+   public keys, and sandboxes start accepting both within a minute or two.
+2. Move the new key to `agentAuth.signingKey` and clear `nextSigningKey`. The
+   controller now signs with the new key and stops publishing the old one.
+
+### Upgrading from v0.6
+
+Pods created before the upgrade still run the old agent, which knows only the
+shared token. The controller recognizes them from their pod spec (no
+`VIBED_AGENT_AUTH=jwt` in the agent's env) and keeps sending them the shared
+token. It never sends that token to a jwt pod. The metric
+`vibed_agent_auth_legacy_total` counts those calls.
+
+agent-sandbox does not replace warm-pool pods that are already running when
+the template changes. Sandboxes also keep their own copy of the pod template,
+so a claimed sandbox is recreated with the old agent. To move the whole fleet
+over:
+
+1. Delete the idle warm-pool pods. The pools refill from the new template:
+
+   ```bash
+   kubectl -n vibed-apps get pods -l agents.x-k8s.io/warm-pool-sandbox \
+     -o name | xargs kubectl -n vibed-apps delete
+   ```
+
+2. Delete and re-create the apps whose sandboxes still run the old agent. A redeploy keeps the existing sandbox.
+
+3. Once `vibed_agent_auth_legacy_total` stops increasing, set
+   `agentAuth.legacyToken: false` and delete `<release>-agent-token` in both
+   namespaces.
+
+Bring-your-own runner images need a `vibed-agent` from v0.7 or later for jwt
+mode. Until you rebuild them, set `agentAuth.mode: legacy`.
+
 ## Gotchas checklist
 
 - **No `/dev/kvm`** → Kata pods fail to start. Cloud VMs need nested virt; plain AWS EC2 needs `*.metal`.

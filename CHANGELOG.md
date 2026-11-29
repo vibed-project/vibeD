@@ -6,6 +6,35 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+### Security
+- **Per-sandbox agent tokens (default)**: the shared control-API token is
+  replaced by short-lived Ed25519 tokens. The controller mints one per call,
+  bound to the target pod's UID and the action. Sandboxes hold only the public
+  key, so nothing a sandbox can read authorizes anything against another one.
+  This closes the class behind GHSA-68h4-xcp6-5j3v rather than one more path.
+  The workerd loaders use the same scheme, keyed by replica.
+- The controller resolves an agent's IP to exactly one live pod of the app's
+  sandbox before calling it, and sends nothing otherwise.
+- New NetworkPolicy (`agentAuth.networkPolicy`, default on): only the
+  controller reaches the agent's `:9000`. With `networkPolicy.enabled` the
+  production sandbox policy now applies the same rule; before, any pod in the
+  release namespace could reach `:9000`.
+- The template validator's `/info` probe no longer sends a token.
+
+### Changed
+- `agentAuth.mode: jwt` is the default. New warm-pool pods drop the
+  `stage-agent-token` init container and the token Secret, and mount the
+  `vibed-agent-pubkeys` ConfigMap instead.
+- Upgrades: pods created before the upgrade keep getting the shared token
+  (`agentAuth.legacyToken: true`), counted by `vibed_agent_auth_legacy_total`.
+  Set it to false once the counter stops increasing. Bring-your-own runner
+  images need a v0.7 `vibed-agent` for jwt mode, or `agentAuth.mode: legacy`.
+- New values: `agentAuth.signingKey`, `agentAuth.nextSigningKey`
+  (rotation), `agentAuth.networkPolicy`, `workerd.agentAuth`.
+- New controller flags: `--agent-signing-key`, `--agent-signing-key-next`,
+  `--workerd-auth`. New agent env: `VIBED_AGENT_AUTH`, `VIBED_POD_UID`,
+  `VIBED_AGENT_PUBKEYS_DIR`.
+
 ### Fixed
 - **Redeploys did not reach running apps**: redeploying or rolling back a Ready
   app returned success and recorded the new version, but the controller never

@@ -14,15 +14,15 @@
 #   1. The NetworkPolicy blocks cluster-internal egress, so source tarballs must
 #      come from S3 — set config.storage.tarball.s3.* (endpoint/bucket/region)
 #      and provide credentials (IRSA or env).
-#   2. The agent control API is set to fail closed. Generate ONE token and apply
-#      the SAME value to BOTH the release namespace and namespaces.apps (the
-#      controller and the warm-pool pods read it from their own namespace, so
-#      the values must match or injects fail):
-#        TOKEN=$(openssl rand -hex 32)
-#        for ns in vibed-system vibed-apps; do
-#          kubectl create secret generic vibed-agent-token \
-#            --from-literal=token="$TOKEN" -n "$ns"
-#        done
+#   2. The agent control API uses per-sandbox tokens (agentAuth.mode: jwt, the
+#      default). The chart generates the controller's Ed25519 signing key once
+#      ("<release>-agent-signing-key", kept on uninstall); sandboxes only get
+#      its public key. To bring your own key instead, set
+#      agentAuth.signingKey.existingSecret (a PKCS#8 PEM from
+#      `openssl genpkey -algorithm ed25519`) or agentAuth.signingKey.ref (e.g.
+#      an openbao: reference). The shared "<release>-agent-token" is only kept
+#      for sandbox pods created before an upgrade (agentAuth.legacyToken) and
+#      for the workerd fast lane.
 # At minimum also update: config.registry.url, auth.existingSecret.
 
 image:
@@ -77,9 +77,10 @@ networkPolicy:
 egressControl:
   enabled: true
 
-# -- Fail closed on the in-sandbox agent control API. Requires the
-#    vibed-agent-token Secret (see header); without it, deploys fail.
+# -- Per-sandbox control-API tokens (see header). jwt mode always fails
+#    closed; `require` additionally fails closed any legacy-mode pod.
 agentAuth:
+  mode: jwt
   require: true
 
 config:
