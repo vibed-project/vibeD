@@ -119,6 +119,7 @@ jobs:
             -f deploy/helm/vibed/values-kind.yaml \
             -f deploy/helm/vibed/values-e2e.yaml \
             --set egressControl.engine=${{ matrix.egress }} \
+            --set egressControl.credentials.enabled=${{ matrix.egress == 'envoy' }} \
             --wait --timeout 5m
 
       - name: Wait for the static-nginx warm pool
@@ -144,6 +145,8 @@ jobs:
           # Egress authz port-forward enables TestClusterEgressAuthz to run
           # in CI; without this it would skip and we'd ship a broken proxy.
           VIBED_E2E_AUTHZ_URL: http://localhost:18091
+          # TLS inspection (egress credentials) needs the Envoy engine.
+          VIBED_E2E_INSPECT: ${{ matrix.egress == 'envoy' && '1' || '' }}
         run: |
           set -euo pipefail
           kubectl port-forward -n vibed-system svc/vibed 18090:8080 &

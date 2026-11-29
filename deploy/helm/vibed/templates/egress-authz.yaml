@@ -102,12 +102,25 @@ spec:
             # Squid chart enforces with Safe_ports / SSL_ports / to_private.
             - --grpc-addr=:8091
             - --xds
+            {{- if include "vibed.egressCredentials" . }}
+            # TLS-terminate hosts apps declared egress credentials for (alpha).
+            - --inspect
+            - --ca-secret={{ include "vibed.egressCAName" . }}
+            - --ca-bundle-namespace={{ .Values.namespaces.apps }}
+            - --ca-bundle-configmap={{ include "vibed.egressCAName" . }}
+            {{- end }}
             - --safe-ports={{ include "vibed.egressSafePorts" . }}
             - --tls-ports=443
             {{- if ne $backend "served" }}
             - --deny-private
             {{- end }}
             {{- end }}
+          {{- if include "vibed.egressCredentials" . }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef: { fieldPath: metadata.namespace }
+          {{- end }}
           ports:
             - { name: authz, containerPort: 8090 }
             {{- if eq (include "vibed.egressEngine" .) "envoy" }}
@@ -137,4 +150,99 @@ spec:
     {{- if eq (include "vibed.egressEngine" .) "envoy" }}
     - { name: grpc, port: 8091, targetPort: grpc, appProtocol: grpc }
     {{- end }}
+{{- if include "vibed.egressCredentials" . }}
+---
+# The egress CA: read (and created once, if missing) by egress-authz only.
+# create can't be limited by name in RBAC; get can.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullName }}-egress-ca
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ include "vibed.egressCAName" . | quote }}]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullName }}-egress-ca
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullName }}-egress-ca
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}
+---
+# The public trust bundle sandboxes mount, in the apps namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullName }}-egress-ca-bundle
+  namespace: {{ .Values.namespaces.apps }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ include "vibed.egressCAName" . | quote }}]
+    verbs: ["get", "update"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullName }}-egress-ca-bundle
+  namespace: {{ .Values.namespaces.apps }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullName }}-egress-ca-bundle
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}
+---
+# With inspection on, leaf private keys travel from egress-authz to the
+# gateway over xDS (:8091). Only the gateway pods may connect to it, and only
+# they need the Squid-helper port either.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullName }}-egress-authz
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "vibed.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: egress-authz
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "vibed.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: egress-proxy
+      ports:
+        - { protocol: TCP, port: 8090 }
+        - { protocol: TCP, port: 8091 }
+{{- end }}
 {{- end }}

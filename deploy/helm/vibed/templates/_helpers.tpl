@@ -113,3 +113,21 @@ only when tarball.backend=served.
 80,443
 {{- end -}}
 {{- end }}
+
+{{/*
+"true" when egress credentials (TLS inspection) are on. They need the Envoy
+engine; fail the render instead of silently not inspecting under Squid.
+*/}}
+{{- define "vibed.egressCredentials" -}}
+{{- if and .Values.egressControl.enabled (.Values.egressControl.credentials | default dict).enabled -}}
+{{- if ne (include "vibed.egressEngine" .) "envoy" -}}
+{{- fail "egressControl.credentials.enabled requires egressControl.engine=envoy" -}}
+{{- end -}}
+true
+{{- end -}}
+{{- end }}
+
+{{/* Name of the egress CA Secret and of the trust bundle ConfigMap. */}}
+{{- define "vibed.egressCAName" -}}
+{{ include "vibed.fullname" . }}-egress-ca
+{{- end }}

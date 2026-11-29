@@ -218,6 +218,15 @@ egressControl:
       pullPolicy: IfNotPresent
     maxConnections: 10000
     resources: {}        # empty -> 50m/64Mi requests, 1 CPU/256Mi limits
+  # -- Egress credentials (alpha, engine=envoy only). When on, the gateway
+  #    TLS-terminates an app's HTTPS to hosts the app declared in
+  #    spec.egress.credentials, using a cluster egress CA that egress-authz
+  #    creates once in the Secret <release>-egress-ca (or supply your own
+  #    kubernetes.io/tls Secret under that name). Warm-pool sandboxes then
+  #    trust that CA (mounted from the <release>-egress-ca ConfigMap; see
+  #    docs: Egress Control). Other hosts and other apps stay blind tunnels.
+  credentials:
+    enabled: false
   proxy:
     # replicaCount applies to both engines; image is the Squid image.
     replicaCount: 1

@@ -26,6 +26,12 @@ data:
     node:
       id: vibed-egress
       cluster: vibed-egress
+    # Internal listeners carry TLS-inspected tunnels (egress credentials).
+    # Harmless when no host is inspected.
+    bootstrap_extensions:
+      - name: envoy.bootstrap.internal_listener
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.bootstrap.internal_listener.v3.InternalListener
     overload_manager:
       resource_monitors:
         - name: envoy.resource_monitors.global_downstream_max_connections

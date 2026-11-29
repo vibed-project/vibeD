@@ -74,6 +74,7 @@
                         "timeout": "2s"
                       },
                       "transport_api_version": "V3",
+                      "clear_route_cache": true,
                       "status_on_error": {
                         "code": "Forbidden"
                       }
