@@ -627,7 +627,14 @@ func (s *Service) pollReady(ctx context.Context, key types.NamespacedName, deadl
 }
 
 // phaseResult maps a terminal phase to its Result; nil means keep waiting.
+// A status the controller wrote for an older generation is not terminal: right
+// after a redeploy the app still reads Ready from the previous version until
+// the controller notices the spec change. A zero ObservedGeneration (a
+// controller that does not record it) is taken at face value.
 func phaseResult(name string, app *vibedv1.VibedApp) *Result {
+	if og := app.Status.ObservedGeneration; og != 0 && og < app.Generation {
+		return nil
+	}
 	switch app.Status.Phase {
 	case vibedv1.PhaseReady:
 		return withReadyCondition(&Result{AppID: name, Phase: app.Status.Phase, URL: app.Status.URL, Ready: true}, app)

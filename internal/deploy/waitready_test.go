@@ -232,3 +232,33 @@ func TestDeployWatchReachesReady(t *testing.T) {
 		t.Fatalf("expected Ready, got %+v", res)
 	}
 }
+
+// TestPhaseResultIgnoresStaleGeneration: right after a redeploy the CR still
+// reads Ready from the previous version. That status was written for an
+// older generation and must not end the wait; a zero ObservedGeneration (a
+// controller that does not record it) is taken at face value.
+func TestPhaseResultIgnoresStaleGeneration(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		gen, og  int64
+		phase    vibedv1.Phase
+		terminal bool
+	}{
+		{"ready, current", 3, 3, vibedv1.PhaseReady, true},
+		{"ready, stale after redeploy", 4, 3, vibedv1.PhaseReady, false},
+		{"failed, stale after redeploy", 4, 3, vibedv1.PhaseFailed, false},
+		{"failed, current", 4, 4, vibedv1.PhaseFailed, true},
+		{"ready, unrecorded", 4, 0, vibedv1.PhaseReady, true},
+		{"starting, current", 4, 4, vibedv1.PhaseStarting, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := &vibedv1.VibedApp{
+				ObjectMeta: metav1.ObjectMeta{Name: "a", Generation: tc.gen},
+				Status:     vibedv1.VibedAppStatus{Phase: tc.phase, ObservedGeneration: tc.og},
+			}
+			if got := phaseResult("a", app) != nil; got != tc.terminal {
+				t.Errorf("terminal=%v want %v", got, tc.terminal)
+			}
+		})
+	}
+}

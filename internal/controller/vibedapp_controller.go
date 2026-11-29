@@ -361,6 +361,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		setCondition(&app, ConditionSourceValid, metav1.ConditionFalse, reasonFromErr(err), err.Error())
 		setCondition(&app, ConditionReady, metav1.ConditionFalse, reasonFromErr(err), "spec is invalid")
 		app.Status.Phase = vibedv1.PhaseFailed
+		app.Status.ObservedGeneration = app.Generation
 		if err := r.patchStatusIfChanged(ctx, &app, before); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -442,6 +443,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonTemplateInvalid,
 				fmt.Sprintf("template %q image failed validation: %s", app.Spec.Runtime.Template, reason))
 			app.Status.Phase = vibedv1.PhaseFailed
+			app.Status.ObservedGeneration = app.Generation
 			logger.Info("blocking claim: template image invalid", "template", app.Spec.Runtime.Template, "reason", reason)
 			return r.finish(ctx, &app, before, false)
 		}
@@ -450,6 +452,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			// No warm pool backs this slot — terminal, don't retry forever.
 			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonTemplateMissing, err.Error())
 			app.Status.Phase = vibedv1.PhaseFailed
+			app.Status.ObservedGeneration = app.Generation
 			logger.Info("no warm pool for template; failing", "template", app.Spec.Runtime.Template)
 			return r.finish(ctx, &app, before, false)
 		}
@@ -556,6 +559,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		app.Status.Phase = vibedv1.PhaseReady
 		now := metav1.Now()
 		app.Status.LastDeployedAt = &now
+		// The inject just consumed was keyed on this generation (injectToken),
+		// so this is the spec now running.
+		app.Status.ObservedGeneration = app.Generation
 		setCondition(&app, ConditionReady, metav1.ConditionTrue, ReasonRunning, "user process listening")
 		return r.finish(ctx, &app, before, false)
 
@@ -575,11 +581,33 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonStarting, "sandbox pod replaced; re-injecting source")
 			return r.finish(ctx, &app, before, true)
 		}
+		// Detect a redeploy or rollback: the API rewrote spec (a new
+		// spec.source.tarballRef per version), bumping generation. Same pod,
+		// so drop back to Starting and re-inject; the agent replaces the
+		// running process.
+		if redeployed(&app) {
+			logger.Info("spec changed; re-injecting", "observedGeneration", app.Status.ObservedGeneration, "generation", app.Generation)
+			app.Status.Phase = vibedv1.PhaseStarting
+			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonStarting, "spec changed; re-injecting source")
+			return r.finish(ctx, &app, before, true)
+		}
+		return r.finish(ctx, &app, before, false)
+
+	case vibedv1.PhaseFailed:
+		// Terminal until the spec changes: a redeploy after a failure (say a
+		// template that had no warm pool) starts over. Failures recorded by a
+		// controller that did not track generation carry 0 and stay put.
+		if app.Status.ObservedGeneration != 0 && app.Generation != app.Status.ObservedGeneration {
+			logger.Info("spec changed after failure; retrying", "generation", app.Generation)
+			r.injects.forget(app.UID)
+			app.Status.Phase = vibedv1.PhasePending
+			return r.finish(ctx, &app, before, true)
+		}
 		return reconcile.Result{}, nil
 
-	case vibedv1.PhaseSuspended, vibedv1.PhaseFailed:
-		// Steady states: nothing to do until spec changes or an external
-		// signal (idle TTL → Suspended, milestone F2) flips us.
+	case vibedv1.PhaseSuspended:
+		// Steady state until spec.suspended is cleared (reconcileSuspension);
+		// the restore re-injects the then-current spec.
 		return reconcile.Result{}, nil
 	}
 
@@ -717,11 +745,14 @@ func (r *Reconciler) finalizeBackend(ctx context.Context, app *vibedv1.VibedApp)
 
 func (r *Reconciler) reconcileFastLane(ctx context.Context, app *vibedv1.VibedApp, before *vibedv1.VibedAppStatus) (reconcile.Result, error) {
 	requeueAfter := r.transitionalRequeueAfter(app)
-	// Steady state: nothing to do once Ready (a spec change bumps generation
-	// and the loader Deploy below is idempotent, so re-running is harmless,
-	// but we avoid the work when already serving).
+	// Steady state: nothing to do once Ready unless the spec moved on (a
+	// redeploy or rollback). The loader Deploy below is idempotent and
+	// replaces the running worker, so a redeploy just re-runs it.
 	if app.Status.Phase == vibedv1.PhaseReady {
-		return reconcile.Result{}, nil
+		if !redeployed(app) {
+			return r.finish(ctx, app, before, false)
+		}
+		log.FromContext(ctx).Info("spec changed; redeploying worker", "observedGeneration", app.Status.ObservedGeneration, "generation", app.Generation)
 	}
 
 	target, err := r.FastLane.Deploy(ctx, app)
@@ -751,6 +782,7 @@ func (r *Reconciler) reconcileFastLane(ctx context.Context, app *vibedv1.VibedAp
 	app.Status.Phase = vibedv1.PhaseReady
 	now := metav1.Now()
 	app.Status.LastDeployedAt = &now
+	app.Status.ObservedGeneration = app.Generation
 	setCondition(app, ConditionReady, metav1.ConditionTrue, ReasonRunning, "worker deployed")
 	return r.finish(ctx, app, before, false)
 }
@@ -820,7 +852,8 @@ func statusEqual(a, b *vibedv1.VibedAppStatus) bool {
 	}
 	if a.Phase != b.Phase || a.URL != b.URL || a.Backend != b.Backend || a.SandboxRef != b.SandboxRef ||
 		a.PodIP != b.PodIP || a.RouteTarget != b.RouteTarget ||
-		a.SnapshotRef != b.SnapshotRef || !timePtrEqual(a.LastDeployedAt, b.LastDeployedAt) {
+		a.SnapshotRef != b.SnapshotRef || a.ObservedGeneration != b.ObservedGeneration ||
+		!timePtrEqual(a.LastDeployedAt, b.LastDeployedAt) {
 		return false
 	}
 	if len(a.Conditions) != len(b.Conditions) {
@@ -835,6 +868,19 @@ func statusEqual(a, b *vibedv1.VibedAppStatus) bool {
 		}
 	}
 	return true
+}
+
+// redeployed reports whether a Ready app's spec has moved past the generation
+// it was deployed at, and so needs its source re-delivered. An app made Ready
+// by a controller that did not record ObservedGeneration (0) adopts its
+// current generation instead: re-injecting every such app on upgrade would
+// restart them all for nothing. Its caller persists the adoption via finish.
+func redeployed(app *vibedv1.VibedApp) bool {
+	if app.Status.ObservedGeneration == 0 {
+		app.Status.ObservedGeneration = app.Generation
+		return false
+	}
+	return app.Generation != app.Status.ObservedGeneration
 }
 
 func timePtrEqual(a, b *metav1.Time) bool {

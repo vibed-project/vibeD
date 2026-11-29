@@ -228,6 +228,14 @@ spec:
                 description: LastDeployedAt is when the app last transitioned to Ready.
                 format: date-time
                 type: string
+              observedGeneration:
+                description: |-
+                  ObservedGeneration is the metadata.generation whose spec is currently
+                  deployed. A Ready app whose generation has moved past it (a redeploy
+                  or rollback rewrote spec.source) is re-injected. Zero means unknown:
+                  the app went Ready under a controller that did not record it.
+                format: int64
+                type: integer
               phase:
                 description: Phase is the coarse-grained lifecycle state.
                 enum:
