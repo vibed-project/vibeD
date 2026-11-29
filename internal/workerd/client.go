@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/vibed-project/vibeD/internal/sandboxauth"
 )
 
 // Client talks to the workerd loader sidecars from vibed-controller. The
@@ -25,6 +27,9 @@ type Client struct {
 	ReplicaHost func(idx int) string
 
 	Token string
+	// Creds, when set, supplies a per-call bearer for replica idx and the
+	// action (sandboxauth.ActDeploy/ActRemove) instead of the shared Token.
+	Creds func(idx int, act string) (string, error)
 	HTTP  *http.Client
 }
 
@@ -69,7 +74,9 @@ func (c *Client) Deploy(ctx context.Context, appID, sourceURL, entrypoint string
 		return Target{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	c.setAuth(req)
+	if err := c.setAuth(req, idx, sandboxauth.ActDeploy); err != nil {
+		return Target{}, err
+	}
 
 	resp, err := c.client().Do(req)
 	if err != nil {
@@ -95,7 +102,9 @@ func (c *Client) Remove(ctx context.Context, appID string) error {
 	if err != nil {
 		return err
 	}
-	c.setAuth(req)
+	if err := c.setAuth(req, idx, sandboxauth.ActRemove); err != nil {
+		return err
+	}
 	resp, err := c.client().Do(req)
 	if err != nil {
 		return fmt.Errorf("workerd remove (replica %d): %w", idx, err)
@@ -107,8 +116,17 @@ func (c *Client) Remove(ctx context.Context, appID string) error {
 	return fmt.Errorf("workerd remove (replica %d): status %d", idx, resp.StatusCode)
 }
 
-func (c *Client) setAuth(req *http.Request) {
+func (c *Client) setAuth(req *http.Request, idx int, act string) error {
+	if c.Creds != nil {
+		tok, err := c.Creds(idx, act)
+		if err != nil {
+			return fmt.Errorf("workerd credentials (replica %d): %w", idx, err)
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		return nil
+	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
+	return nil
 }

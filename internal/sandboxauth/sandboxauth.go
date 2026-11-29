@@ -53,7 +53,19 @@ const (
 	ActStatus = "status"
 	ActLogs   = "logs"
 	ActStop   = "stop"
+
+	// workerd loader actions (POST /deploy, DELETE /apps/<id>).
+	ActDeploy = "deploy"
+	ActRemove = "remove"
 )
+
+// WorkerdAudience is the token audience of a workerd loader replica. Loaders
+// are StatefulSet pods with stable names, so the controller derives it from
+// the replica index without a pod lookup. The "workerd/" prefix keeps it
+// disjoint from sandbox audiences (pod UIDs).
+func WorkerdAudience(namespace, pod string) string {
+	return "workerd/" + namespace + "/" + pod
+}
 
 var (
 	ErrMalformed      = errors.New("sandboxauth: malformed token")

@@ -69,12 +69,25 @@ spec:
             - --base-dir=/var/lib/workerd
             - --port-base={{ .Values.workerd.portBase }}
           env:
+            {{- if eq (include "vibed.workerdAuthMode" .) "jwt" }}
+            # Per-replica tokens: the controller mints each call for THIS pod
+            # (StatefulSet name) and the action; nothing secret in this pod.
+            - { name: VIBED_AGENT_AUTH, value: jwt }
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef: { fieldPath: metadata.namespace }
+            - { name: VIBED_AGENT_PUBKEYS_DIR, value: /etc/vibed-agent/pubkeys }
+            {{- else }}
             - name: VIBED_AGENT_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: {{ $fullName }}-agent-token
                   key: token
                   optional: true
+            {{- end }}
           ports:
             - { name: control, containerPort: {{ .Values.workerd.controlPort }} }
           securityContext:
@@ -86,7 +99,16 @@ spec:
             limits:   { cpu: "200m", memory: "128Mi" }
           volumeMounts:
             - { name: workerd-data, mountPath: /var/lib/workerd }
+            {{- if eq (include "vibed.workerdAuthMode" .) "jwt" }}
+            - { name: agent-pubkeys, mountPath: /etc/vibed-agent/pubkeys, readOnly: true }
+            {{- end }}
       volumes:
         - name: workerd-data
           emptyDir: { sizeLimit: 256Mi }
+        {{- if eq (include "vibed.workerdAuthMode" .) "jwt" }}
+        - name: agent-pubkeys
+          configMap:
+            name: vibed-agent-pubkeys
+            optional: true
+        {{- end }}
 {{- end }}

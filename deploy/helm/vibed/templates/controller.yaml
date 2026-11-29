@@ -2,7 +2,7 @@
 {{- $fullName := include "vibed.fullname" . }}
 {{- $sa := printf "%s-controller" $fullName }}
 {{- $agentAuth := .Values.agentAuth }}
-{{- $jwtAuth := eq ($agentAuth.mode | default "jwt") "jwt" }}
+{{- $jwtAuth := or (eq ($agentAuth.mode | default "jwt") "jwt") (and .Values.workerd.enabled (eq (include "vibed.workerdAuthMode" .) "jwt")) }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -128,6 +128,7 @@ spec:
             - --workerd-control-port={{ .Values.workerd.controlPort }}
             - --workerd-service={{ $fullName }}-workerd
             - --workerd-namespace={{ .Release.Namespace }}
+            - --workerd-auth={{ include "vibed.workerdAuthMode" . }}
             {{- end }}
           env:
             - name: POD_NAMESPACE

@@ -306,6 +306,11 @@ workerd:
     repository: ghcr.io/vibed-project/vibed-workerd-loader
     tag: ""              # empty -> chart appVersion
     pullPolicy: IfNotPresent
+  # -- Loader control-API auth: "jwt" (per-replica tokens from the controller)
+  #    or "legacy" (the shared agent token). Empty follows agentAuth.mode.
+  #    Switching rolls the StatefulSet; deploys to a replica that hasn't rolled
+  #    yet fail with 401 and are retried by the controller.
+  agentAuth: ""
 
 # -- Master switch for rendering the SandboxTemplate + SandboxWarmPool objects,
 #    which require the agent-sandbox *extensions* CRDs
