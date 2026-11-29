@@ -341,7 +341,7 @@ func TestClusterEgressAuthz(t *testing.T) {
 		t.Fatalf("no bound pod IP (phase %q)", app.Status.Phase)
 	}
 
-	assertAuthz(t, authzURL, app.Status.PodIP, "example.com", http.StatusOK)        // allow-listed
+	assertAuthz(t, authzURL, app.Status.PodIP, "example.com", http.StatusOK)              // allow-listed
 	assertAuthz(t, authzURL, app.Status.PodIP, "exfil.example.net", http.StatusForbidden) // not listed
 }
 

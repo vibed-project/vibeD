@@ -31,8 +31,8 @@ func TestHostFromURI(t *testing.T) {
 
 func TestParseHelperLine(t *testing.T) {
 	cases := []struct {
-		name             string
-		in               string
+		name                     string
+		in                       string
 		wantID, wantSrc, wantURI string
 	}{
 		{

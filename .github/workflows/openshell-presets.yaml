@@ -18,6 +18,12 @@ on:
 permissions:
   contents: read
 
+# Superseded pull-request runs are cancelled; runs on main queue instead, so
+# images published from main can't land out of order.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   OPENSHELL_VERSION: v0.1.10
   OPENSHELL_SHA256: 2467a09d839bb9af43bf1d649d72e77e596578cbd8e567b6e55a0c504c222f5f
@@ -26,9 +32,10 @@ env:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Install OpenShell CLI (pinned, checksum-verified)
         run: |

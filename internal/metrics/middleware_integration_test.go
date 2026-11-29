@@ -31,22 +31,22 @@ func TestHTTPMiddleware_RecordsRequests(t *testing.T) {
 
 	// Make some requests
 	func() {
-	        resp, err := http.Get(srv.URL + "/api/artifacts")
-	        require.NoError(t, err)
-	        defer resp.Body.Close()
-	        assert.Equal(t, http.StatusOK, resp.StatusCode)
+		resp, err := http.Get(srv.URL + "/api/artifacts")
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
 	}()
 
 	func() {
-	        resp, err := http.Get(srv.URL + "/api/artifacts/abc123")
-	        require.NoError(t, err)
-	        defer resp.Body.Close()
+		resp, err := http.Get(srv.URL + "/api/artifacts/abc123")
+		require.NoError(t, err)
+		defer resp.Body.Close()
 	}()
 
 	func() {
-	        resp, err := http.Get(srv.URL + "/healthz")
-	        require.NoError(t, err)
-	        defer resp.Body.Close()
+		resp, err := http.Get(srv.URL + "/healthz")
+		require.NoError(t, err)
+		defer resp.Body.Close()
 	}()
 	// Gather all metrics and check
 	families, err := prometheus.DefaultGatherer.Gather()
@@ -80,11 +80,11 @@ func TestNormalizePath(t *testing.T) {
 
 	// Many distinct MCP sub-paths must all share one label.
 	for _, sub := range []string{"/mcp", "/mcp/session-abc", "/mcp/session-def"} {
-	        func(sub string) {
-	                resp, err := http.Get(srv.URL + sub)
-	                require.NoError(t, err)
-	                defer resp.Body.Close()
-	        }(sub)
+		func(sub string) {
+			resp, err := http.Get(srv.URL + sub)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+		}(sub)
 	}
 
 	// Gather metrics
