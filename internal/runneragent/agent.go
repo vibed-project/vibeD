@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/vibed-project/vibeD/internal/appspec"
+	"github.com/vibed-project/vibeD/internal/sandboxauth"
 )
 
 // Config configures an Agent.
@@ -42,6 +43,12 @@ type Config struct {
 	// unauthenticated. Set via VIBED_AGENT_REQUIRE_AUTH=true. It does not affect
 	// the unauthenticated liveness (/healthz) and image-info (/info) probes.
 	RequireAuth bool
+	// Verifier, when set, switches the control API to per-sandbox tokens
+	// (VIBED_AGENT_AUTH=jwt): each protected endpoint requires a token minted
+	// for this sandbox and for that endpoint's action. Token and RequireAuth
+	// are then ignored; the shared bearer token is never accepted and the
+	// API always fails closed.
+	Verifier TokenVerifier
 	// AppPort is the default port the user process should listen on; exported
 	// to the process as PORT. An InjectRequest may override it per-deploy.
 	AppPort int
@@ -80,6 +87,12 @@ func (c *Config) applyDefaults() {
 	if c.Logger == nil {
 		c.Logger = slog.Default()
 	}
+}
+
+// TokenVerifier checks a per-sandbox control-API token for one action.
+// *JWTAuth implements it.
+type TokenVerifier interface {
+	Verify(token, act string) error
 }
 
 // Agent runs the control API and supervises a single user process.
@@ -128,10 +141,10 @@ func (a *Agent) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc(PathHealthz, a.handleHealthz) // unauthenticated liveness probe
 	mux.HandleFunc(PathInfo, a.handleInfo)       // unauthenticated image metadata (BYO validation)
-	mux.HandleFunc(PathInject, a.auth(a.handleInject))
-	mux.HandleFunc(PathStatus, a.auth(a.handleStatus))
-	mux.HandleFunc(PathLogs, a.auth(a.handleLogs))
-	mux.HandleFunc(PathStop, a.auth(a.handleStop))
+	mux.HandleFunc(PathInject, a.auth(sandboxauth.ActInject, a.handleInject))
+	mux.HandleFunc(PathStatus, a.auth(sandboxauth.ActStatus, a.handleStatus))
+	mux.HandleFunc(PathLogs, a.auth(sandboxauth.ActLogs, a.handleLogs))
+	mux.HandleFunc(PathStop, a.auth(sandboxauth.ActStop, a.handleStop))
 	return mux
 }
 
@@ -175,8 +188,25 @@ func (a *Agent) Run(ctx context.Context) error {
 // fails closed (401) so a misconfiguration cannot silently expose the control
 // API to the untrusted workload sharing the pod; if unset, the endpoint is
 // served without auth (the historical single-node/dev default).
-func (a *Agent) auth(next http.HandlerFunc) http.HandlerFunc {
+//
+// With a Verifier configured (per-sandbox tokens), the bearer value must be a
+// token minted for this sandbox and for act; nothing else is accepted.
+func (a *Agent) auth(act string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if a.cfg.Verifier != nil {
+			got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !ok || got == "" {
+				writeError(w, http.StatusUnauthorized, "missing bearer token")
+				return
+			}
+			if err := a.cfg.Verifier.Verify(got, act); err != nil {
+				a.cfg.Logger.Warn("control API call rejected", "path", r.URL.Path, "error", err)
+				writeError(w, http.StatusUnauthorized, err.Error())
+				return
+			}
+			next(w, r)
+			return
+		}
 		if a.cfg.Token == "" {
 			if a.cfg.RequireAuth {
 				writeError(w, http.StatusUnauthorized, "control API requires authentication but no token is configured")
