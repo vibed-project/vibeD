@@ -4,6 +4,21 @@ All notable changes to vibeD are recorded here. The format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); each release is also a signed
 git tag, and the Helm chart's `appVersion` tracks the release.
 
+## Unreleased
+
+### Fixed
+- **Redeploys did not reach running apps**: redeploying or rolling back a Ready
+  app returned success and recorded the new version, but the controller never
+  re-injected it, so the app kept serving the previous code. Ready apps (both
+  lanes) now track the generation they deployed (`status.observedGeneration`)
+  and are re-injected when the spec moves past it. The deploy call also waits
+  for the new version instead of returning on the previous version's Ready. A
+  Failed app now retries after a spec change instead of staying Failed.
+  **Upgrade note:** the VibedApp CRD gains `status.observedGeneration`. Helm
+  does not upgrade CRDs, so re-apply them (`kubectl apply -f
+  deploy/helm/vibed/crds/`); until then redeploys behave as before. Apps that
+  were Ready before the upgrade are not restarted.
+
 ## v0.6.1 — 2026-11-28
 
 A security patch: it completes three of the v0.6.0 fixes that were partial, and

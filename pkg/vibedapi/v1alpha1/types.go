@@ -176,6 +176,12 @@ type VibedAppStatus struct {
 	// LastDeployedAt is when the app last transitioned to Ready.
 	LastDeployedAt *metav1.Time `json:"lastDeployedAt,omitempty"`
 
+	// ObservedGeneration is the metadata.generation whose spec is currently
+	// deployed. A Ready app whose generation has moved past it (a redeploy
+	// or rollback rewrote spec.source) is re-injected. Zero means unknown:
+	// the app went Ready under a controller that did not record it.
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
 	// SnapshotRef is the S3 URL of the latest Firecracker snapshot. Empty
 	// when no snapshot has been taken yet; populated on first suspend and
 	// used to fast-path redeploys via snapshot-restore.
