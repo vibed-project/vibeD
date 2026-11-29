@@ -143,11 +143,11 @@ type OIDCConfig struct {
 
 // APIKeyConf represents a configured API key with optional per-user storage.
 type APIKeyConf struct {
-	Key        string           `yaml:"key"`                  // Token value or "env:VAR_NAME"
-	Name       string           `yaml:"name"`                 // Human-readable name (used as UserID)
-	Scopes     []string         `yaml:"scopes"`               // Allowed scopes (empty = all)
-	Role       string           `yaml:"role,omitempty"`       // "admin" or "user" (default: "user")
-	Department string           `yaml:"department,omitempty"` // Auto-assign to this department on provisioning
+	Key        string   `yaml:"key"`                  // Token value or "env:VAR_NAME"
+	Name       string   `yaml:"name"`                 // Human-readable name (used as UserID)
+	Scopes     []string `yaml:"scopes"`               // Allowed scopes (empty = all)
+	Role       string   `yaml:"role,omitempty"`       // "admin" or "user" (default: "user")
+	Department string   `yaml:"department,omitempty"` // Auto-assign to this department on provisioning
 }
 
 // TLSConf holds TLS certificate configuration.

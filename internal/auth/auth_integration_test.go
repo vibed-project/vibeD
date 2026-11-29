@@ -58,13 +58,14 @@ func TestAuth_Disabled(t *testing.T) {
 
 	// All paths should be accessible without auth
 	for _, path := range []string{"/healthz", "/readyz", "/metrics", "/mcp/", "/api/artifacts", "/"} {
-	        func(path string) {
-	                resp, err := http.Get(srv.URL + path)
-	                require.NoError(t, err)
-	                defer resp.Body.Close()
-	                assert.Equal(t, http.StatusOK, resp.StatusCode, "path %s should be accessible", path)
-	        }(path)
-	}}
+		func(path string) {
+			resp, err := http.Get(srv.URL + path)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			assert.Equal(t, http.StatusOK, resp.StatusCode, "path %s should be accessible", path)
+		}(path)
+	}
+}
 
 func TestAuth_ValidAPIKey(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -161,13 +162,14 @@ func TestAuth_SkipHealthPaths(t *testing.T) {
 
 	// Health and metrics paths should be accessible without auth
 	for _, path := range []string{"/healthz", "/readyz", "/metrics"} {
-	        func(path string) {
-	                resp, err := http.Get(srv.URL + path)
-	                require.NoError(t, err)
-	                defer resp.Body.Close()
-	                assert.Equal(t, http.StatusOK, resp.StatusCode, "path %s should be accessible without auth", path)
-	        }(path)
-	}}
+		func(path string) {
+			resp, err := http.Get(srv.URL + path)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			assert.Equal(t, http.StatusOK, resp.StatusCode, "path %s should be accessible without auth", path)
+		}(path)
+	}
+}
 
 func TestAuth_ProtectedPaths(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -188,13 +190,14 @@ func TestAuth_ProtectedPaths(t *testing.T) {
 
 	// MCP and API paths should require auth
 	for _, path := range []string{"/mcp/", "/api/artifacts"} {
-	        func(path string) {
-	                resp, err := http.Get(srv.URL + path)
-	                require.NoError(t, err)
-	                defer resp.Body.Close()
-	                assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "path %s should require auth", path)
-	        }(path)
-	}}
+		func(path string) {
+			resp, err := http.Get(srv.URL + path)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "path %s should require auth", path)
+		}(path)
+	}
+}
 
 func TestAuth_EnvVarKey(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
