@@ -37,9 +37,10 @@ spec:
         vibed.dev/template: {{ $name }}
       {{- if $jwt }}
       annotations:
-        # The controller sends this pod per-sandbox tokens (bound to its UID)
-        # and never the shared legacy token. The workload has no API access
-        # (automountServiceAccountToken: false), so it can't change this.
+        # Informational. The controller decides from VIBED_AGENT_AUTH in the
+        # pod spec below (agent-sandbox may propagate this annotation onto a
+        # pod recreated from an older spec), sends jwt pods per-sandbox tokens
+        # bound to their UID, and never sends them the shared legacy token.
         vibed.dev/agent-auth: jwt-v1
       {{- end }}
     spec:
