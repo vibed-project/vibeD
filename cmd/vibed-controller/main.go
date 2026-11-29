@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -29,8 +30,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/vibed-project/vibeD/internal/config"
 	"github.com/vibed-project/vibeD/internal/controller"
 	"github.com/vibed-project/vibeD/internal/meter"
+	"github.com/vibed-project/vibeD/internal/sandboxauth"
 	"github.com/vibed-project/vibeD/internal/templatevalidate"
 	"github.com/vibed-project/vibeD/internal/workerd"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
@@ -55,6 +58,8 @@ func main() {
 		strictValidation     bool
 		poolNamespace        string
 		agentToken           string
+		agentSigningKey      string
+		agentSigningKeyNext  string
 		workerdReplicas      int
 		workerdControlPort   int
 		workerdService       string
@@ -79,6 +84,12 @@ func main() {
 		"Namespace where SandboxWarmPool / SandboxTemplate live (matches templates/*/template.yaml).")
 	flag.StringVar(&agentToken, "agent-token", os.Getenv("VIBED_AGENT_TOKEN"),
 		"Bearer token sent to vibed-agent's control API. Defaults to $VIBED_AGENT_TOKEN (wired from the vibed-agent-token Secret). Empty = no auth header sent.")
+	flag.StringVar(&agentSigningKey, "agent-signing-key", os.Getenv("VIBED_AGENT_SIGNING_KEY"),
+		"Ed25519 private key (PKCS#8 PEM) for per-sandbox agent tokens, or a secret reference such as file:/path or a registered scheme. "+
+			"When set, pods annotated "+controller.AgentAuthAnnotation+"="+controller.AgentAuthJWTv1+" get tokens bound to their UID and the action; "+
+			"other pods get --agent-token. Defaults to $VIBED_AGENT_SIGNING_KEY. Empty = shared token only (legacy).")
+	flag.StringVar(&agentSigningKeyNext, "agent-signing-key-next", os.Getenv("VIBED_AGENT_SIGNING_KEY_NEXT"),
+		"Rotation: the NEXT signing key. Its public key is published alongside the current one so sandboxes accept both; it is not used to sign. Same formats as --agent-signing-key.")
 	flag.IntVar(&workerdReplicas, "workerd-replicas", 0,
 		"workerd StatefulSet size. 0 disables the fast lane (workerd apps fail to deploy).")
 	flag.IntVar(&workerdControlPort, "workerd-control-port", 9200,
@@ -121,6 +132,37 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Agent credentials. With a signing key, every inject is resolved to its
+	// pod first: jwt pods get a token bound to their UID and the action, older
+	// pods the shared token. Without one, the shared token is sent as before.
+	var injectCreds controller.AgentCredentials = controller.StaticAgentToken(agentToken)
+	if agentSigningKey != "" {
+		signer, pubKeys, err := loadAgentSigningKeys(context.Background(), agentSigningKey, agentSigningKeyNext)
+		if err != nil {
+			fatal(logger, "agent signing key", err)
+		}
+		if err := controller.IndexPodIP(context.Background(), mgr.GetFieldIndexer()); err != nil {
+			fatal(logger, "pod IP index", err)
+		}
+		controller.RegisterAgentAuthMetrics()
+		injectCreds = &controller.PerSandboxCredentials{
+			Pods:   mgr.GetClient(),
+			Signer: signer,
+			Legacy: agentToken,
+			Caller: "inject",
+		}
+		if err := mgr.Add(&controller.AgentPubKeyPublisher{
+			Client:    mgr.GetClient(),
+			Reader:    mgr.GetAPIReader(),
+			Namespace: poolNamespace,
+			Keys:      pubKeys,
+			Logger:    logger,
+		}); err != nil {
+			fatal(logger, "agent public-key publisher", err)
+		}
+		logger.Info("per-sandbox agent tokens enabled", "kid", signer.KeyID(), "publishedKeys", len(pubKeys), "legacyFallback", agentToken != "")
+	}
+
 	reconciler := &controller.Reconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
@@ -129,7 +171,7 @@ func main() {
 			PoolNamespace: poolNamespace,
 		},
 		Probe:    controller.NewHTTPAgentProbe(agentToken),
-		Injector: controller.NewHTTPInjector(agentToken),
+		Injector: controller.NewHTTPInjector(injectCreds),
 		Services: &controller.K8sServiceManager{Client: mgr.GetClient(), AppPort: 8080},
 		Router:   controller.DeterministicRouter{Domain: domain, Scheme: urlScheme, Port: urlPort},
 		Meter:    meterSink,
@@ -176,7 +218,7 @@ func main() {
 		validator := &templatevalidate.Validator{
 			Client:    mgr.GetClient(),
 			Namespace: poolNamespace,
-			Probe:     templatevalidate.HTTPInfoProbe{Token: agentToken},
+			Probe:     templatevalidate.HTTPInfoProbe{},
 		}
 		if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
 			runValidation(ctx, validator, logger)
@@ -233,4 +275,36 @@ func fatal(logger *slog.Logger, what string, err error) {
 	logger.Error(fmt.Sprintf("%s failed", what), "error", err)
 	_ = context.Background()
 	os.Exit(1)
+}
+
+// loadAgentSigningKeys resolves the current (and optional next) signing key
+// and returns the signer plus the public keys sandboxes must accept: current
+// first, then next.
+func loadAgentSigningKeys(ctx context.Context, current, next string) (*sandboxauth.Signer, []ed25519.PublicKey, error) {
+	load := func(ref string) (ed25519.PrivateKey, error) {
+		pemText, err := config.ResolveSecretContext(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		return sandboxauth.ParsePrivateKeyPEM([]byte(pemText))
+	}
+	key, err := load(current)
+	if err != nil {
+		return nil, nil, fmt.Errorf("--agent-signing-key: %w", err)
+	}
+	signer, err := sandboxauth.NewSigner(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	pubs := []ed25519.PublicKey{signer.PublicKey()}
+	if next != "" {
+		nk, err := load(next)
+		if err != nil {
+			return nil, nil, fmt.Errorf("--agent-signing-key-next: %w", err)
+		}
+		if np := nk.Public().(ed25519.PublicKey); !np.Equal(signer.PublicKey()) {
+			pubs = append(pubs, np)
+		}
+	}
+	return signer, pubs, nil
 }

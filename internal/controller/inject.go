@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/vibed-project/vibeD/internal/runneragent"
+	"github.com/vibed-project/vibeD/internal/sandboxauth"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
 
@@ -19,15 +20,17 @@ const TemplateEntrypoint = "/etc/vibed/entrypoint.sh"
 // (spec.source.tarballRef) to the bound sandbox's vibed-agent so the agent
 // pulls the tarball into /workspace and starts the user process.
 type HTTPInjector struct {
-	Token   string
+	// Creds supplies the bearer value for each call: a per-sandbox token for
+	// jwt pods, the shared legacy token otherwise. Nil sends no header.
+	Creds   AgentCredentials
 	Timeout time.Duration
 }
 
 // NewHTTPInjector returns an injector with a sensible default timeout. The
 // timeout is generous because /inject does a synchronous tarball download +
 // process start inside the sandbox.
-func NewHTTPInjector(token string) *HTTPInjector {
-	return &HTTPInjector{Token: token, Timeout: 60 * time.Second}
+func NewHTTPInjector(creds AgentCredentials) *HTTPInjector {
+	return &HTTPInjector{Creds: creds, Timeout: 60 * time.Second}
 }
 
 func (i *HTTPInjector) Inject(ctx context.Context, target string, app *vibedv1.VibedApp) (bool, error) {
@@ -56,7 +59,17 @@ func (i *HTTPInjector) Inject(ctx context.Context, target string, app *vibedv1.V
 		env[e.Name] = e.Value
 	}
 
-	c := runneragent.NewClient("http://"+target, i.Token)
+	var bearer string
+	if i.Creds != nil {
+		// Resolved before anything is sent: an address that doesn't map to
+		// exactly one live pod of this app's sandbox gets no request at all.
+		b, err := i.Creds.BearerFor(ictx, app, target, sandboxauth.ActInject)
+		if err != nil {
+			return false, fmt.Errorf("inject: %w", err)
+		}
+		bearer = b
+	}
+	c := runneragent.NewClient("http://"+target, bearer)
 	status, err := c.Inject(ictx, runneragent.InjectRequest{
 		SourceURL: app.Spec.Source.TarballRef,
 		Command:   command,
