@@ -15,9 +15,9 @@ sandbox --HTTPS_PROXY--> [Squid egress proxy] --asks--> [vibed-egress-authz]
 NetworkPolicy: a sandbox may egress ONLY to the proxy; there is no direct internet path.
 ```
 
-- The sandbox NetworkPolicy permits egress **only to the Squid proxy** (port 3128) plus DNS. The broad `0.0.0.0/0` rule is removed, so raw sockets and non-HTTP traffic simply can't leave.
-- Sandboxes get `HTTP(S)_PROXY` pointed at Squid, so their HTTP libraries route through it.
-- For every connection, Squid asks **`vibed-egress-authz`**, which maps the source pod IP → the owning `VibedApp` → its `egress.allowedHosts`, and allows or denies (default-deny). vibeD's **system hosts** (e.g. the S3/MinIO source store) are always allowed so the agent can still pull source. Denials are logged.
+- The sandbox NetworkPolicy permits egress **only to the egress proxy** (port 3128) plus DNS. The broad `0.0.0.0/0` rule is removed, so raw sockets and non-HTTP traffic simply can't leave.
+- Sandboxes get `HTTP(S)_PROXY` pointed at the proxy, so their HTTP libraries route through it.
+- For every connection, the proxy asks **`vibed-egress-authz`**, which maps the source pod IP → the owning `VibedApp` → its `egress.allowedHosts`, and allows or denies (default-deny). vibeD's **system hosts** (e.g. the S3/MinIO source store) are always allowed so the agent can still pull source. Denials are logged.
 
 :::note Metadata / DNS-rebinding protection
 The allow-list authorizes a **hostname**, but the decision to connect is also enforced on the **resolved IP**, so an allow-listed domain whose DNS answers `169.254.169.254` (the cloud metadata endpoint) or a link-local/loopback address is still refused. `vibed-egress-authz` rejects a host that resolves to a metadata/link-local range, and Squid additionally denies these ranges by the IP it actually connects to. In the production posture (`storage.tarball.backend: s3`, external object store) Squid also denies RFC1918 / IPv6-ULA ranges, since there's no legitimate in-cluster egress target. With the in-cluster `served` source store those private ranges stay reachable so source injection keeps working.
@@ -59,6 +59,29 @@ This deploys the Squid proxy + `vibed-egress-authz`, rewrites the sandbox Networ
 :::tip Source store
 With egress control on, the agent pulls source **through the proxy** too, so your `storage.tarball.s3` endpoint host must be in `egressControl.systemHosts`, or source injection will be denied.
 :::
+
+## Proxy engine: Squid or Envoy
+
+`egressControl.engine` picks the proxy. Both serve the same contract (`HTTP(S)_PROXY` on port 3128, the same allow-lists, the same system hosts, default-deny), so sandboxes, the NetworkPolicy and your apps don't change.
+
+```yaml
+egressControl:
+  enabled: true
+  engine: envoy        # default: squid
+```
+
+| | `squid` (default) | `envoy` |
+|---|---|---|
+| Decision | Squid asks `vibed-egress-authz` over HTTP (`external_acl`) | Envoy asks `vibed-egress-authz` over gRPC (`ext_authz`) |
+| Where it connects | Squid resolves DNS itself, then checks the IP against its `dst` ACLs | `vibed-egress-authz` resolves the host, drops forbidden addresses, and returns one vetted IP. Envoy connects to **exactly that IP** and never does its own lookup, so a DNS rebind between the check and the connection can't redirect it. |
+| Ports | `Safe_ports` 80/443 (+ the served-store port), CONNECT only to 443 | Same rules, enforced by `vibed-egress-authz` |
+| Private ranges | Denied by `dst` ACL in the production posture | Same switch (`--deny-private` when `storage.tarball.backend` isn't `served`) |
+| Authz unreachable | Request denied | Request denied (`failure_mode_allow: false`) |
+| Image | `vibed-egress-proxy` (Squid + helper) | Upstream `envoyproxy/envoy` distroless, pinned by digest, no shell |
+
+A denied request gets a `403` with a JSON body naming the reason, for example `{"error":"egress_denied","reason":"host_not_allowed"}`. The other reasons are `port_not_allowed`, `resolves_to_blocked_range`, `resolve_failed` and `bad_authority`.
+
+Envoy is the base for upcoming egress features (injecting credentials for declared hosts so apps never hold the secret). Squid stays available for at least one more minor release; the default switches once Envoy has run in production.
 
 :::caution Non-HTTP egress
 The proxy speaks HTTP/HTTPS (CONNECT) only, and the NetworkPolicy blocks everything else, so a sandbox can't open arbitrary raw TCP/UDP connections at all. That's intentional for web apps; workloads needing other protocols aren't supported under egress control.

@@ -1,0 +1,56 @@
+{{- if and .Values.egressControl.enabled (eq (include "vibed.egressEngine" .) "envoy") }}
+{{- $fullName := include "vibed.fullname" . }}
+{{- $envoy := .Values.egressControl.envoy }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}-egress-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: egress-proxy
+spec:
+  replicas: {{ .Values.egressControl.proxy.replicaCount | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "vibed.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: egress-proxy
+  template:
+    metadata:
+      labels:
+        {{- include "vibed.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: egress-proxy
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/egress-envoy-config.yaml") . | sha256sum | trunc 16 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: envoy
+          # Distroless upstream image: no shell in the gateway (ADR-C).
+          image: "{{ $envoy.image.repository }}:{{ $envoy.image.tag }}"
+          imagePullPolicy: {{ $envoy.image.pullPolicy | default "IfNotPresent" }}
+          args: ["-c", "/etc/envoy/envoy.yaml", "--log-level", "warn"]
+          ports:
+            - { name: proxy, containerPort: 3128 }
+          readinessProbe:
+            tcpSocket: { port: proxy }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: conf, mountPath: /etc/envoy, readOnly: true }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            {{- toYaml ($envoy.resources | default (dict "requests" (dict "cpu" "50m" "memory" "64Mi") "limits" (dict "cpu" "1" "memory" "256Mi"))) | nindent 12 }}
+      volumes:
+        - name: conf
+          configMap: { name: {{ $fullName }}-egress-envoy }
+{{- end }}

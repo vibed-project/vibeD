@@ -203,7 +203,23 @@ egressControl:
   # Hosts always reachable regardless of an app's allow-list — most importantly
   # the object-store (S3/MinIO) endpoint the agent pulls source from.
   systemHosts: []
+  # -- Egress proxy engine: "squid" (default) or "envoy". Both serve the same
+  #    contract (HTTP_PROXY on :3128, per-app allow-list, default-deny). Envoy
+  #    pins each connection to the IP the authz service vetted, which closes
+  #    the DNS-rebinding window Squid covers with dst ACLs. Envoy is the base
+  #    for upcoming egress credential injection; Squid stays selectable for
+  #    one more minor.
+  engine: squid
+  # -- Envoy gateway (engine=envoy). Upstream distroless image, no shell.
+  envoy:
+    image:
+      repository: docker.io/envoyproxy/envoy
+      tag: distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded  # multi-arch index digest
+      pullPolicy: IfNotPresent
+    maxConnections: 10000
+    resources: {}        # empty -> 50m/64Mi requests, 1 CPU/256Mi limits
   proxy:
+    # replicaCount applies to both engines; image is the Squid image.
     replicaCount: 1
     image:
       repository: ghcr.io/vibed-project/vibed-egress-proxy

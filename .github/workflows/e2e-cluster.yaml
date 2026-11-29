@@ -48,6 +48,13 @@ env:
 
 jobs:
   e2e:
+    # Both egress engines until Squid is retired: every deploy's source pull
+    # goes through the proxy, so a broken engine leaves apps stuck in Starting.
+    name: e2e (${{ matrix.egress }})
+    strategy:
+      fail-fast: false
+      matrix:
+        egress: [squid, envoy]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -111,6 +118,7 @@ jobs:
             -n vibed-system --create-namespace \
             -f deploy/helm/vibed/values-kind.yaml \
             -f deploy/helm/vibed/values-e2e.yaml \
+            --set egressControl.engine=${{ matrix.egress }} \
             --wait --timeout 5m
 
       - name: Wait for the static-nginx warm pool
@@ -167,7 +175,8 @@ jobs:
           # non-Safe_ports upstream). Both have saved me from chasing source-
           # injection symptoms when the real fault was the proxy.
           kubectl logs -n vibed-system deploy/vibed-egress-authz --tail=80 || true
-          kubectl logs -n vibed-system deploy/vibed-egress-proxy --tail=80 || true
+          kubectl logs -n vibed-system deploy/vibed-egress-proxy --all-containers --tail=80 || true
+          kubectl logs -n vibed-system deploy/vibed-egress-proxy --all-containers --previous --tail=40 || true
           # Warm-pool runner agent logs — the source pull happens here, so
           # InjectFailed / timeout root causes usually land in these.
           kubectl logs -n vibed-apps -l vibed.dev/template --tail=80 --prefix=true || true
