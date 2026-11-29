@@ -1,0 +1,71 @@
+# OpenShell sandbox policy: let an agent deploy to vibeD, nothing more.
+#
+# The agent may deploy and update its apps, roll them back, and read status,
+# logs and versions. It cannot delete apps, create or revoke share links, or
+# touch users and departments.
+#
+# Before use:
+#   - replace vibed.example.com with your vibeD host
+#   - attach a provider named "vibed" (see ../profiles/vibed.yaml), or remove
+#     the credential_binding block if your vibeD runs without auth
+#   - adjust `binaries` to the agent you run in the sandbox
+#
+# Docs: https://vibed.run/docs/how-tos/run-agents-in-openshell
+version: 1
+
+network_policies:
+  vibed_mcp:
+    endpoints:
+      - host: vibed.example.com
+        port: 443
+        path: /mcp
+        protocol: mcp
+        # The OpenShell default is "audit", which only logs. Enforce instead.
+        enforcement: enforce
+        # Swap the agent's placeholder for the real vibeD API key, but only on
+        # requests to this endpoint.
+        credential_binding:
+          provider: vibed
+        mcp:
+          # Clients that omit MCP-Protocol-Version are treated as 2025-03-26.
+          versions: ["2025-03-26", "2025-06-18", "2025-11-25"]
+          # deploy_artifact and update_artifact send source files inline. The
+          # OpenShell default (64 KiB) rejects almost any real app. 64 MiB
+          # leaves room for vibeD's default 50 MB limits.maxTotalFileSize plus
+          # JSON escaping; keep the two in step if you change either.
+          max_body_bytes: 67108864
+        rules:
+          - allow: { method: initialize }
+          - allow: { method: notifications/initialized }
+          - allow: { method: notifications/cancelled }
+          - allow: { method: ping }
+          - allow: { method: tools/list }
+          - allow:
+              method: tools/call
+              tool:
+                any:
+                  - deploy_artifact
+                  - update_artifact
+                  - rollback_artifact
+                  - list_artifacts
+                  - get_artifact_status
+                  - get_artifact_logs
+                  - list_versions
+                  - list_share_links
+        # A matching deny wins over any allow, including allows merged in from
+        # other policy layers. Listed explicitly so a widened base policy
+        # cannot silently re-enable them.
+        deny_rules:
+          - method: tools/call
+            tool:
+              any:
+                - delete_artifact
+                - create_share_link
+                - revoke_share_link
+                - list_users
+                - get_user
+                - list_departments
+                - create_department
+    binaries:
+      - path: /usr/bin/claude
+      - path: /usr/local/bin/claude

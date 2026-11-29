@@ -20,6 +20,8 @@ vibeD exposes its tools over [MCP](../mcp-tools/overview.md) at `/mcp` (streamab
 
 Goose is covered in [First deployment](../getting-started/first-deployment.md#connect-goose-mcp).
 
+To limit which vibeD tools an agent may call and keep your API key out of the agent's reach, run the agent in a sandbox: see [Run agents in OpenShell](./run-agents-in-openshell.md).
+
 ## Before you start: what every client needs
 
 Whichever client you use, you need the same two things:
