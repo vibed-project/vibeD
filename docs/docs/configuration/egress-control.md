@@ -78,6 +78,7 @@ egressControl:
 | Private ranges | Denied by `dst` ACL in the production posture | Same switch (`--deny-private` when `storage.tarball.backend` isn't `served`) |
 | Authz unreachable | Request denied | Request denied (`failure_mode_allow: false`) |
 | Image | `vibed-egress-proxy` (Squid + helper) | Upstream `envoyproxy/envoy` distroless, pinned by digest, no shell |
+| Configuration | `squid.conf` in a ConfigMap | A small bootstrap; the listener, routes and clusters come from `vibed-egress-authz` over xDS. Until Envoy has them it has no listener, so nothing gets out. |
 
 A denied request gets a `403` with a JSON body naming the reason, for example `{"error":"egress_denied","reason":"host_not_allowed"}`. The other reasons are `port_not_allowed`, `resolves_to_blocked_range`, `resolve_failed` and `bad_authority`.
 

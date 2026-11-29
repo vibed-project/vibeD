@@ -101,6 +101,7 @@ spec:
             # Envoy ext_authz (gRPC). Same port and private-range rules the
             # Squid chart enforces with Safe_ports / SSL_ports / to_private.
             - --grpc-addr=:8091
+            - --xds
             - --safe-ports={{ include "vibed.egressSafePorts" . }}
             - --tls-ports=443
             {{- if ne $backend "served" }}

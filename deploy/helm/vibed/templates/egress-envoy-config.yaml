@@ -2,14 +2,18 @@
 {{- $fullName := include "vibed.fullname" . }}
 {{- $envoy := .Values.egressControl.envoy }}
 ---
-# Envoy egress gateway (engine=envoy). Same contract as the Squid proxy:
-# sandboxes use it as HTTP_PROXY/HTTPS_PROXY on :3128, every CONNECT and
-# plain-HTTP request is checked by vibed-egress-authz (gRPC ext_authz), and
+# Envoy egress gateway (engine=envoy) bootstrap. Same contract as the Squid
+# proxy: sandboxes use it as HTTP_PROXY/HTTPS_PROXY on :3128, every CONNECT
+# and plain-HTTP request is checked by vibed-egress-authz (gRPC ext_authz),
 # default-deny. Unlike Squid, Envoy never resolves the destination itself:
 # ext_authz resolves it, drops metadata/loopback (and private ranges in
 # production), and returns one vetted ip:port that Envoy's ORIGINAL_DST
-# cluster connects to. A DNS rebind between check and connect can't redirect
-# the connection.
+# cluster connects to.
+#
+# The listener, routes and clusters come from vibed-egress-authz over xDS
+# (internal/egressxds; golden-tested there). Only the authz cluster is static,
+# because it carries both ext_authz and xDS. Until the first snapshot arrives
+# Envoy has no listener, so nothing gets through: fail closed.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -19,92 +23,35 @@ metadata:
     {{- include "vibed.labels" . | nindent 4 }}
 data:
   envoy.yaml: |
+    node:
+      id: vibed-egress
+      cluster: vibed-egress
     overload_manager:
       resource_monitors:
         - name: envoy.resource_monitors.global_downstream_max_connections
           typed_config:
             "@type": type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig
             max_active_downstream_connections: {{ $envoy.maxConnections | default 10000 }}
+    dynamic_resources:
+      ads_config:
+        api_type: GRPC
+        transport_api_version: V3
+        grpc_services:
+          - envoy_grpc: { cluster_name: authz }
+      lds_config: { ads: {}, resource_api_version: V3 }
+      cds_config: { ads: {}, resource_api_version: V3 }
     static_resources:
-      listeners:
-        - name: egress
-          address: { socket_address: { address: 0.0.0.0, port_value: 3128 } }
-          filter_chains:
-            - filters:
-                - name: envoy.filters.network.http_connection_manager
-                  typed_config:
-                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
-                    stat_prefix: egress
-                    # ext_authz sees the sandbox pod IP as the source, and
-                    # client-sent x-envoy-* headers are not trusted.
-                    use_remote_address: true
-                    # Don't leak the sandbox IP to destinations.
-                    skip_xff_append: true
-                    upgrade_configs: [{ upgrade_type: CONNECT }]
-                    http_protocol_options: { allow_absolute_url: true }
-                    access_log:
-                      - name: envoy.access_loggers.stdout
-                        typed_config:
-                          "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
-                    route_config:
-                      virtual_hosts:
-                        - name: all
-                          domains: ["*"]
-                          routes:
-                            - match: { connect_matcher: {} }
-                              route:
-                                cluster: egress_pinned
-                                upgrade_configs: [{ upgrade_type: CONNECT, connect_config: {} }]
-                                timeout: 0s
-                            - match: { prefix: "/" }
-                              route: { cluster: egress_pinned, timeout: 300s }
-                    http_filters:
-                      - name: envoy.filters.http.ext_authz
-                        typed_config:
-                          "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
-                          transport_api_version: V3
-                          # Fail closed: authz unreachable or erroring => 403.
-                          failure_mode_allow: false
-                          status_on_error: { code: Forbidden }
-                          grpc_service:
-                            envoy_grpc: { cluster_name: authz }
-                            timeout: 2s
-                      - name: envoy.filters.http.router
-                        typed_config:
-                          "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
       clusters:
-        - name: egress_pinned
-          type: ORIGINAL_DST
-          lb_policy: CLUSTER_PROVIDED
-          connect_timeout: 10s
-          original_dst_lb_config:
-            use_http_header: true
-            # Set (overwriting any client value) by ext_authz on allow.
-            http_header_name: x-vibed-egress-upstream
-          typed_extension_protocol_options:
-            envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
-              "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
-              use_downstream_protocol_config: {}
-              http_filters:
-                # Strip the pin header after the load balancer used it, so the
-                # vetted IP never reaches the destination. (A route-level
-                # request_headers_to_remove runs before host selection.)
-                - name: envoy.filters.http.header_mutation
-                  typed_config:
-                    "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
-                    mutations:
-                      request_mutations:
-                        - remove: x-vibed-egress-upstream
-                - name: envoy.filters.http.upstream_codec
-                  typed_config:
-                    "@type": type.googleapis.com/envoy.extensions.filters.http.upstream_codec.v3.UpstreamCodec
         - name: authz
           type: STRICT_DNS
           connect_timeout: 2s
           typed_extension_protocol_options:
             envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
               "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
-              explicit_http_config: { http2_protocol_options: {} }
+              explicit_http_config:
+                http2_protocol_options:
+                  # Keep the ADS stream alive across idle NAT/conntrack.
+                  connection_keepalive: { interval: 30s, timeout: 5s }
           load_assignment:
             cluster_name: authz
             endpoints:

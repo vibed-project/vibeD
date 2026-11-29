@@ -32,6 +32,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/vibed-project/vibeD/internal/egressauthz"
+	"github.com/vibed-project/vibeD/internal/egressxds"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
 
@@ -50,7 +51,10 @@ func main() {
 	}
 
 	var addr, grpcAddr, metricsAddr, namespace, systemHostsCSV, safePortsCSV, tlsPortsCSV string
-	var denyPrivate bool
+	var denyPrivate, serveXDS bool
+	var proxyPort uint
+	flag.BoolVar(&serveXDS, "xds", false, "also serve the Envoy gateway's config over xDS (ADS) on --grpc-addr")
+	flag.UintVar(&proxyPort, "proxy-port", 3128, "xds: the gateway port sandboxes use as HTTP(S)_PROXY")
 	flag.StringVar(&addr, "addr", ":8090", "authz HTTP listen address (Squid helper)")
 	flag.StringVar(&grpcAddr, "grpc-addr", "", "Envoy ext_authz gRPC listen address, e.g. :8091 (empty disables)")
 	flag.StringVar(&safePortsCSV, "safe-ports", "80,443", "ext_authz: ports a plain-HTTP forward request may use")
@@ -125,6 +129,13 @@ func main() {
 			}
 			gs := grpc.NewServer()
 			authv3.RegisterAuthorizationServer(gs, &egressauthz.ExtAuthz{D: decider})
+			if serveXDS {
+				xs := egressxds.NewServer(logger)
+				if err := xs.Set(ctx, egressxds.Build(egressxds.Config{ListenPort: uint32(proxyPort)})); err != nil {
+					return err
+				}
+				xs.Register(ctx, gs)
+			}
 			hs := health.NewServer()
 			healthpb.RegisterHealthServer(gs, hs)
 			go func() {
