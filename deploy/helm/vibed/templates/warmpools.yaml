@@ -8,6 +8,7 @@ These mirror templates/<name>/template.yaml but are values-driven so image
 refs / pool sizes / the RuntimeClass are environment-configurable.
 */ -}}
 {{- $root := . }}
+{{- $jwt := eq ($root.Values.agentAuth.mode | default "jwt") "jwt" }}
 {{- if $root.Values.warmPoolsEnabled }}
 {{- range $name, $cfg := .Values.warmPools }}
 {{- if $cfg.enabled }}
@@ -34,6 +35,13 @@ spec:
     metadata:
       labels:
         vibed.dev/template: {{ $name }}
+      {{- if $jwt }}
+      annotations:
+        # The controller sends this pod per-sandbox tokens (bound to its UID)
+        # and never the shared legacy token. The workload has no API access
+        # (automountServiceAccountToken: false), so it can't change this.
+        vibed.dev/agent-auth: jwt-v1
+      {{- end }}
     spec:
       {{- with $root.Values.runtime.nodeSelector }}
       # Pin these sandbox pods (untrusted, AI-generated code) to a dedicated
@@ -64,6 +72,7 @@ spec:
         runAsUser: 1000
         fsGroup: 1000
         seccompProfile: { type: RuntimeDefault }
+      {{- if not $jwt }}
       initContainers:
         # Stage the control-API token from the Secret into a pod-private
         # in-memory emptyDir. The runtime container (which runs user code) sees
@@ -82,6 +91,7 @@ spec:
           volumeMounts:
             - { name: agent-token-secret, mountPath: /var/run/secrets/vibed-agent, readOnly: true }
             - { name: agent-token,        mountPath: /run/vibed-agent }
+      {{- end }}
       containers:
         - name: runtime
           image: {{ include "vibed.warmPoolImage" (dict "image" $cfg.image "root" $root) | quote }}
@@ -100,6 +110,18 @@ spec:
             - { name: https_proxy, value: {{ $proxy | quote }} }
             - { name: no_proxy,    value: "localhost,127.0.0.1" }
             {{- end }}
+            {{- if $jwt }}
+            # Per-sandbox control-API auth: the agent accepts only tokens the
+            # controller minted for THIS pod's UID and for the called action,
+            # verified against public keys from the vibed-agent-pubkeys
+            # ConfigMap. Nothing secret is in this pod, so nothing the workload
+            # can read here works against any other sandbox (GHSA-68h4-xcp6-5j3v).
+            - { name: VIBED_AGENT_AUTH, value: jwt }
+            - name: VIBED_POD_UID
+              valueFrom:
+                fieldRef: { fieldPath: metadata.uid }
+            - { name: VIBED_AGENT_PUBKEYS_DIR, value: /etc/vibed-agent/pubkeys }
+            {{- else }}
             # Bearer token for the agent control API (:9000), delivered as a
             # FILE the agent reads once and deletes at startup — never as an env
             # var. The user process runs as the same uid, and any env var here is
@@ -119,6 +141,7 @@ spec:
             - { name: VIBED_AGENT_REQUIRE_AUTH, value: "true" }
             {{- end }}
             {{- end }}
+            {{- end }}
           ports:
             - { name: control, containerPort: 9000 }
             - { name: http,    containerPort: 8080 }
@@ -131,16 +154,30 @@ spec:
           volumeMounts:
             - { name: workspace, mountPath: /workspace }
             - { name: tmp,       mountPath: /tmp }
+            {{- if $jwt }}
+            - { name: agent-pubkeys, mountPath: /etc/vibed-agent/pubkeys, readOnly: true }
+            {{- else }}
             - { name: agent-token, mountPath: /run/vibed-agent }
+            {{- end }}
       volumes:
         - { name: workspace, emptyDir: { sizeLimit: 200Mi } }
         - { name: tmp,       emptyDir: { sizeLimit: 64Mi } }
+        {{- if $jwt }}
+        # Public keys only, published by the controller. Optional so pools can
+        # boot before the controller first writes it; the agent re-reads it and
+        # rejects every call until keys are present.
+        - name: agent-pubkeys
+          configMap:
+            name: vibed-agent-pubkeys
+            optional: true
+        {{- else }}
         - { name: agent-token, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
         - name: agent-token-secret
           secret:
             secretName: {{ include "vibed.fullname" $root }}-agent-token
             optional: true
             defaultMode: 0440   # group-readable: fsGroup 1000 is how the non-root init reads it
+        {{- end }}
 ---
 apiVersion: extensions.agents.x-k8s.io/v1beta1
 kind: SandboxWarmPool

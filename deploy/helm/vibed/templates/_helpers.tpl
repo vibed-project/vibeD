@@ -68,3 +68,16 @@ legitimately contain a port, e.g. registry.local:5000/vibed-runner-node.
 {{- printf "%s:%s" $img .root.Chart.AppVersion -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Reference the controller resolves to the agent signing key: the configured
+secret reference (agentAuth.*.ref, e.g. "openbao:..."), else a file: ref to the
+mounted Secret. Args: dict "cfg" (signingKey/nextSigningKey values) "mount".
+*/}}
+{{- define "vibed.agentSigningKeyRef" -}}
+{{- if .cfg.ref -}}
+{{ .cfg.ref }}
+{{- else -}}
+file:{{ .mount }}/{{ .cfg.key | default "signing-key.pem" }}
+{{- end -}}
+{{- end }}

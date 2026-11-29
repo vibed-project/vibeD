@@ -1,0 +1,45 @@
+{{- /*
+Agent control-API lockdown: in the sandbox namespace, only the controller may
+reach the agent's :9000. Every other port stays open to everyone, so app
+traffic (Caddy → the user process on any port) is unaffected: a NetworkPolicy
+that selects a pod for Ingress default-denies the ports it doesn't name, which
+is why rule 2 re-permits everything except 9000.
+
+Defense in depth on top of per-sandbox tokens: a sandbox can't even reach
+another sandbox's agent. Rendered by default (agentAuth.networkPolicy). With
+networkPolicy.enabled, sandbox-networkpolicy.yaml applies the same :9000 rule
+inside the stricter production policy instead, so this one is skipped (policies
+are additive; rule 2 here would re-open what the production policy closes).
+Needs a CNI that enforces NetworkPolicy.
+*/ -}}
+{{- if and .Values.warmPoolsEnabled .Values.agentAuth.networkPolicy (not .Values.networkPolicy.enabled) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "vibed.fullname" . }}-agent-control
+  namespace: {{ .Values.namespaces.apps }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: vibed.dev/template, operator: Exists }
+  policyTypes: [Ingress]
+  ingress:
+    # 1. The agent control API: the vibeD controller only.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "vibed.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: controller
+      ports:
+        - { protocol: TCP, port: 9000 }
+    # 2. Everything else stays open — see the note above.
+    - ports:
+        - { protocol: TCP, port: 1, endPort: 8999 }
+        - { protocol: TCP, port: 9001, endPort: 65535 }
+        - { protocol: UDP, port: 1, endPort: 65535 }
+{{- end }}
