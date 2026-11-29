@@ -88,3 +88,28 @@ mounted Secret. Args: dict "cfg" (signingKey/nextSigningKey values) "mount".
 file:{{ .mount }}/{{ .cfg.key | default "signing-key.pem" }}
 {{- end -}}
 {{- end }}
+
+{{/*
+Egress proxy engine: "squid" (default) or "envoy". Fails the render on
+anything else so a typo can't silently fall back to one engine.
+*/}}
+{{- define "vibed.egressEngine" -}}
+{{- $e := .Values.egressControl.engine | default "squid" -}}
+{{- if not (has $e (list "squid" "envoy")) -}}
+{{- fail (printf "egressControl.engine must be \"squid\" or \"envoy\", got %q" $e) -}}
+{{- end -}}
+{{- $e -}}
+{{- end }}
+
+{{/*
+Ports a plain-HTTP forward request may use through the egress proxy (Squid's
+Safe_ports). The served source store listens on service.port, so it is added
+only when tarball.backend=served.
+*/}}
+{{- define "vibed.egressSafePorts" -}}
+{{- if eq (.Values.config.storage.tarball.backend | default "served") "served" -}}
+80,443,{{ .Values.service.port | default 8080 }}
+{{- else -}}
+80,443
+{{- end -}}
+{{- end }}

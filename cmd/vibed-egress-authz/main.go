@@ -13,11 +13,16 @@ import (
 	"context"
 	"flag"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -44,8 +49,13 @@ func main() {
 		os.Exit(runSquidHelper(os.Args[2:]))
 	}
 
-	var addr, metricsAddr, namespace, systemHostsCSV string
-	flag.StringVar(&addr, "addr", ":8090", "authz HTTP listen address")
+	var addr, grpcAddr, metricsAddr, namespace, systemHostsCSV, safePortsCSV, tlsPortsCSV string
+	var denyPrivate bool
+	flag.StringVar(&addr, "addr", ":8090", "authz HTTP listen address (Squid helper)")
+	flag.StringVar(&grpcAddr, "grpc-addr", "", "Envoy ext_authz gRPC listen address, e.g. :8091 (empty disables)")
+	flag.StringVar(&safePortsCSV, "safe-ports", "80,443", "ext_authz: ports a plain-HTTP forward request may use")
+	flag.StringVar(&tlsPortsCSV, "tls-ports", "443", "ext_authz: ports a CONNECT tunnel may use")
+	flag.BoolVar(&denyPrivate, "deny-private", false, "ext_authz: also refuse RFC1918/ULA destinations")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "metrics address (0 disables)")
 	flag.StringVar(&namespace, "namespace", "vibed-apps", "workloads namespace to resolve VibedApps in")
 	flag.StringVar(&systemHostsCSV, "system-hosts", "", "comma-separated hosts always allowed (e.g. the S3/MinIO source store)")
@@ -90,6 +100,44 @@ func main() {
 	})); err != nil {
 		logger.Error("add http server failed", "error", err)
 		os.Exit(1)
+	}
+
+	if grpcAddr != "" {
+		safePorts, err := egressauthz.ParsePorts(safePortsCSV)
+		if err != nil {
+			logger.Error("bad --safe-ports", "error", err)
+			os.Exit(1)
+		}
+		tlsPorts, err := egressauthz.ParsePorts(tlsPortsCSV)
+		if err != nil {
+			logger.Error("bad --tls-ports", "error", err)
+			os.Exit(1)
+		}
+		decider := &egressauthz.Decider{
+			Resolver: resolver, SystemHosts: systemHosts,
+			SafePorts: safePorts, TLSPorts: tlsPorts, DenyPrivate: denyPrivate,
+			Logger: logger,
+		}
+		if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+			lis, err := net.Listen("tcp", grpcAddr)
+			if err != nil {
+				return err
+			}
+			gs := grpc.NewServer()
+			authv3.RegisterAuthorizationServer(gs, &egressauthz.ExtAuthz{D: decider})
+			hs := health.NewServer()
+			healthpb.RegisterHealthServer(gs, hs)
+			go func() {
+				<-ctx.Done()
+				hs.Shutdown()
+				gs.GracefulStop()
+			}()
+			logger.Info("egress ext_authz listening", "addr", grpcAddr, "denyPrivate", denyPrivate)
+			return gs.Serve(lis)
+		})); err != nil {
+			logger.Error("add grpc server failed", "error", err)
+			os.Exit(1)
+		}
 	}
 
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {

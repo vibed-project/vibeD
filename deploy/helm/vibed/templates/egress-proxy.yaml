@@ -1,6 +1,8 @@
 {{- if .Values.egressControl.enabled }}
 {{- $fullName := include "vibed.fullname" . }}
+{{- $engine := include "vibed.egressEngine" . }}
 {{- $authz := printf "http://%s-egress-authz.%s:8090" $fullName .Release.Namespace }}
+{{- if eq $engine "squid" }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -161,6 +163,9 @@ spec:
         - { name: spool, emptyDir: {} }
         - { name: run, emptyDir: {} }
         - { name: logs, emptyDir: {} }
+{{- end }}
+{{- /* One Service for both engines: warm-pool HTTP_PROXY and the sandbox
+       NetworkPolicy point at this name and the egress-proxy component label. */}}
 ---
 apiVersion: v1
 kind: Service

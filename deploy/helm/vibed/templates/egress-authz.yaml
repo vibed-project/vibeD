@@ -97,8 +97,21 @@ spec:
               {{- end }}
             {{- end }}
             - --system-hosts={{ join "," $systemHosts }}
+            {{- if eq (include "vibed.egressEngine" .) "envoy" }}
+            # Envoy ext_authz (gRPC). Same port and private-range rules the
+            # Squid chart enforces with Safe_ports / SSL_ports / to_private.
+            - --grpc-addr=:8091
+            - --safe-ports={{ include "vibed.egressSafePorts" . }}
+            - --tls-ports=443
+            {{- if ne $backend "served" }}
+            - --deny-private
+            {{- end }}
+            {{- end }}
           ports:
             - { name: authz, containerPort: 8090 }
+            {{- if eq (include "vibed.egressEngine" .) "envoy" }}
+            - { name: grpc, containerPort: 8091 }
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -120,4 +133,7 @@ spec:
     app.kubernetes.io/component: egress-authz
   ports:
     - { name: authz, port: 8090, targetPort: authz }
+    {{- if eq (include "vibed.egressEngine" .) "envoy" }}
+    - { name: grpc, port: 8091, targetPort: grpc, appProtocol: grpc }
+    {{- end }}
 {{- end }}
