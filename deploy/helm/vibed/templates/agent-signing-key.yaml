@@ -1,0 +1,42 @@
+{{- /*
+Ed25519 private key the controller signs per-sandbox agent tokens with
+(agentAuth.mode=jwt). It lives ONLY in the release namespace and is mounted
+ONLY into the controller; sandboxes get the public key, which the controller
+publishes to the vibed-agent-pubkeys ConfigMap in namespaces.apps.
+
+Generated on first install and reused on upgrade (lookup), so tokens stay
+valid across upgrades. Skipped when you bring your own key via
+agentAuth.signingKey.existingSecret or agentAuth.signingKey.ref.
+*/ -}}
+{{- $sk := .Values.agentAuth.signingKey | default dict }}
+{{- if and (eq (.Values.agentAuth.mode | default "jwt") "jwt") (not .Values.agentAuth.autoGenerate) (not $sk.existingSecret) (not $sk.ref) }}
+{{- fail "agentAuth.mode=jwt needs a signing key: set agentAuth.signingKey.existingSecret or agentAuth.signingKey.ref, or enable agentAuth.autoGenerate" }}
+{{- end }}
+{{- if not (has (.Values.agentAuth.mode | default "jwt") (list "jwt" "legacy")) }}
+{{- fail (printf "agentAuth.mode must be jwt or legacy, got %q" .Values.agentAuth.mode) }}
+{{- end }}
+{{- if and (eq (.Values.agentAuth.mode | default "jwt") "jwt") .Values.agentAuth.autoGenerate (not $sk.existingSecret) (not $sk.ref) }}
+{{- $name := printf "%s-agent-signing-key" (include "vibed.fullname" .) }}
+{{- $key := "" }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
+{{- if and $existing $existing.data (index $existing.data "signing-key.pem") }}
+{{-   $key = index $existing.data "signing-key.pem" | b64dec }}
+{{- else }}
+{{-   $key = genPrivateKey "ed25519" }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+  annotations:
+    # Rotating means regenerating this key; never let a `helm uninstall`
+    # silently drop it while sandboxes still trust its public key.
+    helm.sh/resource-policy: keep
+type: Opaque
+stringData:
+  signing-key.pem: |
+{{ $key | trim | indent 4 }}
+{{- end }}

@@ -1,6 +1,8 @@
 {{- if .Values.controller.enabled }}
 {{- $fullName := include "vibed.fullname" . }}
 {{- $sa := printf "%s-controller" $fullName }}
+{{- $agentAuth := .Values.agentAuth }}
+{{- $jwtAuth := eq ($agentAuth.mode | default "jwt") "jwt" }}
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -131,12 +133,27 @@ spec:
             - name: POD_NAMESPACE
               valueFrom:
                 fieldRef: { fieldPath: metadata.namespace }
+            {{- if $agentAuth.legacyToken }}
+            # Shared legacy token: only sent to sandbox pods WITHOUT the
+            # vibed.dev/agent-auth=jwt-v1 annotation (created before the
+            # upgrade). vibed_agent_auth_legacy_total counts its use.
             - name: VIBED_AGENT_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: {{ $fullName }}-agent-token
                   key: token
                   optional: true
+            {{- end }}
+            {{- if $jwtAuth }}
+            - name: VIBED_AGENT_SIGNING_KEY
+              value: {{ include "vibed.agentSigningKeyRef" (dict "cfg" $agentAuth.signingKey "mount" "/var/run/secrets/vibed-agent-signing") | quote }}
+            {{- with $agentAuth.nextSigningKey }}
+            {{- if or .existingSecret .ref }}
+            - name: VIBED_AGENT_SIGNING_KEY_NEXT
+              value: {{ include "vibed.agentSigningKeyRef" (dict "cfg" . "mount" "/var/run/secrets/vibed-agent-signing-next") | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
           ports:
             - { name: metrics, containerPort: 8081 }
             - { name: probes, containerPort: 8082 }
@@ -152,4 +169,24 @@ spec:
             capabilities: { drop: ["ALL"] }
           resources:
             {{- toYaml .Values.controller.resources | nindent 12 }}
+          {{- if $jwtAuth }}
+          volumeMounts:
+            {{- if not $agentAuth.signingKey.ref }}
+            - { name: agent-signing-key, mountPath: /var/run/secrets/vibed-agent-signing, readOnly: true }
+            {{- end }}
+            {{- if and $agentAuth.nextSigningKey.existingSecret (not $agentAuth.nextSigningKey.ref) }}
+            - { name: agent-signing-key-next, mountPath: /var/run/secrets/vibed-agent-signing-next, readOnly: true }
+            {{- end }}
+      volumes:
+        {{- if not $agentAuth.signingKey.ref }}
+        - name: agent-signing-key
+          secret:
+            secretName: {{ $agentAuth.signingKey.existingSecret | default (printf "%s-agent-signing-key" $fullName) }}
+        {{- end }}
+        {{- if and $agentAuth.nextSigningKey.existingSecret (not $agentAuth.nextSigningKey.ref) }}
+        - name: agent-signing-key-next
+          secret:
+            secretName: {{ $agentAuth.nextSigningKey.existingSecret }}
+        {{- end }}
+          {{- end }}
 {{- end }}

@@ -29,15 +29,25 @@ spec:
       - { key: vibed.dev/template, operator: Exists }
   policyTypes: [Ingress, Egress]
   ingress:
-    # Only the vibeD control plane reaches sandboxes — the agent control API
-    # (:9000) for the controller's probe/inject, and the app port (:8080) for
-    # Caddy's reverse proxy.
+    # Only the vibeD control plane reaches sandboxes. The agent control API
+    # (:9000) is the controller's alone (probe/inject); no other release pod
+    # needs it, so none gets it.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "vibed.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: controller
+      ports:
+        - { protocol: TCP, port: 9000 }
+    # The app port (:8080) for Caddy's reverse proxy.
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Release.Namespace }}
       ports:
-        - { protocol: TCP, port: 9000 }
         - { protocol: TCP, port: 8080 }
   egress:
     # DNS — scoped to the cluster DNS pods only. This blocks a sandbox from
