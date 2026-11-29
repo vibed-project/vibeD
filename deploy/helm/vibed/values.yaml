@@ -214,7 +214,7 @@ egressControl:
   envoy:
     image:
       repository: docker.io/envoyproxy/envoy
-      tag: distroless-v1.40.2@sha256:9caa93c540e7d086731bbc44fda2bfee8dd62bd14fc62f04fb24c265f8f7c785
+      tag: distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded  # multi-arch index digest
       pullPolicy: IfNotPresent
     maxConnections: 10000
     resources: {}        # empty -> 50m/64Mi requests, 1 CPU/256Mi limits
