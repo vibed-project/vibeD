@@ -70,6 +70,13 @@ legitimately contain a port, e.g. registry.local:5000/vibed-runner-node.
 {{- end -}}
 
 {{/*
+Auth mode of the workerd loaders: workerd.agentAuth, else agentAuth.mode.
+*/}}
+{{- define "vibed.workerdAuthMode" -}}
+{{- .Values.workerd.agentAuth | default .Values.agentAuth.mode | default "jwt" -}}
+{{- end }}
+
+{{/*
 Reference the controller resolves to the agent signing key: the configured
 secret reference (agentAuth.*.ref, e.g. "openbao:..."), else a file: ref to the
 mounted Secret. Args: dict "cfg" (signingKey/nextSigningKey values) "mount".

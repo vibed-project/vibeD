@@ -9,13 +9,14 @@ valid across upgrades. Skipped when you bring your own key via
 agentAuth.signingKey.existingSecret or agentAuth.signingKey.ref.
 */ -}}
 {{- $sk := .Values.agentAuth.signingKey | default dict }}
-{{- if and (eq (.Values.agentAuth.mode | default "jwt") "jwt") (not .Values.agentAuth.autoGenerate) (not $sk.existingSecret) (not $sk.ref) }}
+{{- $needKey := or (eq (.Values.agentAuth.mode | default "jwt") "jwt") (and .Values.workerd.enabled (eq (include "vibed.workerdAuthMode" .) "jwt")) }}
+{{- if and $needKey (not .Values.agentAuth.autoGenerate) (not $sk.existingSecret) (not $sk.ref) }}
 {{- fail "agentAuth.mode=jwt needs a signing key: set agentAuth.signingKey.existingSecret or agentAuth.signingKey.ref, or enable agentAuth.autoGenerate" }}
 {{- end }}
 {{- if not (has (.Values.agentAuth.mode | default "jwt") (list "jwt" "legacy")) }}
 {{- fail (printf "agentAuth.mode must be jwt or legacy, got %q" .Values.agentAuth.mode) }}
 {{- end }}
-{{- if and (eq (.Values.agentAuth.mode | default "jwt") "jwt") .Values.agentAuth.autoGenerate (not $sk.existingSecret) (not $sk.ref) }}
+{{- if and $needKey .Values.agentAuth.autoGenerate (not $sk.existingSecret) (not $sk.ref) }}
 {{- $name := printf "%s-agent-signing-key" (include "vibed.fullname" .) }}
 {{- $key := "" }}
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}

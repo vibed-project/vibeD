@@ -81,6 +81,7 @@ func Main() {
 		workerdControlPort   int
 		workerdService       string
 		workerdNamespace     string
+		workerdAuth          string
 	)
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8081", "Address the metrics endpoint binds to.")
@@ -115,6 +116,8 @@ func Main() {
 		"Headless Service / StatefulSet name for workerd (used to build per-replica DNS).")
 	flag.StringVar(&workerdNamespace, "workerd-namespace", "vibed-system",
 		"Namespace the workerd StatefulSet runs in.")
+	flag.StringVar(&workerdAuth, "workerd-auth", "legacy",
+		"How the controller authenticates to the workerd loaders: legacy (shared --agent-token) or jwt (per-replica tokens; needs --agent-signing-key, and the loaders must run with VIBED_AGENT_AUTH=jwt).")
 	flag.Var(&laneBackends, "lane-backend",
 		"Runtime backend for new apps on a lane, as lane=backend (repeatable), e.g. general=mybackend. "+
 			"Lanes not listed use the built-in agent-sandbox backend. Plugin backends must be compiled into this controller build.")
@@ -174,6 +177,13 @@ func Main() {
 	// pod first: jwt pods get a token bound to their UID and the action, older
 	// pods the shared token. Without one, the shared token is sent as before.
 	var injectCreds controller.AgentCredentials = controller.StaticAgentToken(agentToken)
+	var agentSigner *sandboxauth.Signer
+	if workerdAuth != "legacy" && workerdAuth != "jwt" {
+		fatal(logger, "flags", fmt.Errorf("--workerd-auth must be legacy or jwt, got %q", workerdAuth))
+	}
+	if workerdAuth == "jwt" && agentSigningKey == "" {
+		fatal(logger, "flags", fmt.Errorf("--workerd-auth=jwt needs --agent-signing-key"))
+	}
 	if agentSigningKey != "" {
 		signer, pubKeys, err := loadAgentSigningKeys(context.Background(), agentSigningKey, agentSigningKeyNext)
 		if err != nil {
@@ -183,18 +193,23 @@ func Main() {
 			fatal(logger, "pod IP index", err)
 		}
 		controller.RegisterAgentAuthMetrics()
+		agentSigner = signer
 		injectCreds = &controller.PerSandboxCredentials{
 			Pods:   mgr.GetClient(),
 			Signer: signer,
 			Legacy: agentToken,
 			Caller: "inject",
 		}
+		pubNamespaces := []string{poolNamespace}
+		if workerdAuth == "jwt" && workerdReplicas > 0 && workerdNamespace != poolNamespace {
+			pubNamespaces = append(pubNamespaces, workerdNamespace)
+		}
 		if err := mgr.Add(&controller.AgentPubKeyPublisher{
-			Client:    mgr.GetClient(),
-			Reader:    mgr.GetAPIReader(),
-			Namespace: poolNamespace,
-			Keys:      pubKeys,
-			Logger:    logger,
+			Client:     mgr.GetClient(),
+			Reader:     mgr.GetAPIReader(),
+			Namespaces: pubNamespaces,
+			Keys:       pubKeys,
+			Logger:     logger,
 		}); err != nil {
 			fatal(logger, "agent public-key publisher", err)
 		}
@@ -232,11 +247,18 @@ func Main() {
 	// workerd apps with a clear "not configured" error.
 	if workerdReplicas > 0 {
 		svc, ns := workerdService, workerdNamespace
+		var workerdCreds func(idx int, act string) (string, error)
+		if workerdAuth == "jwt" {
+			workerdCreds = func(idx int, act string) (string, error) {
+				return agentSigner.Mint(sandboxauth.WorkerdAudience(ns, fmt.Sprintf("%s-%d", svc, idx)), act, sandboxauth.MaxTTL)
+			}
+		}
 		reconciler.FastLane = controller.WorkerdFastLane{
 			Client: &workerd.Client{
 				Replicas:    workerdReplicas,
 				ControlPort: workerdControlPort,
 				Token:       agentToken,
+				Creds:       workerdCreds,
 				ReplicaHost: func(idx int) string {
 					// StatefulSet stable per-pod DNS:
 					// <svc>-<idx>.<svc>.<ns>.svc.cluster.local

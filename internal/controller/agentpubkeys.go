@@ -21,7 +21,7 @@ import (
 // pods (at VIBED_AGENT_PUBKEYS_DIR). It holds public keys only.
 const AgentPubKeysConfigMap = "vibed-agent-pubkeys"
 
-// AgentPubKeyPublisher keeps AgentPubKeysConfigMap in Namespace holding
+// AgentPubKeyPublisher keeps AgentPubKeysConfigMap in each of Namespaces holding
 // exactly Keys (current signing key first, then an optional next key during
 // rotation), one PEM entry per key named "<kid>.pem".
 //
@@ -31,10 +31,12 @@ const AgentPubKeysConfigMap = "vibed-agent-pubkeys"
 type AgentPubKeyPublisher struct {
 	// Client writes the ConfigMap. Reader reads it uncached (the manager's
 	// ConfigMap cache is scoped to another name).
-	Client    client.Client
-	Reader    client.Reader
-	Namespace string
-	Keys      []ed25519.PublicKey
+	Client client.Client
+	Reader client.Reader
+	// Namespaces to publish into: the sandbox namespace, plus the workerd
+	// namespace when the loader uses per-replica tokens.
+	Namespaces []string
+	Keys       []ed25519.PublicKey
 	// Interval re-asserts the ConfigMap (someone may delete or edit it).
 	// Zero means 5 minutes.
 	Interval time.Duration
@@ -54,8 +56,10 @@ func (p *AgentPubKeyPublisher) Start(ctx context.Context) error {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
-		if err := p.Publish(ctx); err != nil {
-			logger.Error("publishing agent public keys failed; jwt sandboxes reject calls until it succeeds", "namespace", p.Namespace, "error", err)
+		for _, ns := range p.Namespaces {
+			if err := p.Publish(ctx, ns); err != nil {
+				logger.Error("publishing agent public keys failed; jwt agents there reject calls until it succeeds", "namespace", ns, "error", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -65,8 +69,8 @@ func (p *AgentPubKeyPublisher) Start(ctx context.Context) error {
 	}
 }
 
-// Publish creates or updates the ConfigMap once.
-func (p *AgentPubKeyPublisher) Publish(ctx context.Context) error {
+// Publish creates or updates the ConfigMap in namespace once.
+func (p *AgentPubKeyPublisher) Publish(ctx context.Context, namespace string) error {
 	if len(p.Keys) == 0 {
 		return fmt.Errorf("no public keys to publish")
 	}
@@ -80,11 +84,11 @@ func (p *AgentPubKeyPublisher) Publish(ctx context.Context) error {
 	}
 
 	var cm corev1.ConfigMap
-	err := p.Reader.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: AgentPubKeysConfigMap}, &cm)
+	err := p.Reader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: AgentPubKeysConfigMap}, &cm)
 	if apierrors.IsNotFound(err) {
 		cm = corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
-				Namespace: p.Namespace,
+				Namespace: namespace,
 				Name:      AgentPubKeysConfigMap,
 				Labels:    map[string]string{"app.kubernetes.io/managed-by": "vibed-controller"},
 			},
