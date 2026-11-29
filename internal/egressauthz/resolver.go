@@ -2,6 +2,7 @@ package egressauthz
 
 import (
 	"context"
+	"strings"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -13,6 +14,37 @@ import (
 // (then only system hosts are allowed).
 type Resolver interface {
 	AllowedFor(ctx context.Context, srcIP string) (hosts []string, found bool)
+}
+
+// Policy is what the gateway needs to know about the app behind a source IP.
+type Policy struct {
+	AllowedHosts []string
+	// InspectHosts are hosts this app declared egress credentials for: its
+	// HTTPS connections to them are TLS-terminated by the gateway.
+	InspectHosts []string
+}
+
+// PolicyResolver is the richer form of Resolver the Envoy path uses.
+// Resolvers that don't implement it never inspect.
+type PolicyResolver interface {
+	PolicyFor(ctx context.Context, srcIP string) (Policy, bool)
+}
+
+// InspectHostsOf returns the normalized, de-duplicated credential hosts of
+// app. A credential host that isn't also allow-listed is ignored: declaring a
+// credential never widens what the app may reach.
+func InspectHostsOf(app *vibedv1.VibedApp) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, c := range app.Spec.Egress.Credentials {
+		h := normalizeHost(c.Host)
+		if h == "" || seen[h] || strings.HasPrefix(h, "*") || !Match(app.Spec.Egress.AllowedHosts, h) {
+			continue
+		}
+		seen[h] = true
+		out = append(out, h)
+	}
+	return out
 }
 
 // PodIPIndexField is the cache index mapping a VibedApp to its bound sandbox
@@ -41,17 +73,24 @@ type K8sResolver struct {
 }
 
 func (r *K8sResolver) AllowedFor(ctx context.Context, srcIP string) ([]string, bool) {
+	p, ok := r.PolicyFor(ctx, srcIP)
+	return p.AllowedHosts, ok
+}
+
+// PolicyFor implements PolicyResolver.
+func (r *K8sResolver) PolicyFor(ctx context.Context, srcIP string) (Policy, bool) {
 	if srcIP == "" {
-		return nil, false
+		return Policy{}, false
 	}
 	var list vibedv1.VibedAppList
 	if err := r.Client.List(ctx, &list, client.InNamespace(r.Namespace), client.MatchingFields{PodIPIndexField: srcIP}); err != nil {
-		return nil, false
+		return Policy{}, false
 	}
 	if len(list.Items) == 0 {
-		return nil, false
+		return Policy{}, false
 	}
 	// As before, the first listed match wins (an IP bound to two apps is a
 	// transient state at most).
-	return list.Items[0].Spec.Egress.AllowedHosts, true
+	app := &list.Items[0]
+	return Policy{AllowedHosts: app.Spec.Egress.AllowedHosts, InspectHosts: InspectHostsOf(app)}, true
 }

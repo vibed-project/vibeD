@@ -78,6 +78,58 @@ type Egress struct {
 	// labels ("*.example.com" matches "a.example.com"). Matched on the CONNECT
 	// host / HTTP Host by the egress proxy.
 	AllowedHosts []string `json:"allowedHosts,omitempty"`
+
+	// Credentials are secrets the egress gateway adds to the app's requests
+	// to specific hosts, so the app itself never holds them. Alpha: requires
+	// the Envoy egress engine with egressControl.credentials.enabled. A host
+	// listed here is TLS-terminated by the gateway for this app only (with a
+	// certificate from the cluster's egress CA, which sandboxes trust); other
+	// hosts stay blind tunnels.
+	//
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=32
+	Credentials []EgressCredential `json:"credentials,omitempty"`
+}
+
+// EgressCredential is one secret the gateway injects into requests to Host.
+type EgressCredential struct {
+	// Name identifies the credential within the app (audit logs, placeholder).
+	//
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`
+	Name string `json:"name"`
+
+	// Host is the exact destination hostname (no wildcard, no port). It must
+	// also be in AllowedHosts. Only HTTPS on port 443 is inspected.
+	//
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`
+	Host string `json:"host"`
+
+	// Header is the request header the gateway sets, e.g. "Authorization".
+	//
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]{1,64}$`
+	Header string `json:"header"`
+
+	// Format is the header value with "{{value}}" where the secret goes,
+	// e.g. "Bearer {{value}}". Empty means the bare secret.
+	//
+	// +kubebuilder:validation:MaxLength=256
+	Format string `json:"format,omitempty"`
+
+	// ValueFrom references the secret through vibeD's secret schemes, e.g.
+	// "openbao:kv/data/apps/foo#openai". Only references the operator allows
+	// (egressControl.credentials.allowedRefs) are accepted.
+	//
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=512
+	ValueFrom string `json:"valueFrom"`
+
+	// PlaceholderEnv, if set, is an environment variable the app gets with an
+	// opaque placeholder instead of the secret, for client libraries that
+	// insist on an API key being present.
+	//
+	// +kubebuilder:validation:Pattern=`^[A-Z_][A-Z0-9_]{0,63}$`
+	PlaceholderEnv string `json:"placeholderEnv,omitempty"`
 }
 
 // Runtime selects the lane and template, plus per-deploy runtime overrides.

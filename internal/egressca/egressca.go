@@ -112,10 +112,12 @@ func Parse(certPEM, keyPEM []byte) (*CA, error) {
 
 // LoadOrCreate reads the CA from the kubernetes.io/tls Secret ns/name,
 // creating it with a fresh CA if it doesn't exist. Concurrent replicas race
-// safely: the loser of the Create re-reads the winner's Secret.
-func LoadOrCreate(ctx context.Context, c client.Client, ns, name string, now time.Time) (*CA, error) {
+// safely: the loser of the Create re-reads the winner's Secret. Reads go
+// through r, which should be an uncached API reader: a cached client would
+// start a cluster-wide Secret watch.
+func LoadOrCreate(ctx context.Context, c client.Writer, r client.Reader, ns, name string, now time.Time) (*CA, error) {
 	var s corev1.Secret
-	err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &s)
+	err := r.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &s)
 	if apierrors.IsNotFound(err) {
 		certPEM, keyPEM, gerr := Generate(now)
 		if gerr != nil {
@@ -130,7 +132,7 @@ func LoadOrCreate(ctx context.Context, c client.Client, ns, name string, now tim
 		}
 		err = c.Create(ctx, &s)
 		if apierrors.IsAlreadyExists(err) {
-			err = c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &s)
+			err = r.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &s)
 		}
 	}
 	if err != nil {

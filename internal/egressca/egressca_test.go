@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,7 +147,7 @@ func fakeClient(objs ...client.Object) client.Client {
 func TestLoadOrCreate(t *testing.T) {
 	ctx := context.Background()
 	c := fakeClient()
-	first, err := LoadOrCreate(ctx, c, "vibed-system", "egress-ca", t0)
+	first, err := LoadOrCreate(ctx, c, c, "vibed-system", "egress-ca", t0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ func TestLoadOrCreate(t *testing.T) {
 	if s.Type != corev1.SecretTypeTLS {
 		t.Fatalf("secret type = %s", s.Type)
 	}
-	second, err := LoadOrCreate(ctx, c, "vibed-system", "egress-ca", t0.Add(time.Hour))
+	second, err := LoadOrCreate(ctx, c, c, "vibed-system", "egress-ca", t0.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestLoadOperatorSuppliedCA(t *testing.T) {
 		Type:       corev1.SecretTypeTLS,
 		Data:       map[string][]byte{corev1.TLSCertKey: certPEM, corev1.TLSPrivateKeyKey: keyPEM},
 	})
-	ca, err := LoadOrCreate(context.Background(), c, "ns", "my-ca", t0)
+	ca, err := LoadOrCreate(context.Background(), c, c, "ns", "my-ca", t0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +188,43 @@ func TestLoadRejectsBrokenSecret(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "bad"},
 		Data:       map[string][]byte{corev1.TLSCertKey: []byte("junk")},
 	})
-	if _, err := LoadOrCreate(context.Background(), c, "ns", "bad", t0); err == nil {
+	if _, err := LoadOrCreate(context.Background(), c, c, "ns", "bad", t0); err == nil {
 		t.Fatal("broken secret must not load")
+	}
+}
+
+func TestPublishBundle(t *testing.T) {
+	ctx := context.Background()
+	ca := newCA(t)
+	c := fakeClient()
+	roots := []byte("-----BEGIN CERTIFICATE-----\nSYSTEM\n-----END CERTIFICATE-----\n")
+	if err := PublishBundle(ctx, c, c, "apps", "vibed-egress-ca", ca, roots); err != nil {
+		t.Fatal(err)
+	}
+	var cm corev1.ConfigMap
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "apps", Name: "vibed-egress-ca"}, &cm); err != nil {
+		t.Fatal(err)
+	}
+	if cm.Data[BundleCAKey] != string(ca.CertPEM()) {
+		t.Fatal("ca.crt must be exactly the egress CA")
+	}
+	if want := string(roots) + string(ca.CertPEM()); cm.Data[BundleFullKey] != want {
+		t.Fatalf("bundle.crt = %q", cm.Data[BundleFullKey])
+	}
+	if p := x509.NewCertPool(); !p.AppendCertsFromPEM([]byte(cm.Data[BundleFullKey])) {
+		t.Fatal("bundle must contain a parseable cert")
+	}
+	// A new CA (operator rotation) replaces the published bundle.
+	ca2 := newCA(t)
+	if err := PublishBundle(ctx, c, c, "apps", "vibed-egress-ca", ca2, roots); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Get(ctx, client.ObjectKey{Namespace: "apps", Name: "vibed-egress-ca"}, &cm)
+	if cm.Data[BundleCAKey] != string(ca2.CertPEM()) {
+		t.Fatal("bundle not updated after CA change")
+	}
+	// The bundle never contains key material.
+	if strings.Contains(cm.Data[BundleFullKey], "PRIVATE KEY") || strings.Contains(cm.Data[BundleCAKey], "PRIVATE KEY") {
+		t.Fatal("private key leaked into the public bundle")
 	}
 }

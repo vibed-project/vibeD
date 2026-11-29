@@ -67,6 +67,66 @@ spec:
                     items:
                       type: string
                     type: array
+                  credentials:
+                    description: |-
+                      Credentials are secrets the egress gateway adds to the app's requests
+                      to specific hosts, so the app itself never holds them. Alpha: requires
+                      the Envoy egress engine with egressControl.credentials.enabled. A host
+                      listed here is TLS-terminated by the gateway for this app only (with a
+                      certificate from the cluster's egress CA, which sandboxes trust); other
+                      hosts stay blind tunnels.
+                    items:
+                      description: EgressCredential is one secret the gateway injects
+                        into requests to Host.
+                      properties:
+                        format:
+                          description: |-
+                            Format is the header value with "{{value}}" where the secret goes,
+                            e.g. "Bearer {{value}}". Empty means the bare secret.
+                          maxLength: 256
+                          type: string
+                        header:
+                          description: Header is the request header the gateway sets,
+                            e.g. "Authorization".
+                          pattern: ^[A-Za-z0-9-]{1,64}$
+                          type: string
+                        host:
+                          description: |-
+                            Host is the exact destination hostname (no wildcard, no port). It must
+                            also be in AllowedHosts. Only HTTPS on port 443 is inspected.
+                          pattern: ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$
+                          type: string
+                        name:
+                          description: Name identifies the credential within the app
+                            (audit logs, placeholder).
+                          pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$
+                          type: string
+                        placeholderEnv:
+                          description: |-
+                            PlaceholderEnv, if set, is an environment variable the app gets with an
+                            opaque placeholder instead of the secret, for client libraries that
+                            insist on an API key being present.
+                          pattern: ^[A-Z_][A-Z0-9_]{0,63}$
+                          type: string
+                        valueFrom:
+                          description: |-
+                            ValueFrom references the secret through vibeD's secret schemes, e.g.
+                            "openbao:kv/data/apps/foo#openai". Only references the operator allows
+                            (egressControl.credentials.allowedRefs) are accepted.
+                          maxLength: 512
+                          minLength: 1
+                          type: string
+                      required:
+                      - header
+                      - host
+                      - name
+                      - valueFrom
+                      type: object
+                    maxItems: 32
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
                 type: object
               owner:
                 description: |-

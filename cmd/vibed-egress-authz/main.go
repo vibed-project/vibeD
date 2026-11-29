@@ -12,6 +12,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -26,12 +27,15 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	toolscache "k8s.io/client-go/tools/cache"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/vibed-project/vibeD/internal/egressauthz"
+	"github.com/vibed-project/vibeD/internal/egressca"
 	"github.com/vibed-project/vibeD/internal/egressxds"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
@@ -51,8 +55,16 @@ func main() {
 	}
 
 	var addr, grpcAddr, metricsAddr, namespace, systemHostsCSV, safePortsCSV, tlsPortsCSV string
-	var denyPrivate, serveXDS bool
+	var denyPrivate, serveXDS, inspect bool
 	var proxyPort uint
+	var caNamespace, caSecret, bundleNamespace, bundleConfigMap, systemRootsFile, upstreamCAFile string
+	flag.BoolVar(&inspect, "inspect", false, "xds: TLS-terminate hosts that apps declared egress credentials for (alpha)")
+	flag.StringVar(&caNamespace, "ca-namespace", "", "inspect: namespace of the egress CA Secret (default: this pod's namespace via POD_NAMESPACE)")
+	flag.StringVar(&caSecret, "ca-secret", "vibed-egress-ca", "inspect: kubernetes.io/tls Secret holding the egress CA (created if missing)")
+	flag.StringVar(&bundleNamespace, "ca-bundle-namespace", "", "inspect: namespace to publish the CA trust bundle ConfigMap in (default: --namespace)")
+	flag.StringVar(&bundleConfigMap, "ca-bundle-configmap", "vibed-egress-ca", "inspect: name of the trust bundle ConfigMap sandboxes mount")
+	flag.StringVar(&systemRootsFile, "system-roots-file", "/etc/ssl/certs/ca-certificates.crt", "inspect: system roots merged into the published bundle.crt")
+	flag.StringVar(&upstreamCAFile, "upstream-ca-file", "", "inspect: CA file Envoy verifies real destinations with (default: Envoy image system bundle)")
 	flag.BoolVar(&serveXDS, "xds", false, "also serve the Envoy gateway's config over xDS (ADS) on --grpc-addr")
 	flag.UintVar(&proxyPort, "proxy-port", 3128, "xds: the gateway port sandboxes use as HTTP(S)_PROXY")
 	flag.StringVar(&addr, "addr", ":8090", "authz HTTP listen address (Squid helper)")
@@ -131,9 +143,23 @@ func main() {
 			authv3.RegisterAuthorizationServer(gs, &egressauthz.ExtAuthz{D: decider})
 			if serveXDS {
 				xs := egressxds.NewServer(logger)
-				if err := xs.Set(ctx, egressxds.Build(egressxds.Config{ListenPort: uint32(proxyPort)})); err != nil {
+				pub := &egressxds.Publisher{
+					Server: xs,
+					Base:   egressxds.Config{ListenPort: uint32(proxyPort), UpstreamCAFile: upstreamCAFile},
+					Logger: logger,
+				}
+				trigger := make(chan struct{}, 1)
+				if inspect {
+					if err := setupInspection(ctx, mgr, pub, trigger, namespace, caNamespace, caSecret, bundleNamespace, bundleConfigMap, systemRootsFile, logger); err != nil {
+						return err // fail loudly: a gateway that can't inspect must not pretend to
+					}
+				}
+				// First snapshot before serving, so a connecting Envoy never
+				// sees an empty config it would have to wait out.
+				if err := pub.Publish(ctx); err != nil {
 					return err
 				}
+				go func() { _ = pub.Run(ctx, trigger, 10*time.Minute) }()
 				xs.Register(ctx, gs)
 			}
 			hs := health.NewServer()
@@ -155,6 +181,70 @@ func main() {
 		logger.Error("manager run failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+// setupInspection loads (or creates) the egress CA, publishes its trust
+// bundle for sandboxes, and points pub at the set of hosts apps declared
+// credentials for. VibedApp changes poke trigger so the snapshot follows.
+func setupInspection(ctx context.Context, mgr manager.Manager, pub *egressxds.Publisher, trigger chan struct{},
+	appsNamespace, caNamespace, caSecret, bundleNamespace, bundleConfigMap, systemRootsFile string, logger *slog.Logger) error {
+	if caNamespace == "" {
+		caNamespace = os.Getenv("POD_NAMESPACE")
+	}
+	if caNamespace == "" {
+		return fmt.Errorf("--inspect needs --ca-namespace or POD_NAMESPACE")
+	}
+	if bundleNamespace == "" {
+		bundleNamespace = appsNamespace
+	}
+	ca, err := egressca.LoadOrCreate(ctx, mgr.GetClient(), mgr.GetAPIReader(), caNamespace, caSecret, time.Now())
+	if err != nil {
+		return err
+	}
+	roots, err := os.ReadFile(systemRootsFile)
+	if err != nil {
+		return fmt.Errorf("read --system-roots-file: %w", err)
+	}
+	if err := egressca.PublishBundle(ctx, mgr.GetClient(), mgr.GetAPIReader(), bundleNamespace, bundleConfigMap, ca, roots); err != nil {
+		return err
+	}
+	pub.Issuer = &egressca.Issuer{CA: ca}
+	pub.Hosts = func(ctx context.Context) ([]string, error) {
+		var list vibedv1.VibedAppList
+		if err := mgr.GetClient().List(ctx, &list, client.InNamespace(appsNamespace)); err != nil {
+			return nil, err
+		}
+		seen := map[string]bool{}
+		var hosts []string
+		for i := range list.Items {
+			for _, h := range egressauthz.InspectHostsOf(&list.Items[i]) {
+				if !seen[h] {
+					seen[h] = true
+					hosts = append(hosts, h)
+				}
+			}
+		}
+		return hosts, nil
+	}
+	inf, err := mgr.GetCache().GetInformer(ctx, &vibedv1.VibedApp{})
+	if err != nil {
+		return err
+	}
+	poke := func(any) {
+		select {
+		case trigger <- struct{}{}:
+		default:
+		}
+	}
+	if _, err := inf.AddEventHandler(toolscache.ResourceEventHandlerFuncs{
+		AddFunc:    poke,
+		UpdateFunc: func(_, n any) { poke(n) },
+		DeleteFunc: poke,
+	}); err != nil {
+		return err
+	}
+	logger.Info("egress TLS inspection enabled", "caSecret", caNamespace+"/"+caSecret, "bundle", bundleNamespace+"/"+bundleConfigMap)
+	return nil
 }
 
 // runSquidHelper runs the external_acl helper loop (stdin/stdout), querying the

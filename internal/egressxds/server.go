@@ -11,6 +11,7 @@ import (
 	discoverygrpc "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	listenerservice "github.com/envoyproxy/go-control-plane/envoy/service/listener/v3"
 	routeservice "github.com/envoyproxy/go-control-plane/envoy/service/route/v3"
+	secretservice "github.com/envoyproxy/go-control-plane/envoy/service/secret/v3"
 	"github.com/envoyproxy/go-control-plane/pkg/cache/types"
 	cachev3 "github.com/envoyproxy/go-control-plane/pkg/cache/v3"
 	resourcev3 "github.com/envoyproxy/go-control-plane/pkg/resource/v3"
@@ -49,6 +50,7 @@ func (s *Server) Set(ctx context.Context, r Resources) error {
 		resourcev3.ListenerType: r.Listeners,
 		resourcev3.RouteType:    r.Routes,
 		resourcev3.ClusterType:  r.Clusters,
+		resourcev3.SecretType:   r.Secrets,
 	})
 	if err != nil {
 		return err
@@ -59,7 +61,7 @@ func (s *Server) Set(ctx context.Context, r Resources) error {
 	if err := s.cache.SetSnapshot(ctx, NodeID, snap); err != nil {
 		return err
 	}
-	s.logger.Info("egress xds snapshot published", "version", version)
+	s.logger.Info("egress xds snapshot published", "version", version, "inspectedHosts", len(r.Secrets))
 	return nil
 }
 
@@ -70,12 +72,13 @@ func (s *Server) Register(ctx context.Context, gs *grpc.Server) {
 	listenerservice.RegisterListenerDiscoveryServiceServer(gs, srv)
 	routeservice.RegisterRouteDiscoveryServiceServer(gs, srv)
 	clusterservice.RegisterClusterDiscoveryServiceServer(gs, srv)
+	secretservice.RegisterSecretDiscoveryServiceServer(gs, srv)
 }
 
 // Version hashes the deterministic wire form of every resource.
 func Version(r Resources) (string, error) {
 	h := sha256.New()
-	for _, group := range [][]types.Resource{r.Listeners, r.Routes, r.Clusters} {
+	for _, group := range [][]types.Resource{r.Listeners, r.Routes, r.Clusters, r.Secrets} {
 		for _, res := range group {
 			b, err := proto.MarshalOptions{Deterministic: true}.Marshal(res)
 			if err != nil {

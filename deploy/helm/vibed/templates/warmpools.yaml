@@ -111,6 +111,17 @@ spec:
             - { name: https_proxy, value: {{ $proxy | quote }} }
             - { name: no_proxy,    value: "localhost,127.0.0.1" }
             {{- end }}
+            {{- if include "vibed.egressCredentials" $root }}
+            # Trust the egress CA, so HTTPS to hosts this app declared egress
+            # credentials for (terminated by the gateway) verifies. bundle.crt
+            # is the system roots plus the egress CA, for settings that REPLACE
+            # the trust store; ca.crt is the CA alone, for ones that ADD to it.
+            - { name: SSL_CERT_FILE,        value: /etc/vibed/egress-ca/bundle.crt }
+            - { name: REQUESTS_CA_BUNDLE,   value: /etc/vibed/egress-ca/bundle.crt }
+            - { name: CURL_CA_BUNDLE,       value: /etc/vibed/egress-ca/bundle.crt }
+            - { name: NODE_EXTRA_CA_CERTS,  value: /etc/vibed/egress-ca/ca.crt }
+            - { name: VIBED_EGRESS_CA_FILE, value: /etc/vibed/egress-ca/ca.crt }
+            {{- end }}
             {{- if $jwt }}
             # Per-sandbox control-API auth: the agent accepts only tokens the
             # controller minted for THIS pod's UID and for the called action,
@@ -155,6 +166,9 @@ spec:
           volumeMounts:
             - { name: workspace, mountPath: /workspace }
             - { name: tmp,       mountPath: /tmp }
+            {{- if include "vibed.egressCredentials" $root }}
+            - { name: egress-ca, mountPath: /etc/vibed/egress-ca, readOnly: true }
+            {{- end }}
             {{- if $jwt }}
             - { name: agent-pubkeys, mountPath: /etc/vibed-agent/pubkeys, readOnly: true }
             {{- else }}
@@ -163,6 +177,14 @@ spec:
       volumes:
         - { name: workspace, emptyDir: { sizeLimit: 200Mi } }
         - { name: tmp,       emptyDir: { sizeLimit: 64Mi } }
+        {{- if include "vibed.egressCredentials" $root }}
+        # Public CA certificate only, published by egress-authz. Optional so
+        # pools can boot first; kubelet fills it in once it exists.
+        - name: egress-ca
+          configMap:
+            name: {{ include "vibed.egressCAName" $root }}
+            optional: true
+        {{- end }}
         {{- if $jwt }}
         # Public keys only, published by the controller. Optional so pools can
         # boot before the controller first writes it; the agent re-reads it and

@@ -16,6 +16,19 @@ import (
 // connects to exactly this address, never to its own DNS answer.
 const UpstreamHeader = "x-vibed-egress-upstream"
 
+// InspectHeader marks an allowed CONNECT that the gateway must route to its
+// TLS-inspection listener. ext_authz sets it (and clear_route_cache re-routes
+// the request), and removes any client-sent copy on every other decision.
+const InspectHeader = "x-vibed-inspect"
+
+// HopContextKey/HopInspect: the gateway's TLS-inspection routes set this
+// ext_authz context extension (per-route config, not client-controllable),
+// so Check knows the request is the decrypted inner request.
+const (
+	HopContextKey = "hop"
+	HopInspect    = "inspect"
+)
+
 // ExtAuthz implements Envoy's ext_authz v3 gRPC service on top of Decider.
 // It fails closed: anything it cannot parse is denied, and Envoy is
 // configured with failure_mode_allow=false so an unreachable ExtAuthz denies
@@ -35,19 +48,34 @@ func (s *ExtAuthz) Check(ctx context.Context, req *authv3.CheckRequest) (*authv3
 	if src == "" {
 		return denied(ReasonBadAuthority), nil
 	}
-	d := s.D.Decide(ctx, src, h.GetHost(), connect)
+	var d Decision
+	if attrs.GetContextExtensions()[HopContextKey] == HopInspect {
+		// Source comes from the PROXY protocol header the gateway itself
+		// wrote on its internal hop, i.e. the original sandbox pod IP.
+		d = s.D.DecideInspected(ctx, src, h.GetHost())
+	} else {
+		d = s.D.Decide(ctx, src, h.GetHost(), connect)
+	}
 	if !d.Allow {
 		return denied(d.Reason), nil
 	}
+	ok := &authv3.OkHttpResponse{Headers: []*corev3.HeaderValueOption{setHeader(UpstreamHeader, d.Upstream)}}
+	if d.Inspect {
+		ok.Headers = append(ok.Headers, setHeader(InspectHeader, "1"))
+	} else {
+		ok.HeadersToRemove = []string{InspectHeader}
+	}
 	return &authv3.CheckResponse{
-		Status: &status.Status{Code: int32(codes.OK)},
-		HttpResponse: &authv3.CheckResponse_OkResponse{OkResponse: &authv3.OkHttpResponse{
-			Headers: []*corev3.HeaderValueOption{{
-				Header:       &corev3.HeaderValue{Key: UpstreamHeader, Value: d.Upstream},
-				AppendAction: corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD,
-			}},
-		}},
+		Status:       &status.Status{Code: int32(codes.OK)},
+		HttpResponse: &authv3.CheckResponse_OkResponse{OkResponse: ok},
 	}, nil
+}
+
+func setHeader(k, v string) *corev3.HeaderValueOption {
+	return &corev3.HeaderValueOption{
+		Header:       &corev3.HeaderValue{Key: k, Value: v},
+		AppendAction: corev3.HeaderValueOption_OVERWRITE_IF_EXISTS_OR_ADD,
+	}
 }
 
 func denied(reason string) *authv3.CheckResponse {

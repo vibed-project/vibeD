@@ -1,0 +1,639 @@
+{
+  "clusters": [
+    {
+      "name": "egress_pinned",
+      "type": "ORIGINAL_DST",
+      "connect_timeout": "10s",
+      "lb_policy": "CLUSTER_PROVIDED",
+      "typed_extension_protocol_options": {
+        "envoy.extensions.upstreams.http.v3.HttpProtocolOptions": {
+          "@type": "type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions",
+          "use_downstream_protocol_config": {},
+          "http_filters": [
+            {
+              "name": "envoy.filters.http.header_mutation",
+              "typed_config": {
+                "@type": "type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation",
+                "mutations": {
+                  "request_mutations": [
+                    {
+                      "remove": "x-vibed-egress-upstream"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "envoy.filters.http.upstream_codec",
+              "typed_config": {
+                "@type": "type.googleapis.com/envoy.extensions.filters.http.upstream_codec.v3.UpstreamCodec"
+              }
+            }
+          ]
+        }
+      },
+      "original_dst_lb_config": {
+        "use_http_header": true,
+        "http_header_name": "x-vibed-egress-upstream"
+      }
+    },
+    {
+      "name": "inspect_internal",
+      "type": "STATIC",
+      "connect_timeout": "2s",
+      "load_assignment": {
+        "cluster_name": "inspect_internal",
+        "endpoints": [
+          {
+            "lb_endpoints": [
+              {
+                "endpoint": {
+                  "address": {
+                    "envoy_internal_address": {
+                      "server_listener_name": "inspect"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "transport_socket": {
+        "name": "envoy.transport_sockets.upstream_proxy_protocol",
+        "typed_config": {
+          "@type": "type.googleapis.com/envoy.extensions.transport_sockets.proxy_protocol.v3.ProxyProtocolUpstreamTransport",
+          "config": {
+            "version": "V2"
+          },
+          "transport_socket": {
+            "name": "envoy.transport_sockets.internal_upstream",
+            "typed_config": {
+              "@type": "type.googleapis.com/envoy.extensions.transport_sockets.internal_upstream.v3.InternalUpstreamTransport",
+              "transport_socket": {
+                "name": "envoy.transport_sockets.raw_buffer",
+                "typed_config": {
+                  "@type": "type.googleapis.com/envoy.extensions.transport_sockets.raw_buffer.v3.RawBuffer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "inspect_tls:a.example.com",
+      "type": "ORIGINAL_DST",
+      "connect_timeout": "10s",
+      "lb_policy": "CLUSTER_PROVIDED",
+      "typed_extension_protocol_options": {
+        "envoy.extensions.upstreams.http.v3.HttpProtocolOptions": {
+          "@type": "type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions",
+          "auto_config": {},
+          "http_filters": [
+            {
+              "name": "envoy.filters.http.header_mutation",
+              "typed_config": {
+                "@type": "type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation",
+                "mutations": {
+                  "request_mutations": [
+                    {
+                      "remove": "x-vibed-egress-upstream"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "envoy.filters.http.upstream_codec",
+              "typed_config": {
+                "@type": "type.googleapis.com/envoy.extensions.filters.http.upstream_codec.v3.UpstreamCodec"
+              }
+            }
+          ]
+        }
+      },
+      "original_dst_lb_config": {
+        "use_http_header": true,
+        "http_header_name": "x-vibed-egress-upstream"
+      },
+      "transport_socket": {
+        "name": "envoy.transport_sockets.tls",
+        "typed_config": {
+          "@type": "type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext",
+          "common_tls_context": {
+            "validation_context": {
+              "trusted_ca": {
+                "filename": "/etc/ssl/certs/ca-certificates.crt"
+              },
+              "match_typed_subject_alt_names": [
+                {
+                  "san_type": "DNS",
+                  "matcher": {
+                    "exact": "a.example.com"
+                  }
+                }
+              ]
+            },
+            "alpn_protocols": [
+              "h2",
+              "http/1.1"
+            ]
+          },
+          "sni": "a.example.com"
+        }
+      }
+    },
+    {
+      "name": "inspect_tls:b.example.com",
+      "type": "ORIGINAL_DST",
+      "connect_timeout": "10s",
+      "lb_policy": "CLUSTER_PROVIDED",
+      "typed_extension_protocol_options": {
+        "envoy.extensions.upstreams.http.v3.HttpProtocolOptions": {
+          "@type": "type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions",
+          "auto_config": {},
+          "http_filters": [
+            {
+              "name": "envoy.filters.http.header_mutation",
+              "typed_config": {
+                "@type": "type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation",
+                "mutations": {
+                  "request_mutations": [
+                    {
+                      "remove": "x-vibed-egress-upstream"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "envoy.filters.http.upstream_codec",
+              "typed_config": {
+                "@type": "type.googleapis.com/envoy.extensions.filters.http.upstream_codec.v3.UpstreamCodec"
+              }
+            }
+          ]
+        }
+      },
+      "original_dst_lb_config": {
+        "use_http_header": true,
+        "http_header_name": "x-vibed-egress-upstream"
+      },
+      "transport_socket": {
+        "name": "envoy.transport_sockets.tls",
+        "typed_config": {
+          "@type": "type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext",
+          "common_tls_context": {
+            "validation_context": {
+              "trusted_ca": {
+                "filename": "/etc/ssl/certs/ca-certificates.crt"
+              },
+              "match_typed_subject_alt_names": [
+                {
+                  "san_type": "DNS",
+                  "matcher": {
+                    "exact": "b.example.com"
+                  }
+                }
+              ]
+            },
+            "alpn_protocols": [
+              "h2",
+              "http/1.1"
+            ]
+          },
+          "sni": "b.example.com"
+        }
+      }
+    }
+  ],
+  "listeners": [
+    {
+      "name": "egress",
+      "address": {
+        "socket_address": {
+          "address": "0.0.0.0",
+          "port_value": 3128
+        }
+      },
+      "filter_chains": [
+        {
+          "filters": [
+            {
+              "name": "envoy.filters.network.http_connection_manager",
+              "typed_config": {
+                "@type": "type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager",
+                "stat_prefix": "egress",
+                "rds": {
+                  "config_source": {
+                    "ads": {},
+                    "resource_api_version": "V3"
+                  },
+                  "route_config_name": "egress"
+                },
+                "http_filters": [
+                  {
+                    "name": "envoy.filters.http.ext_authz",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz",
+                      "grpc_service": {
+                        "envoy_grpc": {
+                          "cluster_name": "authz"
+                        },
+                        "timeout": "2s"
+                      },
+                      "transport_api_version": "V3",
+                      "clear_route_cache": true,
+                      "status_on_error": {
+                        "code": "Forbidden"
+                      }
+                    }
+                  },
+                  {
+                    "name": "envoy.filters.http.router",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.filters.http.router.v3.Router"
+                    }
+                  }
+                ],
+                "http_protocol_options": {
+                  "allow_absolute_url": true
+                },
+                "access_log": [
+                  {
+                    "name": "envoy.access_loggers.stdout",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog"
+                    }
+                  }
+                ],
+                "use_remote_address": true,
+                "skip_xff_append": true,
+                "upgrade_configs": [
+                  {
+                    "upgrade_type": "CONNECT"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "inspect",
+      "filter_chains": [
+        {
+          "filter_chain_match": {
+            "server_names": [
+              "a.example.com"
+            ]
+          },
+          "filters": [
+            {
+              "name": "envoy.filters.network.http_connection_manager",
+              "typed_config": {
+                "@type": "type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager",
+                "stat_prefix": "inspect",
+                "route_config": {
+                  "name": "inspect:a.example.com",
+                  "virtual_hosts": [
+                    {
+                      "name": "a.example.com",
+                      "domains": [
+                        "a.example.com",
+                        "a.example.com:443"
+                      ],
+                      "routes": [
+                        {
+                          "match": {
+                            "prefix": "/"
+                          },
+                          "route": {
+                            "cluster": "inspect_tls:a.example.com",
+                            "timeout": "300s"
+                          },
+                          "typed_per_filter_config": {
+                            "envoy.filters.http.ext_authz": {
+                              "@type": "type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute",
+                              "check_settings": {
+                                "context_extensions": {
+                                  "hop": "inspect"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "mismatch",
+                      "domains": [
+                        "*"
+                      ],
+                      "routes": [
+                        {
+                          "match": {
+                            "prefix": "/"
+                          },
+                          "direct_response": {
+                            "status": 421,
+                            "body": {
+                              "inline_string": "{\"error\":\"egress_denied\",\"reason\":\"host_sni_mismatch\"}"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "http_filters": [
+                  {
+                    "name": "envoy.filters.http.ext_authz",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz",
+                      "grpc_service": {
+                        "envoy_grpc": {
+                          "cluster_name": "authz"
+                        },
+                        "timeout": "2s"
+                      },
+                      "transport_api_version": "V3",
+                      "status_on_error": {
+                        "code": "Forbidden"
+                      }
+                    }
+                  },
+                  {
+                    "name": "envoy.filters.http.router",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.filters.http.router.v3.Router"
+                    }
+                  }
+                ],
+                "access_log": [
+                  {
+                    "name": "envoy.access_loggers.stdout",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog"
+                    }
+                  }
+                ],
+                "use_remote_address": true,
+                "skip_xff_append": true
+              }
+            }
+          ],
+          "transport_socket": {
+            "name": "envoy.transport_sockets.tls",
+            "typed_config": {
+              "@type": "type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext",
+              "common_tls_context": {
+                "tls_certificate_sds_secret_configs": [
+                  {
+                    "name": "leaf:a.example.com",
+                    "sds_config": {
+                      "ads": {},
+                      "resource_api_version": "V3"
+                    }
+                  }
+                ],
+                "alpn_protocols": [
+                  "h2",
+                  "http/1.1"
+                ]
+              }
+            }
+          },
+          "name": "inspect:a.example.com"
+        },
+        {
+          "filter_chain_match": {
+            "server_names": [
+              "b.example.com"
+            ]
+          },
+          "filters": [
+            {
+              "name": "envoy.filters.network.http_connection_manager",
+              "typed_config": {
+                "@type": "type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager",
+                "stat_prefix": "inspect",
+                "route_config": {
+                  "name": "inspect:b.example.com",
+                  "virtual_hosts": [
+                    {
+                      "name": "b.example.com",
+                      "domains": [
+                        "b.example.com",
+                        "b.example.com:443"
+                      ],
+                      "routes": [
+                        {
+                          "match": {
+                            "prefix": "/"
+                          },
+                          "route": {
+                            "cluster": "inspect_tls:b.example.com",
+                            "timeout": "300s"
+                          },
+                          "typed_per_filter_config": {
+                            "envoy.filters.http.ext_authz": {
+                              "@type": "type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthzPerRoute",
+                              "check_settings": {
+                                "context_extensions": {
+                                  "hop": "inspect"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "mismatch",
+                      "domains": [
+                        "*"
+                      ],
+                      "routes": [
+                        {
+                          "match": {
+                            "prefix": "/"
+                          },
+                          "direct_response": {
+                            "status": 421,
+                            "body": {
+                              "inline_string": "{\"error\":\"egress_denied\",\"reason\":\"host_sni_mismatch\"}"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "http_filters": [
+                  {
+                    "name": "envoy.filters.http.ext_authz",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz",
+                      "grpc_service": {
+                        "envoy_grpc": {
+                          "cluster_name": "authz"
+                        },
+                        "timeout": "2s"
+                      },
+                      "transport_api_version": "V3",
+                      "status_on_error": {
+                        "code": "Forbidden"
+                      }
+                    }
+                  },
+                  {
+                    "name": "envoy.filters.http.router",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.filters.http.router.v3.Router"
+                    }
+                  }
+                ],
+                "access_log": [
+                  {
+                    "name": "envoy.access_loggers.stdout",
+                    "typed_config": {
+                      "@type": "type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog"
+                    }
+                  }
+                ],
+                "use_remote_address": true,
+                "skip_xff_append": true
+              }
+            }
+          ],
+          "transport_socket": {
+            "name": "envoy.transport_sockets.tls",
+            "typed_config": {
+              "@type": "type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext",
+              "common_tls_context": {
+                "tls_certificate_sds_secret_configs": [
+                  {
+                    "name": "leaf:b.example.com",
+                    "sds_config": {
+                      "ads": {},
+                      "resource_api_version": "V3"
+                    }
+                  }
+                ],
+                "alpn_protocols": [
+                  "h2",
+                  "http/1.1"
+                ]
+              }
+            }
+          },
+          "name": "inspect:b.example.com"
+        }
+      ],
+      "listener_filters": [
+        {
+          "name": "envoy.filters.listener.proxy_protocol",
+          "typed_config": {
+            "@type": "type.googleapis.com/envoy.extensions.filters.listener.proxy_protocol.v3.ProxyProtocol"
+          }
+        },
+        {
+          "name": "envoy.filters.listener.tls_inspector",
+          "typed_config": {
+            "@type": "type.googleapis.com/envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector"
+          }
+        }
+      ],
+      "internal_listener": {}
+    }
+  ],
+  "routes": [
+    {
+      "name": "egress",
+      "virtual_hosts": [
+        {
+          "name": "all",
+          "domains": [
+            "*"
+          ],
+          "routes": [
+            {
+              "match": {
+                "connect_matcher": {},
+                "headers": [
+                  {
+                    "name": "x-vibed-inspect",
+                    "string_match": {
+                      "exact": "1"
+                    }
+                  }
+                ]
+              },
+              "route": {
+                "cluster": "inspect_internal",
+                "timeout": "0s",
+                "upgrade_configs": [
+                  {
+                    "upgrade_type": "CONNECT",
+                    "connect_config": {}
+                  }
+                ]
+              }
+            },
+            {
+              "match": {
+                "connect_matcher": {}
+              },
+              "route": {
+                "cluster": "egress_pinned",
+                "timeout": "0s",
+                "upgrade_configs": [
+                  {
+                    "upgrade_type": "CONNECT",
+                    "connect_config": {}
+                  }
+                ]
+              }
+            },
+            {
+              "match": {
+                "prefix": "/"
+              },
+              "route": {
+                "cluster": "egress_pinned",
+                "timeout": "300s"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "secrets": [
+    {
+      "name": "leaf:a.example.com",
+      "tls_certificate": {
+        "certificate_chain": {
+          "inline_bytes": "Q0VSVC1B"
+        },
+        "private_key": {
+          "inline_bytes": "S0VZLUE="
+        }
+      }
+    },
+    {
+      "name": "leaf:b.example.com",
+      "tls_certificate": {
+        "certificate_chain": {
+          "inline_bytes": "Q0VSVC1C"
+        },
+        "private_key": {
+          "inline_bytes": "S0VZLUI="
+        }
+      }
+    }
+  ]
+}

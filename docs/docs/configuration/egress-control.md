@@ -84,6 +84,41 @@ A denied request gets a `403` with a JSON body naming the reason, for example `{
 
 Envoy is the base for upcoming egress features (injecting credentials for declared hosts so apps never hold the secret). Squid stays available for at least one more minor release; the default switches once Envoy has run in production.
 
+## Egress credentials (alpha)
+
+With the Envoy engine, the gateway can add a secret to an app's requests to a specific host, so the app never holds it. This page covers the part that is in place today: **TLS inspection for declared hosts**. Substituting the secret into the request, the deploy API field and the MCP parameter come next; until then `spec.egress.credentials` is set on the `VibedApp` directly.
+
+```yaml
+egressControl:
+  enabled: true
+  engine: envoy
+  credentials:
+    enabled: true
+```
+
+```yaml
+# VibedApp
+spec:
+  egress:
+    allowedHosts: [api.example.com]
+    credentials:
+      - name: example
+        host: api.example.com            # exact host, must also be allow-listed
+        header: Authorization
+        format: "Bearer {{value}}"
+        valueFrom: "openbao:kv/data/apps/foo#token"
+```
+
+What happens:
+
+- **Only declared hosts, only for the declaring app.** When this app opens an HTTPS tunnel to `api.example.com:443`, the gateway terminates TLS with a certificate for `api.example.com` from the cluster's **egress CA**, checks the decrypted request again (the `Host` must be `api.example.com`, else `421`), and opens its own TLS connection to the real server, verified against the system roots for exactly that name. Every other host, and every other app's traffic to `api.example.com`, stays a blind tunnel the gateway can't read.
+- **The egress CA.** `vibed-egress-authz` creates it once in the Secret `<release>-egress-ca` (ECDSA P-256, can't sign sub-CAs). To use your own, create a `kubernetes.io/tls` Secret with that name before installing. Leaf certificates are minted in memory per declared host, valid for 24 hours, and renewed at half life.
+- **Sandboxes trust it.** Warm-pool sandboxes mount the public certificate from the ConfigMap `<release>-egress-ca` and get `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE` (system roots plus the egress CA) and `NODE_EXTRA_CA_CERTS` (the egress CA alone). Sandboxes are pre-booted before anyone knows which app they'll serve, so every sandbox trusts the CA, but the gateway only ever presents a certificate from it to an app that declared that host.
+
+:::caution What this means for your threat model
+For declared hosts the gateway sees the request in clear text, so the gateway and `vibed-egress-authz` (which holds the CA key) are now as sensitive as the secrets themselves. With credentials enabled the chart adds a NetworkPolicy so only gateway pods can reach `vibed-egress-authz`. Clients that pin certificates, or ignore the CA environment variables above, can't use credentials for that host: their TLS handshake to the gateway fails.
+:::
+
 :::caution Non-HTTP egress
 The proxy speaks HTTP/HTTPS (CONNECT) only, and the NetworkPolicy blocks everything else, so a sandbox can't open arbitrary raw TCP/UDP connections at all. That's intentional for web apps; workloads needing other protocols aren't supported under egress control.
 :::
