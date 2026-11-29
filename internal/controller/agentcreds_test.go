@@ -45,7 +45,18 @@ func credsSigner(t *testing.T) *sandboxauth.Signer {
 
 type podOpt func(*corev1.Pod)
 
-func jwtPod(p *corev1.Pod) { p.Annotations = map[string]string{AgentAuthAnnotation: AgentAuthJWTv1} }
+func jwtPod(p *corev1.Pod) {
+	p.Annotations = map[string]string{AgentAuthAnnotation: AgentAuthJWTv1}
+	p.Spec.Containers = []corev1.Container{{Name: "runtime", Env: []corev1.EnvVar{{Name: AgentAuthEnv, Value: "jwt"}}}}
+}
+
+// propagatedOnly is what agent-sandbox produces when it recreates a pod from a
+// pre-upgrade Sandbox spec after the template changed: the NEW template's
+// annotation on a pod whose spec (and agent) is still legacy.
+func propagatedOnly(p *corev1.Pod) {
+	p.Annotations = map[string]string{AgentAuthAnnotation: AgentAuthJWTv1}
+	p.Spec.Containers = []corev1.Container{{Name: "runtime", Env: []corev1.EnvVar{{Name: "VIBED_AGENT_TOKEN_FILE", Value: "/run/vibed-agent/token"}}}}
+}
 func terminating(p *corev1.Pod) {
 	now := metav1.Now()
 	p.DeletionTimestamp = &now
@@ -118,6 +129,14 @@ func TestPerSandboxCredentials(t *testing.T) {
 		}
 		if got := testutil.ToFloat64(legacyAuthTotal.WithLabelValues("inject")); got != before+1 {
 			t.Errorf("legacy counter = %v, want %v", got, before+1)
+		}
+	})
+
+	t.Run("annotation propagated onto a legacy pod: the spec decides, legacy token", func(t *testing.T) {
+		c := &PerSandboxCredentials{Pods: podReader(t, sandboxPod("p", "uid-a", "10.0.0.5", "sb-a", propagatedOnly)), Signer: s, Legacy: "shared", Caller: "inject"}
+		tok, err := c.BearerFor(ctx, credsApp("sb-a"), "10.0.0.5:9000", sandboxauth.ActInject)
+		if err != nil || tok != "shared" {
+			t.Fatalf("got (%q, %v), want the legacy token for a legacy agent", tok, err)
 		}
 	})
 
