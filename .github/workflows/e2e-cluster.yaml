@@ -42,6 +42,12 @@ on:
 permissions:
   contents: read
 
+# Superseded pull-request runs are cancelled; runs on main queue instead, so
+# images published from main can't land out of order.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   KIND_CLUSTER: vibed-e2e
   AGENT_SANDBOX_VERSION: v0.5.2
@@ -58,14 +64,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
 
       - name: Create kind cluster
-        uses: helm/kind-action@v1
+        uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1.14.0
         with:
           cluster_name: vibed-e2e
           # Use the same kind config dev uses so extraPortMappings
