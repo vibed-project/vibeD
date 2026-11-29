@@ -44,7 +44,7 @@ def visible():
     return hits
 
 def echo(host):
-    req = urllib.request.Request("https://%s/headers" % host, headers={"X-Vibed-Probe": "app-sent-this", "User-Agent": "vibed-e2e"})
+    req = urllib.request.Request("https://%s/headers" % host, headers={"X-Probe-Token": "app-sent-this", "User-Agent": "vibed-e2e"})
     try:
         body = json.loads(urllib.request.urlopen(req, timeout=20).read())
         return {k.lower(): v for k, v in body.get("headers", {}).items()}
@@ -98,7 +98,7 @@ func TestClusterEgressCredentialInjection(t *testing.T) {
 		return `{"allowed_hosts":["` + echoHost + `"]` + creds + `}`
 	}
 	cred := func(ref string) string {
-		return `,"credentials":[{"name":"probe","host":"` + echoHost + `","header":"X-Vibed-Probe","format":"Token {{value}}","value_from":"` + ref + `","placeholder_env":"PROBE_KEY"}]`
+		return `,"credentials":[{"name":"probe","host":"` + echoHost + `","header":"X-Probe-Token","format":"Token {{value}}","value_from":"` + ref + `","placeholder_env":"PROBE_KEY"}]`
 	}
 	env := `[{"name":"VIBED_E2E_LOOK_FOR_REVERSED","value":"` + reverse(e2eSecret) + `"}]`
 
@@ -125,8 +125,8 @@ func TestClusterEgressCredentialInjection(t *testing.T) {
 	}
 
 	r := probeEcho(t, yes.Status.URL, echoHost)
-	if got := r.Upstream["x-vibed-probe"]; got != "Token "+e2eSecret {
-		t.Fatalf("upstream got X-Vibed-Probe=%v, want the injected secret (report %+v)", got, r)
+	if got := r.Upstream["x-probe-token"]; got != "Token "+e2eSecret {
+		t.Fatalf("upstream got X-Probe-Token=%v, want the injected secret (report %+v)", got, r)
 	}
 	if r.ProbeKey == "" || strings.Contains(r.ProbeKey, e2eSecret) {
 		t.Fatalf("PROBE_KEY must be a placeholder, got %q", r.ProbeKey)
@@ -137,8 +137,8 @@ func TestClusterEgressCredentialInjection(t *testing.T) {
 	t.Logf("declaring app: upstream saw the injected header; app sees PROBE_KEY=%q and no secret", r.ProbeKey)
 
 	r = probeEcho(t, no.Status.URL, echoHost)
-	if got := r.Upstream["x-vibed-probe"]; got != "app-sent-this" {
-		t.Fatalf("app without the credential: upstream got X-Vibed-Probe=%v, want the app's own value untouched", got)
+	if got := r.Upstream["x-probe-token"]; got != "app-sent-this" {
+		t.Fatalf("app without the credential: upstream got X-Probe-Token=%v, want the app's own value untouched", got)
 	}
 }
 

@@ -108,7 +108,7 @@ func TestClusterEgressInspect(t *testing.T) {
 	}
 	patch := client.MergeFrom(app.DeepCopy())
 	app.Spec.Egress.Credentials = []vibedv1.EgressCredential{{
-		Name: "probe", Host: "example.com", Header: "X-Vibed-Probe", ValueFrom: "file:/etc/vibed/egress-secrets/probe",
+		Name: "probe", Host: "example.com", Header: "X-Probe-Token", ValueFrom: "file:/etc/vibed/egress-secrets/probe",
 	}}
 	if err := c.Patch(ctx, &app, patch); err != nil {
 		t.Fatalf("patch credentials: %v", err)
@@ -116,7 +116,9 @@ func TestClusterEgressInspect(t *testing.T) {
 
 	// The gateway picks the change up from its VibedApp watch.
 	got := probeIssuer(t, yes.Status.URL, "example.com", func(r issuerReport) bool { return r.Org == "vibeD" })
-	if got.Org != "vibeD" || got.Status == 0 {
+	// 200 also proves the declared (valid) credential was supplied: an
+	// unusable one makes the gateway refuse with 403 credential_unavailable.
+	if got.Org != "vibeD" || got.Status != http.StatusOK {
 		t.Fatalf("declaring app's HTTPS to example.com was not inspected (or didn't verify): %+v", got)
 	}
 	t.Logf("declaring app, example.com: issuer %q/%q, upstream status %d (SSL_CERT_FILE=%s)", got.Org, got.CN, got.Status, got.SSLCertFile)
