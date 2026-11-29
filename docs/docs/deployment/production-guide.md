@@ -22,9 +22,9 @@ CI builds and pushes all component images to GHCR: `vibed`, `vibed-controller`, 
 ## 2. Production values
 
 ```yaml
-image: { repository: ghcr.io/vibed-project/vibed, tag: "0.6.1", pullPolicy: IfNotPresent }
-controller: { image: { tag: "0.6.1" }, domain: apps.example.com }
-router:     { image: { tag: "0.6.1" } }
+image: { repository: ghcr.io/vibed-project/vibed, tag: "0.7.0", pullPolicy: IfNotPresent }
+controller: { image: { tag: "0.7.0" }, domain: apps.example.com }
+router:     { image: { tag: "0.7.0" } }
 
 # Sandbox isolation
 runtime:

@@ -4,7 +4,33 @@ All notable changes to vibeD are recorded here. The format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); each release is also a signed
 git tag, and the Helm chart's `appVersion` tracks the release.
 
-## Unreleased
+## v0.7.0 — 2026-11-29
+
+Per-sandbox agent tokens become the default, closing the class of bug behind
+GHSA-68h4-xcp6-5j3v: nothing a sandbox can read authorizes anything against
+another sandbox. Also new: pluggable runtime backends, an Envoy egress engine,
+OpenShell presets for the MCP tools, the controller keeping its CRD current,
+and a fix for redeploys that never reached running apps.
+
+### Upgrading from v0.6
+
+1. `helm upgrade` as usual. The CRD needs no manual step any more: the new
+   controller brings `vibedapps.vibed.dev` up to its schema when it starts.
+2. The chart generates the agent signing key on first upgrade and keeps it
+   (or set `agentAuth.signingKey.existingSecret`). New warm-pool pods use
+   per-sandbox tokens.
+3. Pods that already exist keep the shared token, because agent-sandbox does
+   not roll running pods. Recycle the idle warm pods (delete them; the pool
+   refills), and delete and redeploy apps you want moved over now. Running
+   apps keep working on the shared token meanwhile
+   (`agentAuth.legacyToken: true`).
+4. Once `vibed_agent_auth_legacy_total` stops increasing, set
+   `agentAuth.legacyToken: false`.
+5. Bring-your-own runner images need a v0.7 `vibed-agent`, or keep
+   `agentAuth.mode: legacy` for them.
+
+See [Agent control-API authentication](docs/docs/concepts/sandbox-isolation.md)
+for the details and key rotation.
 
 ### Security
 - **Per-sandbox agent tokens (default)**: the shared control-API token is
@@ -36,6 +62,22 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   `VIBED_AGENT_PUBKEYS_DIR`.
 
 ### Added
+- **Pluggable runtime backends** (#139): a backend is how the controller
+  delivers a lane. The built-in agent-sandbox backend stays the default;
+  `controller.laneBackends` (flag `--lane-backend=<lane>=<name>`) maps a lane
+  to a backend compiled into the controller via `plugin.RegisterRuntimeBackend`,
+  and the operator-only `vibed.dev/runtime-backend` annotation canaries one
+  app. An app records its backend in the new `status.backend` and keeps it.
+  The controller bootstrap moved to `pkg/controllerapp.Main()` so out-of-tree
+  builds can import it. See Extending → Runtime backends.
+- **Envoy egress engine** (#146): `egressControl.engine: envoy` runs an Envoy
+  gateway instead of Squid (still the default), with the same proxy contract
+  and allow-lists. `vibed-egress-authz` answers Envoy's ext_authz check and
+  pins the connection to one vetted IP, so a DNS rebind between check and
+  connect cannot redirect it. Fails closed.
+- **OpenShell presets** (#136): least-privilege policies (read-only, deployer,
+  admin) in `examples/openshell/` for agents that call the vibeD MCP tools from
+  an OpenShell sandbox without seeing the API key. See How-Tos.
 - **The controller upgrades vibeD's CRDs**: Helm installs `crds/` on first
   install and never upgrades it, so every release that added a status field
   needed a manual `kubectl apply`, and without it the field was silently
@@ -56,6 +98,10 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   The VibedApp CRD gains `status.observedGeneration`; the controller adds it
   to the installed CRD itself (see below). Apps that were Ready before the
   upgrade are not restarted.
+- **Squid crash-looped on newer hosts** (#138): with a very high open-files
+  limit (Ubuntu 26.04 runners) Squid sized its tables from it and died at
+  startup, then refused every restart over a stale PID file. The chart caps
+  `max_filedescriptors` at 65536 and drops the PID file.
 
 ## v0.6.1 — 2026-11-28
 
