@@ -109,6 +109,17 @@ data:
     audit:
       failClosed: {{ .failClosed | default false }}
     {{- end }}
+    {{- if include "vibed.egressCredentials" . }}
+    # Egress credentials (alpha): what the deploy API accepts. The gateway
+    # (vibed-egress-authz --allowed-refs) enforces the same list again.
+    egress:
+      credentials:
+        enabled: true
+        allowedRefs:
+          {{- range (.Values.egressControl.credentials.allowedRefs | default list) }}
+          - {{ . | quote }}
+          {{- end }}
+    {{- end }}
     tracing:
       enabled: {{ .Values.config.tracing.enabled | default false }}
       endpoint: {{ .Values.config.tracing.endpoint | default "" | quote }}

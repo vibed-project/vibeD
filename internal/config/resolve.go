@@ -51,6 +51,16 @@ func init() {
 	})
 }
 
+// HasScheme reports whether a secret scheme is registered. Callers that must
+// never treat a value as a literal (egress credentials) check it first,
+// because ResolveSecret returns an unknown scheme's value verbatim.
+func HasScheme(scheme string) bool {
+	schemeMu.RLock()
+	defer schemeMu.RUnlock()
+	_, ok := schemes[scheme]
+	return ok
+}
+
 // ResolveSecret resolves a secret value that may reference an external source.
 // Supported formats:
 //   - "env:VAR_NAME" — reads from environment variable VAR_NAME

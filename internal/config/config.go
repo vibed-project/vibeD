@@ -24,6 +24,21 @@ type Config struct {
 	Audit        AuditConfig        `yaml:"audit"`
 	GC           GCConfig           `yaml:"gc"`
 	Tracing      TracingConfig      `yaml:"tracing"`
+	Egress       EgressConfig       `yaml:"egress"`
+}
+
+// EgressConfig is the deploy-side view of egress control: what the deploy API
+// accepts. The egress gateway enforces the same rules again on every request.
+type EgressConfig struct {
+	Credentials EgressCredentialsConfig `yaml:"credentials"`
+}
+
+// EgressCredentialsConfig: whether deploys may declare egress credentials, and
+// which secret references (valueFrom prefixes) they may use. Empty
+// AllowedRefs refuses every credential.
+type EgressCredentialsConfig struct {
+	Enabled     bool     `yaml:"enabled"`
+	AllowedRefs []string `yaml:"allowedRefs"`
 }
 
 // AuditConfig controls the governance audit trail. When FailClosed is true, a

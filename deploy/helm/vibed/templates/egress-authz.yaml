@@ -61,6 +61,10 @@ spec:
       serviceAccountName: {{ $sa }}
       securityContext:
         runAsNonRoot: true
+        {{- if and (include "vibed.egressCredentials" .) .Values.egressControl.credentials.secretName }}
+        # distroless nonroot; group-read on the mounted credential Secret.
+        fsGroup: 65532
+        {{- end }}
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: authz
@@ -108,6 +112,7 @@ spec:
             - --ca-secret={{ include "vibed.egressCAName" . }}
             - --ca-bundle-namespace={{ .Values.namespaces.apps }}
             - --ca-bundle-configmap={{ include "vibed.egressCAName" . }}
+            - --allowed-refs={{ join "," (.Values.egressControl.credentials.allowedRefs | default list) }}
             {{- end }}
             - --safe-ports={{ include "vibed.egressSafePorts" . }}
             - --tls-ports=443
@@ -126,6 +131,10 @@ spec:
             {{- if eq (include "vibed.egressEngine" .) "envoy" }}
             - { name: grpc, containerPort: 8091 }
             {{- end }}
+          {{- if and (include "vibed.egressCredentials" .) .Values.egressControl.credentials.secretName }}
+          volumeMounts:
+            - { name: egress-secrets, mountPath: /etc/vibed/egress-secrets, readOnly: true }
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -133,6 +142,13 @@ spec:
           resources:
             requests: { cpu: 25m, memory: 32Mi }
             limits:   { cpu: 200m, memory: 128Mi }
+      {{- if and (include "vibed.egressCredentials" .) .Values.egressControl.credentials.secretName }}
+      volumes:
+        - name: egress-secrets
+          secret:
+            secretName: {{ .Values.egressControl.credentials.secretName }}
+            defaultMode: 0440
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service

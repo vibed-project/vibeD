@@ -108,7 +108,7 @@ func TestClusterEgressInspect(t *testing.T) {
 	}
 	patch := client.MergeFrom(app.DeepCopy())
 	app.Spec.Egress.Credentials = []vibedv1.EgressCredential{{
-		Name: "probe", Host: "example.com", Header: "X-Vibed-Probe", ValueFrom: "env:VIBED_E2E_UNUSED",
+		Name: "probe", Host: "example.com", Header: "X-Vibed-Probe", ValueFrom: "file:/etc/vibed/egress-secrets/probe",
 	}}
 	if err := c.Patch(ctx, &app, patch); err != nil {
 		t.Fatalf("patch credentials: %v", err)

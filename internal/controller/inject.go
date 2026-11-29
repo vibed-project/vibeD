@@ -55,7 +55,7 @@ func (i *HTTPInjector) Inject(ctx context.Context, target string, app *vibedv1.V
 	}
 
 	env := map[string]string{}
-	for _, e := range app.Spec.Runtime.Env {
+	for _, e := range appEnv(app) {
 		env[e.Name] = e.Value
 	}
 
