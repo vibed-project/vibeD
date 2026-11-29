@@ -1,0 +1,45 @@
+# Keeps the SHA-pinned actions, Go modules, npm lockfiles and Dockerfile base
+# images current. Minor and patch updates are grouped per ecosystem so routine
+# bumps arrive as one PR; majors and security updates stay separate.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directories:
+      - /web
+      - /docs
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /cmd/*
+      - /deploy/egress-proxy
+      - /templates/*
+    schedule:
+      interval: weekly
+    groups:
+      base-images:
+        applies-to: version-updates
+        update-types: [minor, patch]
