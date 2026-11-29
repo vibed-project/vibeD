@@ -1,0 +1,5 @@
+{
+  "hived": {"repo": "vibed-project/hiveD", "ref": "origin/main", "commit": "7fec96faea71a1bc1f3c131a82a3e24519a07c48"},
+  "mindd": {"repo": "vibed-project/mindD", "ref": "origin/main", "commit": "b3521a63ed7195ac47c2881840f24d1fba0a7a14"},
+  "routed": {"repo": "vibed-project/routeD", "ref": "origin/main", "commit": "5d932b5b7aea46a5210792720054271712aaee35"}
+}

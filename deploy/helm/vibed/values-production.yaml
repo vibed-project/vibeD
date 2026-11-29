@@ -23,11 +23,13 @@
 #          kubectl create secret generic vibed-agent-token \
 #            --from-literal=token="$TOKEN" -n "$ns"
 #        done
-# At minimum also update: image.tag, config.registry.url, auth.existingSecret.
+# At minimum also update: config.registry.url, auth.existingSecret.
 
 image:
-  # -- Pin to a specific release tag. Never use "latest" in production.
-  tag: "v0.4.2"
+  # -- Empty = the chart's appVersion, i.e. the images of exactly this chart
+  #    release (pinned, and kept in step on every chart upgrade). Released images
+  #    are tagged without a "v" (e.g. "0.6.1"). Never use "latest" in production.
+  tag: ""
   pullPolicy: Always
 
 resources:

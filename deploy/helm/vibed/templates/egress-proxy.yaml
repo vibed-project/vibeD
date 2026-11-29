@@ -12,6 +12,17 @@ metadata:
 data:
   squid.conf: |
     http_port 3128
+
+    # Squid sizes its per-FD tables from RLIMIT_NOFILE. Container runtimes on
+    # newer hosts (e.g. Ubuntu 26.04 runners) hand out ~1<<30, so Squid dies
+    # at startup with "xcalloc: Unable to allocate 1073741816 blocks". Cap it.
+    max_filedescriptors 65536
+    # No PID file: the container is the supervisor. A PID file on the /var/run
+    # emptyDir survives container restarts and makes every restart fail with
+    # "Squid is already running ... with PID 1", hiding the real crash.
+    pid_filename none
+    # The ICMP pinger needs CAP_NET_RAW, which this pod doesn't have.
+    pinger_enable off
     # Don't advertise the proxy or leak the client.
     via off
     forwarded_for delete
