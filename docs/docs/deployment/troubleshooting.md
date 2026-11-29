@@ -10,9 +10,9 @@ Common issues, mostly drawn from real cluster bring-up.
 
 You changed the `VibedApp` CRD and `helm upgrade`d, but a new `status.*` field never persists.
 
-**Cause:** Helm installs CRDs from `crds/` only on *first install* and never on upgrade, so the live CRD lacks the new field and the apiserver silently strips it from writes.
+**Cause:** Helm installs CRDs from `crds/` only on *first install* and never on upgrade, so the live CRD lacks the new field and the apiserver silently strips it from writes. Since v0.7 the controller updates the CRD at startup, so this means that update did not happen. Its log says why at startup: `not allowed to update CRD` (RBAC, or `controller.upgradeCRDs=false`), `CRD not installed`, or `CRD upgrade failed`.
 
-**Fix:** apply the CRD by hand.
+**Fix:** let the controller do it (`controller.upgradeCRDs=true`, then restart it), or apply the CRD by hand.
 
 ```bash
 kubectl apply -f deploy/helm/vibed/crds/vibed.dev_vibedapps.yaml

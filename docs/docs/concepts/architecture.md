@@ -76,5 +76,5 @@ For the full guide and per-seam examples, see the [Extending](../extending/overv
 vibeD owns exactly one CRD, `vibedapps.vibed.dev`. See [App lifecycle](app-lifecycle.md) for the schema and phases. Everything else is an agent-sandbox CRD.
 
 :::warning
-The `VibedApp` CRD ships in the Helm chart's `crds/` directory, which Helm installs **only on first install and never upgrades**. When the CRD schema changes between versions you must `kubectl apply` the updated CRD manually; see [troubleshooting](../deployment/troubleshooting.md).
+The `VibedApp` CRD ships in the Helm chart's `crds/` directory, which Helm installs **only on first install and never upgrades**. The controller therefore updates the installed CRD to its own schema at startup (`controller.upgradeCRDs`, default on; update only, never create). With it off, `kubectl apply` the updated CRD after each upgrade; see [troubleshooting](../deployment/troubleshooting.md).
 :::

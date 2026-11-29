@@ -121,11 +121,15 @@ helm upgrade vibed deploy/helm/vibed/ -n vibed-system --set warmPoolsEnabled=tru
 
 ### CRD upgrades
 
-The `VibedApp` CRD ships in the chart's `crds/` directory. Helm installs it on first install but **never on `helm upgrade`**. After upgrading to a version that changes the CRD schema, re-apply it:
+The `VibedApp` CRD ships in the chart's `crds/` directory. Helm installs it on first install but **never on `helm upgrade`**. From v0.7 the controller closes that gap itself: at startup it updates the installed `vibedapps.vibed.dev` to the schema it was built with (`controller.upgradeCRDs`, on by default). It only updates; it never creates a CRD, and its RBAC covers get/update on that one name.
+
+If you manage CRDs out of band, set `controller.upgradeCRDs=false` and re-apply the CRD after each upgrade:
 
 ```bash
 kubectl apply -f deploy/helm/vibed/crds/vibed.dev_vibedapps.yaml
 ```
+
+Upgrading **to** v0.7 from an older release needs no manual step either: `helm upgrade` applies the new RBAC, and the new controller updates the CRD when it starts.
 
 ## Verify
 

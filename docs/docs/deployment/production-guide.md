@@ -81,8 +81,8 @@ Front the `vibed-caddy` Service with a LoadBalancer or Ingress, and point your w
 helm upgrade vibed deploy/helm/vibed/ -n vibed-system -f values-production.yaml
 ```
 
-:::warning CRD upgrades are not automatic
-Helm installs CRDs from `crds/` only on first install. If the release changes the `VibedApp` schema, apply it by hand or new status fields are silently dropped:
+:::note CRD upgrades
+Helm installs CRDs from `crds/` only on first install. The controller updates the installed `VibedApp` CRD to its schema at startup (`controller.upgradeCRDs`, default on), with RBAC limited to get/update on `vibedapps.vibed.dev`. If your policy forbids a controller writing CRDs, set it to `false` and apply the CRD yourself after every upgrade, or new status fields are silently dropped:
 
 ```bash
 kubectl apply -f deploy/helm/vibed/crds/vibed.dev_vibedapps.yaml

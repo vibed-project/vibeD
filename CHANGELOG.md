@@ -35,6 +35,16 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   `--workerd-auth`. New agent env: `VIBED_AGENT_AUTH`, `VIBED_POD_UID`,
   `VIBED_AGENT_PUBKEYS_DIR`.
 
+### Added
+- **The controller upgrades vibeD's CRDs**: Helm installs `crds/` on first
+  install and never upgrades it, so every release that added a status field
+  needed a manual `kubectl apply`, and without it the field was silently
+  dropped. At startup the controller now updates the installed
+  `vibedapps.vibed.dev` to the schema it was built with. It only updates an
+  existing CRD, never creates one, and its new RBAC rule is get/update on that
+  one name. Opt out with `controller.upgradeCRDs=false` (flag
+  `--upgrade-crds=false`) if CRDs are managed out of band.
+
 ### Fixed
 - **Redeploys did not reach running apps**: redeploying or rolling back a Ready
   app returned success and recorded the new version, but the controller never
@@ -43,10 +53,9 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   and are re-injected when the spec moves past it. The deploy call also waits
   for the new version instead of returning on the previous version's Ready. A
   Failed app now retries after a spec change instead of staying Failed.
-  **Upgrade note:** the VibedApp CRD gains `status.observedGeneration`. Helm
-  does not upgrade CRDs, so re-apply them (`kubectl apply -f
-  deploy/helm/vibed/crds/`); until then redeploys behave as before. Apps that
-  were Ready before the upgrade are not restarted.
+  The VibedApp CRD gains `status.observedGeneration`; the controller adds it
+  to the installed CRD itself (see below). Apps that were Ready before the
+  upgrade are not restarted.
 
 ## v0.6.1 — 2026-11-28
 

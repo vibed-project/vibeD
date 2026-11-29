@@ -31,15 +31,19 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/vibed-project/vibeD/crds"
 	"github.com/vibed-project/vibeD/internal/config"
 	"github.com/vibed-project/vibeD/internal/controller"
+	"github.com/vibed-project/vibeD/internal/crdupgrade"
 	"github.com/vibed-project/vibeD/internal/meter"
 	"github.com/vibed-project/vibeD/internal/sandboxauth"
 	"github.com/vibed-project/vibeD/internal/templatevalidate"
@@ -82,6 +86,7 @@ func Main() {
 		workerdService       string
 		workerdNamespace     string
 		workerdAuth          string
+		upgradeCRDs          bool
 	)
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8081", "Address the metrics endpoint binds to.")
@@ -118,6 +123,9 @@ func Main() {
 		"Namespace the workerd StatefulSet runs in.")
 	flag.StringVar(&workerdAuth, "workerd-auth", "legacy",
 		"How the controller authenticates to the workerd loaders: legacy (shared --agent-token) or jwt (per-replica tokens; needs --agent-signing-key, and the loaders must run with VIBED_AGENT_AUTH=jwt).")
+	flag.BoolVar(&upgradeCRDs, "upgrade-crds", true,
+		"At startup, bring the installed vibeD CRDs up to this controller's schema (Helm never upgrades CRDs). "+
+			"Needs get+update on the CRDs; never creates one.")
 	flag.Var(&laneBackends, "lane-backend",
 		"Runtime backend for new apps on a lane, as lane=backend (repeatable), e.g. general=mybackend. "+
 			"Lanes not listed use the built-in agent-sandbox backend. Plugin backends must be compiled into this controller build.")
@@ -128,7 +136,15 @@ func Main() {
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&zapOpts)))
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
+	restCfg := ctrl.GetConfigOrDie()
+	if upgradeCRDs {
+		// Before the manager starts, so its informers see the new schema.
+		// Failures are logged, not fatal: an old schema only means new
+		// status fields are dropped, which every caller tolerates.
+		upgradeInstalledCRDs(restCfg, logger)
+	}
+
+	mgr, err := ctrl.NewManager(restCfg, ctrl.Options{
 		Scheme: scheme,
 		// Scope the informer cache to vibeD-managed objects. Without this the
 		// first cached read of a GVK starts an all-namespaces informer for the
@@ -317,6 +333,21 @@ func Main() {
 // runValidation validates every warm-pool image once and persists the results
 // for the claim-path gate. Logs (never fatal) — a transient validation error
 // must not take the controller down.
+func upgradeInstalledCRDs(cfg *rest.Config, logger *slog.Logger) {
+	want, err := crdupgrade.Load(crds.FS)
+	if err != nil {
+		fatal(logger, "embedded CRDs", err) // a build defect, not a cluster state
+	}
+	c, err := client.New(cfg, client.Options{})
+	if err != nil {
+		logger.Error("CRD upgrade skipped: client", "error", err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, _ = crdupgrade.Upgrade(ctx, c, want, logger)
+}
+
 func runValidation(ctx context.Context, v *templatevalidate.Validator, logger *slog.Logger) {
 	results, err := v.ValidateAll(ctx)
 	if err != nil {

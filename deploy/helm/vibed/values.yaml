@@ -255,6 +255,12 @@ controller:
   #    (see docs: Extending → Runtime backends). Existing apps keep the
   #    backend recorded in their status.backend.
   laneBackends: {}
+  # -- Bring the installed vibeD CRDs up to the controller's schema at startup.
+  #    Helm installs crds/ on first install but never upgrades them, so new
+  #    fields would otherwise be dropped until someone re-applies the CRDs.
+  #    Grants get+update on vibedapps.vibed.dev only; never creates a CRD.
+  #    Set false if CRDs are managed out of band (then re-apply them yourself).
+  upgradeCRDs: true
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits:   { cpu: 500m, memory: 256Mi }
