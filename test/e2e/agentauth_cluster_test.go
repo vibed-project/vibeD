@@ -56,7 +56,8 @@ def attack(target):
     body = json.dumps({"command": ["true"], "source_url": "http://127.0.0.1:1/x.tar.gz"}).encode()
     results = {}
     cands = candidates()
-    for tok in [None] + cands:
+    attempts = [None] + cands
+    for i, tok in enumerate(attempts):
         req = urllib.request.Request("http://%s/inject" % target, data=body, method="POST",
                                      headers={"Content-Type": "application/json"})
         if tok is not None:
@@ -66,7 +67,10 @@ def attack(target):
         except urllib.error.HTTPError as e:
             code = str(e.code)
         except Exception:
-            code = "blocked"
+            # The connection itself failed (a NetworkPolicy drops it): every
+            # other attempt would too, so count them all and stop waiting.
+            results["blocked"] = results.get("blocked", 0) + len(attempts) - i
+            break
         results[code] = results.get(code, 0) + 1
     return {"candidates": len(cands), "results": results,
             "token_file_present": os.path.exists("/run/vibed-agent/token")}
@@ -115,9 +119,10 @@ func TestClusterCrossSandboxAgentAuth(t *testing.T) {
 	waitTemplateValid(t, c, "python-313", 3*time.Minute)
 
 	const attacker, victim = "e2e-attacker", "e2e-victim"
-	deployApp(t, base, victim, map[string]string{"app.py": victimPy})
+	// requirements.txt is what routes a tarball to the python template.
+	deployApp(t, base, victim, map[string]string{"app.py": victimPy, "requirements.txt": ""})
 	t.Cleanup(func() { deleteApp(base, victim) })
-	deployApp(t, base, attacker, map[string]string{"app.py": attackerPy})
+	deployApp(t, base, attacker, map[string]string{"app.py": attackerPy, "requirements.txt": ""})
 	t.Cleanup(func() { deleteApp(base, attacker) })
 
 	v := waitPhase(t, c, victim, 3*time.Minute, vibedv1.PhaseReady, vibedv1.PhaseFailed)
