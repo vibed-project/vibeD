@@ -120,6 +120,9 @@ spec:
             {{- end }}
             - --validate-images={{ .Values.templateValidation.enabled | default true }}
             - --template-validation-strict={{ .Values.templateValidation.strict | default false }}
+            {{- range $lane, $backend := .Values.controller.laneBackends }}
+            - --lane-backend={{ $lane }}={{ $backend }}
+            {{- end }}
             {{- if .Values.workerd.enabled }}
             - --workerd-replicas={{ .Values.workerd.replicas }}
             - --workerd-control-port={{ .Values.workerd.controlPort }}

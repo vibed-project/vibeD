@@ -21,6 +21,8 @@
 //
 // That module then imports pkg/server and calls server.Main/Run; the registered
 // backend/mode is selected by the usual store.backend / auth.mode config value.
+// Runtime backends (RegisterRuntimeBackend) are controller-side: their module is
+// imported by a controller build that calls pkg/controllerapp.Main.
 // Error sentinels a store returns (api.ErrNotFound, api.ErrAlreadyExists,
 // api.ErrVersionNotFound, …) already live in the public pkg/api package.
 package plugin
@@ -33,6 +35,7 @@ import (
 	"github.com/vibed-project/vibeD/internal/auth"
 	"github.com/vibed-project/vibeD/internal/authz"
 	"github.com/vibed-project/vibeD/internal/config"
+	"github.com/vibed-project/vibeD/internal/controller"
 	"github.com/vibed-project/vibeD/internal/entitlements"
 	"github.com/vibed-project/vibeD/internal/httproutes"
 	"github.com/vibed-project/vibeD/internal/meter"
@@ -257,3 +260,27 @@ type SecretSchemeResolver = config.SchemeResolver
 // "kms"), so config values like "vault:secret/data/db#password" resolve through
 // it. Call it from an init(); panics on a duplicate scheme.
 func RegisterSecretScheme(scheme string, r SecretSchemeResolver) { config.RegisterScheme(scheme, r) }
+
+// --- Runtime backends (controller) -----------------------------------------
+
+// RuntimeBackend delivers a lane (fast, general) for sandboxed apps: claim
+// compute, probe and inject vibed-agent, and publish a stable route target.
+// It may also implement RuntimeBackendAgentTargeter and
+// RuntimeBackendFinalizer. RuntimeBackendDeps is what a factory receives.
+type (
+	RuntimeBackend              = controller.Backend
+	RuntimeBackendDeps          = controller.BackendDeps
+	RuntimeBackendFactory       = controller.BackendFactory
+	RuntimeBackendAgentTargeter = controller.AgentTargeter
+	RuntimeBackendFinalizer     = controller.BackendFinalizerHook
+)
+
+// RegisterRuntimeBackend registers a runtime backend under name. It is
+// selected per lane with the controller's --lane-backend=<lane>=<name> flag, or
+// per app with the vibed.dev/runtime-backend annotation. Call it from an
+// init() in a module that a controller build imports (see pkg/controllerapp).
+// It panics on an empty, reserved ("agent-sandbox", "workerd") or duplicate
+// name.
+func RegisterRuntimeBackend(name string, f RuntimeBackendFactory) {
+	controller.RegisterBackend(name, f)
+}
