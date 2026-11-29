@@ -34,7 +34,7 @@ whatever issues your tokens. See [Security](./security.md).
 ## Fastest: Docker Compose
 
 Brings up mindD backed by Postgres (pgvector) and an S3-compatible store for
-artifacts (the compose file runs a MinIO container for local use), with helpers
+artifacts (the compose file runs SeaweedFS for local use), with helpers
 to mint a token and drive the data plane. No Go or buf toolchain needed.
 
 ```bash

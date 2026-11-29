@@ -1,5 +1,5 @@
 {
-  "hived": {"repo": "vibed-project/hiveD", "ref": "docs/refresh-2026-11", "commit": "91fe4f52e958474840f9b369ad52b175762a550b"},
-  "mindd": {"repo": "vibed-project/mindD", "ref": "docs/refresh-2026-11", "commit": "1c24709b7fa6ab1df104b43805cbf8ac77e68175"},
-  "routed": {"repo": "vibed-project/routeD", "ref": "docs/refresh-2026-11", "commit": "04cc05d68d3b4d01a724fa55d69199c7ee4559d7"}
+  "hived": {"repo": "vibed-project/hiveD", "ref": "origin/main", "commit": "7fec96faea71a1bc1f3c131a82a3e24519a07c48"},
+  "mindd": {"repo": "vibed-project/mindD", "ref": "origin/main", "commit": "b3521a63ed7195ac47c2881840f24d1fba0a7a14"},
+  "routed": {"repo": "vibed-project/routeD", "ref": "origin/main", "commit": "5d932b5b7aea46a5210792720054271712aaee35"}
 }
