@@ -155,6 +155,13 @@ spec:
           status:
             description: VibedAppStatus is the observed state of a VibedApp.
             properties:
+              backend:
+                description: |-
+                  Backend is the runtime backend that delivers this app's lane (for
+                  example "agent-sandbox", "workerd", or a plugin backend). Set on the
+                  first reconcile and never changed afterwards, so a later change to the
+                  controller's lane→backend mapping only affects new apps.
+                type: string
               conditions:
                 description: |-
                   Conditions reports detailed status using the standard metav1.Condition
@@ -248,8 +255,9 @@ spec:
                   Empty until Ready. The router falls back to PodIP when this is unset.
                 type: string
               sandboxRef:
-                description: SandboxRef references the agent-sandbox Sandbox CR backing
-                  this app.
+                description: |-
+                  SandboxRef references the sandbox backing this app (an agent-sandbox
+                  Sandbox CR for the built-in backend; backend-defined otherwise).
                 type: string
               snapshotRef:
                 description: |-

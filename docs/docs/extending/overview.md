@@ -69,6 +69,7 @@ Each row is one registry. Register from your provider's `init()`; select it with
 | Deploy-time policy | `RegisterPolicyGate(factory)` | Registration presence (default: no gate) | Singleton |
 | Usage metering | `RegisterMeterSink(factory)` | Registration presence (default: Prometheus) | Singleton |
 | Feature gating | `SetEntitlements(e)` / `RequireFeature(name)` | Editions flag (default: all features on) | Singleton |
+| Runtime backend (controller) | `RegisterRuntimeBackend(name, factory)` | Controller `--lane-backend=<lane>=<name>` | Named; many |
 
 A few notes on selection:
 
@@ -124,6 +125,7 @@ Each extension point has its own page with the exact interfaces, the `Deps` bag 
 - [Tenancy](tenancy.md): resolving a request to a `Tenant` with its namespace and limits.
 - [Policy & metering](policy-and-metering.md): the deploy-time `PolicyGate` and usage `MeterSink`.
 - [Secrets & features](secrets-and-features.md): secret scheme resolvers and the entitlements seam.
+- [Runtime backends](runtime-backends.md): delivering a lane with your own sandbox runtime, built into the controller through `pkg/controllerapp`.
 
 ## See also
 
