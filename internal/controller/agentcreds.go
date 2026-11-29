@@ -17,12 +17,19 @@ import (
 )
 
 const (
-	// AgentAuthAnnotation marks a sandbox pod whose agent verifies
-	// per-sandbox tokens. The chart sets it on the warm-pool pod template; the
-	// workload has no API access, so it cannot set or remove it.
+	// AgentAuthAnnotation is set by the chart on jwt warm-pool pods, for
+	// people and tooling. The controller does NOT decide on it: agent-sandbox
+	// propagates the template's current annotations onto pods it recreates
+	// from an older Sandbox spec, so a legacy agent can carry it.
 	AgentAuthAnnotation = "vibed.dev/agent-auth"
 	// AgentAuthJWTv1 is the annotation value for internal/sandboxauth tokens.
 	AgentAuthJWTv1 = "jwt-v1"
+
+	// AgentAuthEnv is the agent's mode switch. Its value in the pod SPEC is
+	// what the agent actually runs with, and a pod spec can't change after
+	// creation or be touched by the workload, so this is what the controller
+	// decides on.
+	AgentAuthEnv = "VIBED_AGENT_AUTH"
 
 	// PodIPIndex is the field index on the cached Pods that maps an agent
 	// target back to its pod. Register it with IndexPodIP.
@@ -63,8 +70,9 @@ func (s StaticAgentToken) BearerFor(context.Context, *vibedv1.VibedApp, string, 
 }
 
 // PerSandboxCredentials mints a token bound to the target pod's UID and the
-// action for pods that carry AgentAuthAnnotation=jwt-v1, and falls back to the
-// shared legacy token only for pods without it (created before the upgrade).
+// action for pods whose agent runs in jwt mode (AgentAuthEnv=jwt in the pod
+// spec), and uses the shared legacy token only for pods whose agent doesn't
+// (created from a pre-upgrade template).
 //
 // It never sends the legacy token to a jwt pod — not even after a 401 — since
 // that would hand the fleet secret to a sandbox. And it never sends anything
@@ -87,7 +95,7 @@ func (p *PerSandboxCredentials) BearerFor(ctx context.Context, app *vibedv1.Vibe
 	if err != nil {
 		return "", err
 	}
-	if pod.Annotations[AgentAuthAnnotation] == AgentAuthJWTv1 {
+	if PodAgentUsesJWT(pod) {
 		if p.Signer == nil {
 			return "", fmt.Errorf("pod %s/%s expects per-sandbox tokens but the controller has no --agent-signing-key", pod.Namespace, pod.Name)
 		}
@@ -130,6 +138,19 @@ func (p *PerSandboxCredentials) podFor(ctx context.Context, app *vibedv1.VibedAp
 		return nil, fmt.Errorf("%w: none at %s for sandbox %q (cache not synced yet?)", ErrAgentPodUnknown, host, app.Status.SandboxRef)
 	}
 	return match, nil
+}
+
+// PodAgentUsesJWT reports whether the pod's agent was started with
+// VIBED_AGENT_AUTH=jwt, read from the immutable pod spec.
+func PodAgentUsesJWT(pod *corev1.Pod) bool {
+	for _, c := range pod.Spec.Containers {
+		for _, e := range c.Env {
+			if e.Name == AgentAuthEnv && e.Value == "jwt" && e.ValueFrom == nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func ownedBySandbox(pod *corev1.Pod, sandbox string) bool {
