@@ -145,6 +145,15 @@ type Reconciler struct {
 	// default allows everything (no validation wired).
 	Gate TemplateGate
 
+	// Backends holds plugin runtime backends by name (see backend.go). The
+	// built-in BackendAgentSandbox is always available and is served by the
+	// Claimer/Probe/Injector/Services fields above; it must not appear here.
+	Backends map[string]Backend
+
+	// LaneBackends maps a lane to the backend that serves new apps on it.
+	// Lanes not listed use BackendAgentSandbox.
+	LaneBackends map[vibedv1.Lane]string
+
 	// RequeueDelay is how often to re-check transitional phases when no
 	// external signal triggers a reconcile. Defaults to 2s.
 	RequeueDelay time.Duration
@@ -258,7 +267,11 @@ func (r *Reconciler) applyDefaults() {
 		// Closure (not r.Injector directly) so the tracker follows a test's
 		// later Injector override.
 		r.injects = newAsyncInjector(func(ctx context.Context, target string, app *vibedv1.VibedApp) (bool, error) {
-			return r.Injector.Inject(ctx, target, app)
+			_, b, err := r.backendFor(app)
+			if err != nil {
+				return false, err
+			}
+			return b.Inject(ctx, target, app)
 		})
 	}
 }
@@ -330,6 +343,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		// Drop (and cancel) any in-flight inject; its result has no app to
 		// drive anymore.
 		r.injects.forget(app.UID)
+		if res, err := r.finalizeBackend(ctx, &app); err != nil || !res.IsZero() {
+			return res, err
+		}
 		return r.finalizeFastLane(ctx, &app)
 	}
 
@@ -352,11 +368,41 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	}
 	setCondition(&app, ConditionSourceValid, metav1.ConditionTrue, "Valid", "")
 
+	// Resolve the runtime backend once and record it, so a later change to
+	// the lane mapping never moves a running app. The workerd fast lane is
+	// not a Backend; it only records its name.
+	var backend Backend
+	if isWorkerdFastLane(&app) {
+		app.Status.Backend = BackendWorkerd
+	} else {
+		name, b, err := r.backendFor(&app)
+		if err != nil {
+			// Not terminal: the operator can fix the controller's backends.
+			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonBackendUnavailable, err.Error())
+			logger.Info("runtime backend unavailable; will retry", "backend", name)
+			if perr := r.patchStatusIfChanged(ctx, &app, before); perr != nil {
+				return reconcile.Result{}, perr
+			}
+			return reconcile.Result{RequeueAfter: requeueAfter}, nil
+		}
+		if _, hook := b.(BackendFinalizerHook); hook && name != BackendAgentSandbox &&
+			!controllerutil.ContainsFinalizer(&app, BackendFinalizer) {
+			// Before touching status: Update returns the stored object and
+			// would overwrite in-memory status changes.
+			controllerutil.AddFinalizer(&app, BackendFinalizer)
+			if err := r.Update(ctx, &app); err != nil {
+				return reconcile.Result{}, client.IgnoreNotFound(err)
+			}
+		}
+		app.Status.Backend = name
+		backend = b
+	}
+
 	// Suspend/restore intent. spec.suspended is the declarative desired state:
 	// when set, the backing compute is released and the app parked in
 	// Suspended; clearing it re-enters the normal claim/deploy machine. Handled
 	// before the lane split because both lanes can be suspended.
-	if handled, res, err := r.reconcileSuspension(ctx, &app, before); handled {
+	if handled, res, err := r.reconcileSuspension(ctx, &app, before, backend); handled {
 		return res, err
 	}
 
@@ -373,6 +419,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			if err := r.Update(ctx, &app); err != nil {
 				return reconcile.Result{}, client.IgnoreNotFound(err)
 			}
+			// Update returned the stored object; re-apply in-memory status.
+			app.Status.Backend = BackendWorkerd
 		}
 		return r.reconcileFastLane(ctx, &app, before)
 	}
@@ -397,7 +445,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			logger.Info("blocking claim: template image invalid", "template", app.Spec.Runtime.Template, "reason", reason)
 			return r.finish(ctx, &app, before, false)
 		}
-		bound, sandboxRef, podIP, err := r.Claimer.EnsureClaim(ctx, &app)
+		bound, sandboxRef, podIP, err := backend.EnsureClaim(ctx, &app)
 		if errors.Is(err, ErrTemplateNotFound) {
 			// No warm pool backs this slot — terminal, don't retry forever.
 			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonTemplateMissing, err.Error())
@@ -430,7 +478,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		return r.finish(ctx, &app, before, true)
 
 	case vibedv1.PhaseStarting:
-		target := app.Status.PodIP
+		target := agentTarget(backend, &app)
 		if target == "" {
 			// Should not happen — Claiming → Starting only on bound claim.
 			// Drop back to Claiming and let the next loop figure it out.
@@ -440,10 +488,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			app.Status.Phase = vibedv1.PhaseClaiming
 			return r.finish(ctx, &app, before, true)
 		}
-		// vibed-agent's control API listens on :9000 inside the pod
-		// (see templates/*/Dockerfile VIBED_AGENT_CONTROL_ADDR).
-		target = target + ":9000"
-		ready, err := r.Probe.IsReady(ctx, target)
+		ready, err := backend.IsReady(ctx, target)
 		if err != nil {
 			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonAgentUnreachable, err.Error())
 			if perr := r.patchStatusIfChanged(ctx, &app, before); perr != nil {
@@ -490,7 +535,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		// Publish a stable upstream for the router: a per-app Service that
 		// re-selects the bound pod across restarts, so the route doesn't go
 		// stale when the Sandbox pod's IP changes.
-		routeTarget, err := r.Services.EnsureService(ctx, &app)
+		routeTarget, err := backend.EnsureService(ctx, &app)
 		if err != nil {
 			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonServiceFailed, err.Error())
 			if perr := r.patchStatusIfChanged(ctx, &app, before); perr != nil {
@@ -521,7 +566,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		// routing stays valid — but the workspace lost the injected source, so
 		// the user process won't be listening. Drop back to Starting to
 		// re-probe + re-inject; the unchanged route serves again once it's up.
-		bound, sandboxRef, podIP, err := r.Claimer.EnsureClaim(ctx, &app)
+		bound, sandboxRef, podIP, err := backend.EnsureClaim(ctx, &app)
 		if err == nil && bound && podIP != "" && podIP != app.Status.PodIP {
 			logger.Info("sandbox pod replaced; re-injecting", "oldPodIP", app.Status.PodIP, "newPodIP", podIP)
 			app.Status.PodIP = podIP
@@ -554,7 +599,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 //
 // When the app is neither suspended nor currently Suspended it returns
 // handled=false and the caller continues normal reconciliation.
-func (r *Reconciler) reconcileSuspension(ctx context.Context, app *vibedv1.VibedApp, before *vibedv1.VibedAppStatus) (bool, reconcile.Result, error) {
+//
+// backend is the app's resolved Backend, nil for the workerd fast lane.
+func (r *Reconciler) reconcileSuspension(ctx context.Context, app *vibedv1.VibedApp, before *vibedv1.VibedAppStatus, backend Backend) (bool, reconcile.Result, error) {
 	logger := log.FromContext(ctx)
 	requeueAfter := r.transitionalRequeueAfter(app)
 
@@ -568,7 +615,7 @@ func (r *Reconciler) reconcileSuspension(ctx context.Context, app *vibedv1.Vibed
 		if isWorkerdFastLane(app) {
 			relErr = r.FastLane.Remove(ctx, app)
 		} else {
-			relErr = r.Claimer.ReleaseClaim(ctx, app)
+			relErr = backend.ReleaseClaim(ctx, app)
 		}
 		if relErr != nil {
 			setCondition(app, ConditionReady, metav1.ConditionFalse, ReasonSuspended, "releasing compute: "+relErr.Error())
@@ -637,6 +684,31 @@ func (r *Reconciler) finalizeFastLane(ctx context.Context, app *vibedv1.VibedApp
 		}
 	}
 	controllerutil.RemoveFinalizer(app, FastLaneFinalizer)
+	if err := r.Update(ctx, app); err != nil {
+		return reconcile.Result{}, client.IgnoreNotFound(err)
+	}
+	return reconcile.Result{}, nil
+}
+
+// finalizeBackend lets a plugin backend release what it created for a deleted
+// app (BackendFinalizerHook), then drops BackendFinalizer. A zero result and
+// nil error mean "nothing to do here, continue". If the backend is no longer
+// registered the app stays Terminating, which is the honest state: its
+// resources may still exist.
+func (r *Reconciler) finalizeBackend(ctx context.Context, app *vibedv1.VibedApp) (reconcile.Result, error) {
+	if !controllerutil.ContainsFinalizer(app, BackendFinalizer) {
+		return reconcile.Result{}, nil
+	}
+	name, b, err := r.backendFor(app)
+	if err != nil {
+		return reconcile.Result{}, fmt.Errorf("finalize app on runtime backend %q: %w", name, err)
+	}
+	if hook, ok := b.(BackendFinalizerHook); ok {
+		if err := hook.Finalize(ctx, app); err != nil {
+			return reconcile.Result{}, fmt.Errorf("finalize app on runtime backend %q: %w", name, err)
+		}
+	}
+	controllerutil.RemoveFinalizer(app, BackendFinalizer)
 	if err := r.Update(ctx, app); err != nil {
 		return reconcile.Result{}, client.IgnoreNotFound(err)
 	}
@@ -746,7 +818,7 @@ func statusEqual(a, b *vibedv1.VibedAppStatus) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if a.Phase != b.Phase || a.URL != b.URL || a.SandboxRef != b.SandboxRef ||
+	if a.Phase != b.Phase || a.URL != b.URL || a.Backend != b.Backend || a.SandboxRef != b.SandboxRef ||
 		a.PodIP != b.PodIP || a.RouteTarget != b.RouteTarget ||
 		a.SnapshotRef != b.SnapshotRef || !timePtrEqual(a.LastDeployedAt, b.LastDeployedAt) {
 		return false
