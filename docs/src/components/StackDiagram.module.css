@@ -1,0 +1,111 @@
+.figure {
+  margin: 0;
+}
+
+/* The drawing needs ~720px to stay legible; narrower screens scroll it. */
+.scroll {
+  overflow-x: auto;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  min-width: 720px;
+  max-width: 1000px;
+  margin: 0 auto;
+  height: auto;
+  font-family: var(--ifm-font-family-base);
+}
+
+.box rect {
+  fill: var(--ifm-background-surface-color);
+  stroke: var(--ifm-color-emphasis-400);
+  stroke-width: 1.5;
+}
+
+.dim rect {
+  fill: var(--ifm-color-emphasis-100);
+  stroke: var(--ifm-color-emphasis-300);
+}
+
+.vibed rect {
+  stroke: var(--stack-vibed);
+}
+.hived rect {
+  stroke: var(--stack-hived);
+}
+.mindd rect {
+  stroke: var(--stack-mindd);
+}
+.routed rect {
+  stroke: var(--stack-routed);
+}
+
+.box:not(.dim):not(.container) rect {
+  stroke-width: 2;
+}
+
+.container rect {
+  fill: var(--stack-vibed-wash);
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+
+.title {
+  font-size: 17px;
+  font-weight: 700;
+  fill: var(--ifm-font-color-base);
+}
+
+.vibedText {
+  fill: var(--stack-vibed);
+}
+
+.line {
+  font-size: 12.5px;
+  fill: var(--ifm-color-emphasis-800);
+}
+
+.caption {
+  font-size: 12px;
+  fill: var(--ifm-color-emphasis-700);
+  font-style: italic;
+}
+
+.edge path,
+.legend path {
+  fill: none;
+  stroke: var(--ifm-color-emphasis-700);
+  stroke-width: 1.8;
+}
+
+.solid {
+}
+
+.dashed {
+  stroke-dasharray: 7 5;
+}
+
+.dotted {
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+}
+
+.arrowHead {
+  fill: var(--ifm-color-emphasis-700);
+}
+
+.edgeLabel {
+  font-size: 11.5px;
+  font-weight: 600;
+  fill: var(--ifm-color-emphasis-800);
+  paint-order: stroke;
+  stroke: var(--ifm-background-color);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.legend text {
+  font-size: 12px;
+  fill: var(--ifm-color-emphasis-800);
+}

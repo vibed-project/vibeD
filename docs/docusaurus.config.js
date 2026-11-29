@@ -1,9 +1,28 @@
 // @ts-check
 
+// The four projects of the stack. vibeD's own docs live in docs/; the other
+// three are vendored from their repositories into projects/<id>/ by
+// scripts/sync-stack-docs.sh. Each gets its own docs instance, navbar tab and
+// "Edit this page" link back to the repository that owns the page.
+const GH = 'https://github.com/vibed-project';
+
+/** @type {{id: string, label: string, repo: string, edit: (docPath: string) => string}[]} */
+const siblings = [
+  {
+    id: 'hived',
+    label: 'hiveD',
+    repo: 'hiveD',
+    // ADRs come from docs/adr/, everything else from website/docs/.
+    edit: (p) => (p.startsWith('adr/') ? `docs/${p}` : `website/docs/${p}`),
+  },
+  {id: 'mindd', label: 'mindD', repo: 'mindD', edit: (p) => `website/docs/${p}`},
+  {id: 'routed', label: 'routeD', repo: 'routeD', edit: (p) => `docs/${p}`},
+];
+
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: 'vibeD',
-  tagline: 'Workload Orchestrator for GenAI-generated Artifacts',
+  tagline: 'An open, self-hosted stack for running AI agents and the apps they build',
   url: 'https://vibed.run',
   baseUrl: '/',
   organizationName: 'vibed-project',
@@ -17,12 +36,12 @@ const config = {
       /** @type {import('@docusaurus/preset-classic').Options} */
       ({
         docs: {
-          sidebarPath: './sidebars.js',
-          editUrl: 'https://github.com/vibed-project/vibeD/tree/main/docs/',
+          sidebarPath: './sidebars/vibed.js',
+          editUrl: `${GH}/vibeD/tree/main/docs/`,
         },
         blog: {
           showReadingTime: true,
-          editUrl: 'https://github.com/vibed-project/vibeD/tree/main/docs/',
+          editUrl: `${GH}/vibeD/tree/main/docs/`,
           blogTitle: 'Blog & Release Notes',
           blogDescription: 'vibeD project updates, release notes, and technical deep-dives.',
           blogSidebarTitle: 'Recent posts',
@@ -35,6 +54,18 @@ const config = {
     ],
   ],
 
+  plugins: siblings.map((s) => [
+    '@docusaurus/plugin-content-docs',
+    /** @type {import('@docusaurus/plugin-content-docs').Options} */
+    ({
+      id: s.id,
+      path: `projects/${s.id}`,
+      routeBasePath: s.id,
+      sidebarPath: `./sidebars/${s.id}.js`,
+      editUrl: ({docPath}) => `${GH}/${s.repo}/edit/main/${s.edit(docPath)}`,
+    }),
+  ]),
+
   themeConfig:
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
@@ -46,17 +77,21 @@ const config = {
         },
         items: [
           {
-            type: 'docSidebar',
-            sidebarId: 'docs',
+            type: 'dropdown',
+            label: 'vibeD',
             position: 'left',
-            label: 'Docs',
+            items: [
+              {type: 'docSidebar', sidebarId: 'docs', label: 'Docs'},
+              {type: 'docSidebar', sidebarId: 'howtos', label: 'How-Tos'},
+            ],
           },
-          {
+          ...siblings.map((s) => ({
             type: 'docSidebar',
-            sidebarId: 'howtos',
-            position: 'left',
-            label: 'How-Tos',
-          },
+            sidebarId: 'main',
+            docsPluginId: s.id,
+            position: /** @type {const} */ ('left'),
+            label: s.label,
+          })),
           {
             to: '/blog',
             label: 'Blog',
@@ -69,9 +104,13 @@ const config = {
             position: 'right',
           },
           {
-            href: 'https://github.com/vibed-project/vibeD',
+            type: 'dropdown',
             label: 'GitHub',
             position: 'right',
+            items: [
+              {label: 'vibeD', href: `${GH}/vibeD`},
+              ...siblings.map((s) => ({label: s.label, href: `${GH}/${s.repo}`})),
+            ],
           },
         ],
       },
@@ -79,7 +118,7 @@ const config = {
         style: 'dark',
         links: [
           {
-            title: 'Docs',
+            title: 'vibeD',
             items: [
               {label: 'Overview', to: '/docs/'},
               {label: 'Installation', to: '/docs/getting-started/installation'},
@@ -88,28 +127,27 @@ const config = {
             ],
           },
           {
-            title: 'More',
+            title: 'The stack',
             items: [
-              {label: 'Blog', to: '/blog'},
-              {label: 'Releases', href: 'https://github.com/vibed-project/vibeD/releases'},
-              {label: 'GitHub', href: 'https://github.com/vibed-project/vibeD'},
+              {label: 'How it fits together', to: '/#stack'},
+              {label: 'hiveD (agent control plane)', to: '/hived/'},
+              {label: 'mindD (agent memory)', to: '/mindd/'},
+              {label: 'routeD (model routing)', to: '/routed/'},
             ],
           },
           {
-            // The sibling projects. Each of their sites links back here, so the
-            // four are reachable from any one of them.
-            title: 'The stack',
+            title: 'More',
             items: [
-              {label: 'hiveD (control plane)', href: 'https://vibed-project.github.io/hiveD/'},
-              {label: 'mindD (memory)', href: 'https://vibed-project.github.io/mindD/'},
-              {label: 'routeD (model routing)', href: 'https://vibed-project.github.io/routeD/'},
+              {label: 'Blog', to: '/blog'},
+              {label: 'vibeD releases', href: `${GH}/vibeD/releases`},
+              {label: 'GitHub organization', href: GH},
             ],
           },
         ],
-        copyright: `Copyright ${new Date().getFullYear()} vibeD. Built with Docusaurus.`,
+        copyright: `Copyright ${new Date().getFullYear()} the vibeD project. Built with Docusaurus.`,
       },
       prism: {
-        additionalLanguages: ['bash', 'yaml', 'go'],
+        additionalLanguages: ['bash', 'yaml', 'go', 'rust', 'protobuf', 'toml', 'json'],
       },
     }),
 };

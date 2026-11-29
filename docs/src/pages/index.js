@@ -1,92 +1,240 @@
 import React from 'react';
 import Layout from '@theme/Layout';
 import Link from '@docusaurus/Link';
-import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import useBaseUrl from '@docusaurus/useBaseUrl';
+import useBrokenLinks from '@docusaurus/useBrokenLinks';
+import StackDiagram from '@site/src/components/StackDiagram';
+import styles from './index.module.css';
 
-function HomepageHeader() {
-  const {siteConfig} = useDocusaurusContext();
+// One entry per project. Bump `status` when a project cuts a release.
+const PROJECTS = [
+  {
+    id: 'vibed',
+    name: 'vibeD',
+    role: 'Sandboxes',
+    accent: 'var(--stack-vibed)',
+    logo: '/img/vibed-logo.webp',
+    status: 'v0.6.0',
+    docs: '/docs/',
+    repo: 'vibeD',
+    body: 'An AI agent deploys a small web app over MCP and gets a URL back in seconds. Each app runs in a hardware-isolated sandbox on your own Kubernetes cluster.',
+  },
+  {
+    id: 'hived',
+    name: 'hiveD',
+    role: 'Agent control plane',
+    accent: 'var(--stack-hived)',
+    logo: '/img/stack/hived-logo.png',
+    status: 'v0.1.0, pre-alpha',
+    docs: '/hived/',
+    repo: 'hiveD',
+    body: 'Defines, schedules, governs and observes AI agents per tenant (a Colony). Each run is meant to live in its own vibeD sandbox, with scoped memory in mindD.',
+  },
+  {
+    id: 'mindd',
+    name: 'mindD',
+    role: 'Agent memory',
+    accent: 'var(--stack-mindd)',
+    logo: '/img/stack/mindd-logo.png',
+    status: 'v0.1.0',
+    docs: '/mindd/',
+    repo: 'mindD',
+    body: 'A framework-agnostic memory sidecar. Agents use one gRPC API for kv, episodic, semantic, artifact, lease and graph memory over pluggable backends.',
+  },
+  {
+    id: 'routed',
+    name: 'routeD',
+    role: 'Model routing',
+    accent: 'var(--stack-routed)',
+    logo: '/img/stack/routed-logo.png',
+    status: 'v0.1.3',
+    docs: '/routed/',
+    repo: 'routeD',
+    body: 'A Kubernetes-native semantic router that decides which model serves a request. Data sovereignty and cost come first, and every decision is explained. Works in front of any OpenAI-compatible gateway.',
+  },
+];
+
+function Hero() {
   return (
-    <header style={{
-      padding: '4rem 0',
-      textAlign: 'center',
-      position: 'relative',
-      overflow: 'hidden',
-    }}>
+    <header className={styles.hero}>
       <div className="container">
-        <img
-          src={useBaseUrl('/img/vibed-logo.webp')}
-          alt="vibeD Logo"
-          style={{width: 160, height: 160, marginBottom: '1rem'}}
-        />
-        <h1 style={{fontSize: '3rem'}}>{siteConfig.title}</h1>
-        <p style={{fontSize: '1.5rem', opacity: 0.8}}>{siteConfig.tagline}</p>
-        <div style={{display: 'flex', gap: '1rem', justifyContent: 'center', marginTop: '2rem'}}>
-          <Link
-            className="button button--primary button--lg"
-            to="/docs">
-            Get Started
+        <img src={useBaseUrl('/img/vibed-logo.webp')} alt="vibeD logo" className={styles.heroLogo} />
+        <h1 className={styles.heroTitle}>The vibeD project</h1>
+        <p className={styles.heroTagline}>
+          Four open-source projects for running AI agents and the apps they build on infrastructure
+          you control. Use one on its own, or run them together.
+        </p>
+        <div className={styles.buttons}>
+          <Link className="button button--primary button--lg" to="#stack">
+            See how it fits together
           </Link>
-          <Link
-            className="button button--secondary button--lg"
-            to="/docs/getting-started/installation">
-            Installation
+          <Link className="button button--secondary button--lg" to="/docs/getting-started/installation">
+            Install vibeD
           </Link>
         </div>
-        <video
-          controls
-          preload="metadata"
-          style={{
-            display: 'block',
-            margin: '2.5rem auto 0',
-            width: '100%',
-            maxWidth: 880,
-            borderRadius: 12,
-            boxShadow: '0 8px 30px rgba(0, 0, 0, 0.2)',
-          }}>
-          <source src={useBaseUrl('/video/vibeD-0.3.1-example.mp4')} type="video/mp4" />
-          Your browser can't play this video.{' '}
-          <a href={useBaseUrl('/video/vibeD-0.3.1-example.mp4')}>Download the demo</a>.
-        </video>
       </div>
     </header>
   );
 }
 
-function Feature({title, description}) {
+function ProjectCard({p}) {
   return (
-    <div style={{flex: 1, padding: '1rem'}}>
-      <h3>{title}</h3>
-      <p>{description}</p>
+    <div className={styles.card} style={{'--card-accent': p.accent}}>
+      <div className={styles.cardHead}>
+        <img src={useBaseUrl(p.logo)} alt="" className={styles.cardLogo} />
+        <h3 className={styles.cardName}>{p.name}</h3>
+      </div>
+      <div className={styles.cardRole}>{p.role}</div>
+      <p className={styles.cardBody}>{p.body}</p>
+      <div>
+        <span className={styles.status}>{p.status}</span>
+      </div>
+      <div className={styles.cardLinks}>
+        <Link to={p.docs}>Docs</Link>
+        <Link href={`https://github.com/vibed-project/${p.repo}`}>GitHub</Link>
+      </div>
     </div>
+  );
+}
+
+function Stack() {
+  // Register the anchor so the footer's /#stack link passes the link check.
+  useBrokenLinks().collectAnchor('stack');
+  return (
+    <section id="stack" className={styles.section}>
+      <div className="container">
+        <h2 className={styles.sectionTitle}>How the four fit together</h2>
+        <p className={styles.sectionLead}>
+          vibeD runs untrusted code in isolated sandboxes. hiveD decides which agents run, where,
+          and under which policy. mindD gives those agents durable memory. routeD picks the model
+          for each call. Every project works on its own and talks to the others only through
+          documented APIs, so you can swap any of them out.
+        </p>
+        <StackDiagram />
+      </div>
+    </section>
+  );
+}
+
+function Projects() {
+  return (
+    <section className={styles.sectionAlt}>
+      <div className="container">
+        <h2 className={styles.sectionTitle}>The projects</h2>
+        <p className={styles.sectionLead}>
+          Each project has its own repository, releases and documentation. All four sets of docs
+          are on this site, one tab per project.
+        </p>
+        <div className={styles.cards}>
+          {PROJECTS.map((p) => (
+            <ProjectCard key={p.id} p={p} />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Flow() {
+  const step = (accent) => ({'--step-accent': accent});
+  return (
+    <section className={styles.section}>
+      <div className="container">
+        <h2 className={styles.sectionTitle}>One agent run, end to end</h2>
+        <p className={styles.sectionLead}>
+          The target flow once the integration milestones land. Today vibeD, mindD and routeD each
+          work on their own. hiveD's resource API works, but its scheduler and executors are not
+          built yet (see the <Link to="/hived/roadmap">hiveD roadmap</Link>).
+        </p>
+        <ol className={styles.steps}>
+          <li style={step('var(--stack-hived)')}>
+            <strong>Define.</strong> A team applies a Colony, an Agent and a Run to the hiveD
+            Keeper. The Keeper stores them and owns every policy decision.
+          </li>
+          <li style={step('var(--stack-vibed)')}>
+            <strong>Isolate.</strong> hiveD asks vibeD for a Cell: a warm sandbox with egress
+            denied by default. vibeD injects the hiveD Drone and the agent code.
+          </li>
+          <li style={step('var(--stack-mindd)')}>
+            <strong>Remember.</strong> The Drone reads and writes memory in mindD with a
+            capability token scoped to that Colony and Agent.
+          </li>
+          <li style={step('var(--stack-routed)')}>
+            <strong>Route.</strong> Model calls go out OpenAI-compatible. routeD classifies each
+            call, applies data-class, jurisdiction and cost constraints, and picks a model. Your
+            LLM gateway makes the call.
+          </li>
+          <li style={step('var(--stack-hived)')}>
+            <strong>Observe.</strong> Events stream back to the Keeper's append-only log, and every
+            routing decision is explained in an OpenTelemetry span.
+          </li>
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+function VibedSpotlight() {
+  const video = useBaseUrl('/video/vibeD-0.3.1-example.mp4');
+  return (
+    <section className={styles.sectionAlt}>
+      <div className="container">
+        <h2 className={styles.sectionTitle}>vibeD in action</h2>
+        <p className={styles.sectionLead}>
+          An AI coding tool deploys an app through vibeD's MCP tools and hands back a URL.
+        </p>
+        <video controls preload="metadata" className={styles.video}>
+          <source src={video} type="video/mp4" />
+          Your browser can't play this video. <a href={video}>Download the demo</a>.
+        </video>
+        <div className={styles.features}>
+          <div>
+            <h3>MCP native</h3>
+            <p>
+              Deployment tools over the Model Context Protocol. Any AI coding tool (Claude, Codex,
+              Cursor, Gemini) can deploy straight to your infrastructure.
+            </p>
+          </div>
+          <div>
+            <h3>Two lanes, picked for you</h3>
+            <p>
+              A deterministic classifier sends each upload to the fast lane (workerd V8 isolates or
+              static nginx) or the general lane (Kata + Firecracker microVM) for hardware-grade
+              isolation.
+            </p>
+          </div>
+          <div>
+            <h3>No build on the deploy path</h3>
+            <p>
+              Source goes into a pre-booted, warm sandbox and starts in seconds. CI builds template
+              images when templates change, never per deploy.
+            </p>
+          </div>
+        </div>
+        <div className={styles.buttons}>
+          <Link className="button button--primary button--lg" to="/docs">
+            vibeD docs
+          </Link>
+          <Link className="button button--secondary button--lg" to="/docs/how-tos">
+            Connect your AI agent
+          </Link>
+        </div>
+      </div>
+    </section>
   );
 }
 
 export default function Home() {
   return (
     <Layout
-      title="Home"
-      description="Workload Orchestrator for GenAI-generated Artifacts">
-      <HomepageHeader />
+      title="Sandboxes, agents, memory and model routing"
+      description="vibeD, hiveD, mindD and routeD: an open, self-hosted stack for running AI agents and the apps they build.">
+      <Hero />
       <main>
-        <section style={{padding: '2rem 0'}}>
-          <div className="container">
-            <div style={{display: 'flex', gap: '2rem', flexWrap: 'wrap'}}>
-              <Feature
-                title="MCP Native"
-                description="Expose deployment tools via the Model Context Protocol. Any AI coding tool (Claude, Gemini, ChatGPT) can deploy directly to your infrastructure."
-              />
-              <Feature
-                title="Two Lanes, Auto-Selected"
-                description="A deterministic classifier routes each upload to the fast lane (workerd V8 isolates / static nginx) or the general lane (Kata + Firecracker microVM) for hardware-grade isolation."
-              />
-              <Feature
-                title="No Build on the Deploy Path"
-                description="Source is injected into a pre-booted, warm sandbox and started in seconds. Template images are built by CI on template changes, never per deploy."
-              />
-            </div>
-          </div>
-        </section>
+        <Stack />
+        <Projects />
+        <Flow />
+        <VibedSpotlight />
       </main>
     </Layout>
   );

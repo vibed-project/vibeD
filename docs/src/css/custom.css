@@ -18,3 +18,20 @@
   --ifm-color-primary-lighter: #f6a060;
   --ifm-color-primary-lightest: #f9bc8c;
 }
+
+/* Stack colours: each project keeps the primary colour of its own site. */
+:root {
+  --stack-vibed: #d0580a;
+  --stack-vibed-wash: rgba(232, 98, 10, 0.06);
+  --stack-hived: #a8790a;
+  --stack-mindd: #3f74e0;
+  --stack-routed: #1a8a67;
+}
+
+[data-theme='dark'] {
+  --stack-vibed: #f27828;
+  --stack-vibed-wash: rgba(242, 120, 40, 0.08);
+  --stack-hived: #e0ab2c;
+  --stack-mindd: #80a8f4;
+  --stack-routed: #3ad0a1;
+}
