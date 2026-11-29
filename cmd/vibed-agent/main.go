@@ -12,6 +12,14 @@
 //	VIBED_AGENT_TOKEN         legacy: the token itself (default: none). Avoid —
 //	                          an env-delivered token is readable by the user
 //	                          process via /proc/1/environ of the init (tini).
+//	VIBED_AGENT_AUTH          "legacy" (default): shared bearer token, above.
+//	                          "jwt": per-sandbox tokens minted by the controller
+//	                          for this pod and one action (internal/sandboxauth).
+//	                          The shared token is then never accepted.
+//	VIBED_POD_UID             jwt mode: this pod's UID (downward API), the only
+//	                          audience the agent accepts. Required in jwt mode.
+//	VIBED_AGENT_PUBKEYS_DIR   jwt mode: mounted ConfigMap with the controller's
+//	                          public keys (default "/etc/vibed-agent/pubkeys").
 //	VIBED_AGENT_APP_PORT      default port for the user app  (default 8080)
 //	VIBED_AGENT_LOG_LINES     user-process log ring size     (default 500)
 //	VIBED_TEMPLATE_LANGUAGE   image's declared language, reported by GET /info
@@ -59,6 +67,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	mode := env("VIBED_AGENT_AUTH", "legacy")
+	if mode != "legacy" && mode != "jwt" {
+		logger.Error("unknown VIBED_AGENT_AUTH; refusing to start", "value", mode, "want", "legacy|jwt")
+		os.Exit(1)
+	}
+
 	token := os.Getenv("VIBED_AGENT_TOKEN")
 	if path := os.Getenv("VIBED_AGENT_TOKEN_FILE"); path != "" {
 		t, err := runneragent.LoadTokenFile(path)
@@ -70,7 +84,23 @@ func main() {
 			token = t
 		}
 	}
-	if os.Getenv("VIBED_AGENT_TOKEN") != "" {
+	var verifier runneragent.TokenVerifier
+	if mode == "jwt" {
+		// The token file (if any) was still read and deleted above, so a
+		// misconfigured pod never leaves a shared token lying around; but its
+		// value is discarded: jwt mode never accepts the shared token.
+		if token != "" {
+			logger.Warn("a shared agent token was configured but VIBED_AGENT_AUTH=jwt ignores it; remove it from the pod spec")
+			token = ""
+		}
+		j, err := runneragent.NewJWTAuth(os.Getenv("VIBED_POD_UID"), env("VIBED_AGENT_PUBKEYS_DIR", "/etc/vibed-agent/pubkeys"), logger)
+		if err != nil {
+			logger.Error("jwt agent auth misconfigured; refusing to start", "error", err)
+			os.Exit(1)
+		}
+		verifier = j
+		logger.Info("control API uses per-sandbox tokens", "mode", mode)
+	} else if os.Getenv("VIBED_AGENT_TOKEN") != "" {
 		logger.Warn("VIBED_AGENT_TOKEN is set in the environment: the user process can read it from its init's /proc/1/environ. Deliver it via VIBED_AGENT_TOKEN_FILE instead (the Helm chart does).")
 	}
 
@@ -79,6 +109,7 @@ func main() {
 		Workdir:      env("VIBED_AGENT_WORKDIR", "/workspace"),
 		Token:        token,
 		RequireAuth:  os.Getenv("VIBED_AGENT_REQUIRE_AUTH") == "true",
+		Verifier:     verifier,
 		AppPort:      envInt("VIBED_AGENT_APP_PORT", 8080),
 		LogLines:     envInt("VIBED_AGENT_LOG_LINES", 500),
 		Logger:       logger,
