@@ -242,12 +242,28 @@ To rotate:
 ### Upgrading from v0.6
 
 Pods created before the upgrade still run the old agent, which knows only the
-shared token. The controller recognizes them (they lack the
-`vibed.dev/agent-auth: jwt-v1` annotation) and keeps sending them the shared
-token. It never sends that token to a new pod. The metric
-`vibed_agent_auth_legacy_total` counts those calls. Once it stops increasing,
-set `agentAuth.legacyToken: false` and delete `<release>-agent-token` in both
-namespaces.
+shared token. The controller recognizes them from their pod spec (no
+`VIBED_AGENT_AUTH=jwt` in the agent's env) and keeps sending them the shared
+token. It never sends that token to a jwt pod. The metric
+`vibed_agent_auth_legacy_total` counts those calls.
+
+agent-sandbox does not replace warm-pool pods that are already running when
+the template changes. Sandboxes also keep their own copy of the pod template,
+so a claimed sandbox is recreated with the old agent. To move the whole fleet
+over:
+
+1. Delete the idle warm-pool pods. The pools refill from the new template:
+
+   ```bash
+   kubectl -n vibed-apps get pods -l agents.x-k8s.io/warm-pool-sandbox \
+     -o name | xargs kubectl -n vibed-apps delete
+   ```
+
+2. Delete and re-create the apps whose sandboxes still run the old agent. A redeploy keeps the existing sandbox.
+
+3. Once `vibed_agent_auth_legacy_total` stops increasing, set
+   `agentAuth.legacyToken: false` and delete `<release>-agent-token` in both
+   namespaces.
 
 Bring-your-own runner images need a `vibed-agent` from v0.7 or later for jwt
 mode. Until you rebuild them, set `agentAuth.mode: legacy`.

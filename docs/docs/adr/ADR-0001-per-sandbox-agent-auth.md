@@ -114,11 +114,18 @@ Two refinements came out of implementing it:
   sends nothing if the IP doesn't resolve to exactly one live pod.
 - **The scheme is chosen per pod, and new pods accept only the new tokens.**
   "Agents accept either" would leave the shared token copied into new pods.
-  Instead, the chart annotates new pods with `vibed.dev/agent-auth: jwt-v1`.
-  The workload has no API access, so it can't change the annotation. The
-  controller sends annotated pods per-pod tokens and older pods the shared
-  token. It **never** sends the shared token to an annotated pod, not even
-  after a 401. Every pod created after the upgrade is protected immediately.
+  Instead, new pod templates start the agent with `VIBED_AGENT_AUTH=jwt`, and
+  the controller reads that from the cached pod's **spec**. A pod spec can't
+  change after creation, and the workload has no API access. The controller
+  sends jwt pods per-pod tokens and older pods the shared token. It **never**
+  sends the shared token to a jwt pod, not even after a 401. Every pod created
+  after the upgrade is protected immediately.
+
+  The chart also sets the annotation `vibed.dev/agent-auth: jwt-v1`, but only
+  for people and tooling. An upgrade test showed that agent-sandbox copies the
+  template's current annotations onto a pod it recreates from an older
+  Sandbox spec. A legacy agent then carries the annotation, so the
+  annotation can't be what the controller decides on.
 
 ## Design notes
 
