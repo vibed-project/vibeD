@@ -149,7 +149,14 @@ type VibedAppStatus struct {
 	// router has wired a route. Empty in Pending/Claiming/Starting.
 	URL string `json:"url,omitempty"`
 
-	// SandboxRef references the agent-sandbox Sandbox CR backing this app.
+	// Backend is the runtime backend that delivers this app's lane (for
+	// example "agent-sandbox", "workerd", or a plugin backend). Set on the
+	// first reconcile and never changed afterwards, so a later change to the
+	// controller's lane→backend mapping only affects new apps.
+	Backend string `json:"backend,omitempty"`
+
+	// SandboxRef references the sandbox backing this app (an agent-sandbox
+	// Sandbox CR for the built-in backend; backend-defined otherwise).
 	SandboxRef string `json:"sandboxRef,omitempty"`
 
 	// PodIP is the in-cluster IP of the bound Sandbox pod, populated once a

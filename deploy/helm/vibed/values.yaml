@@ -194,6 +194,12 @@ controller:
   # -- Optional port appended to app URLs. Empty in prod (443/80 implicit).
   #    Dev sets the host port that reaches Caddy (e.g. a port-forward on 18080).
   urlPort: ""
+  # -- Runtime backend per lane for NEW apps, e.g. { general: mybackend }.
+  #    Lanes not listed use the built-in agent-sandbox backend. A plugin
+  #    backend must be compiled into the controller image you set above
+  #    (see docs: Extending → Runtime backends). Existing apps keep the
+  #    backend recorded in their status.backend.
+  laneBackends: {}
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits:   { cpu: 500m, memory: 256Mi }

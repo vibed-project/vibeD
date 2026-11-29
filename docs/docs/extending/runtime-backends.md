@@ -1,0 +1,109 @@
+---
+sidebar_position: 4
+---
+
+# Runtime backends
+
+A **lane** is what users and agents get: `fast` (static sites, workers) or `general` (arbitrary code in a microVM). The classifier picks the lane from the uploaded source, and the API only ever talks about lanes.
+
+A **runtime backend** is how the controller delivers a lane. The built-in backend, `agent-sandbox`, claims a pod from a [kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) warm pool, injects the source through `vibed-agent`, and puts a per-app Service in front of it. A runtime backend plugin replaces that for one or both lanes. Users don't notice: same API, same MCP tools, same URLs.
+
+The workerd fast lane (`worker.js` apps) is not a backend and can't be replaced; it records `workerd` in `status.backend` for visibility.
+
+## The interface
+
+A backend implements four methods, the same narrow interfaces the controller has always used:
+
+```go
+type RuntimeBackend interface {
+    // Claim compute for app. bound=false means "not yet", not an error: the
+    // controller requeues. podIP is where vibed-agent is reachable (see
+    // AgentTargeter below to override).
+    EnsureClaim(ctx context.Context, app *vibedv1.VibedApp) (bound bool, sandboxRef, podIP string, err error)
+    // Release the app's compute (suspend). Idempotent.
+    ReleaseClaim(ctx context.Context, app *vibedv1.VibedApp) error
+
+    // Is vibed-agent at target ready?
+    IsReady(ctx context.Context, target string) (bool, error)
+    // Push the app's source into vibed-agent at target and start it.
+    Inject(ctx context.Context, target string, app *vibedv1.VibedApp) (running bool, err error)
+
+    // Return the stable "host:port" vibed-router should proxy to.
+    EnsureService(ctx context.Context, app *vibedv1.VibedApp) (target string, err error)
+}
+```
+
+Two optional capabilities are detected by type assertion:
+
+| Interface | Method | When to implement |
+|---|---|---|
+| `plugin.RuntimeBackendAgentTargeter` | `AgentTarget(app) string` | vibed-agent is not reachable at `status.podIP:9000` (for example behind a tunnel). |
+| `plugin.RuntimeBackendFinalizer` | `Finalize(ctx, app) error` | Your backend creates resources that Kubernetes owner references don't clean up. The controller adds the `vibed.dev/runtime-backend` finalizer and calls `Finalize` on deletion until it returns `nil`. |
+
+The factory receives `plugin.RuntimeBackendDeps`: the controller manager's `Client` and the `PoolNamespace`. Anything else (your own API clients, credentials, config) the backend builds itself.
+
+## Register it
+
+```go
+package mybackend
+
+import "github.com/vibed-project/vibeD/pkg/plugin"
+
+func init() {
+    plugin.RegisterRuntimeBackend("mybackend", func(d plugin.RuntimeBackendDeps) (plugin.RuntimeBackend, error) {
+        return newBackend(d.Client)
+    })
+}
+```
+
+`agent-sandbox` and `workerd` are reserved names. A duplicate or reserved name panics at startup, since it is a build mistake.
+
+## Build a controller with it
+
+Runtime backends live in the **controller**, not the API server. `pkg/controllerapp.Main` is the same bootstrap `cmd/vibed-controller` uses:
+
+```go
+package main
+
+import (
+    _ "example.org/vibed-mybackend" // registers "mybackend"
+    "github.com/vibed-project/vibeD/pkg/controllerapp"
+)
+
+func main() { controllerapp.Main() }
+```
+
+Build it into an image and point the chart at it:
+
+```yaml
+controller:
+  image:
+    repository: registry.example.org/vibed-controller-mybackend
+    tag: v0.7.0
+  laneBackends:
+    general: mybackend
+```
+
+`laneBackends` becomes `--lane-backend=general=mybackend`. The controller refuses to start if a lane is unknown or the backend isn't compiled in.
+
+## Which backend serves an app
+
+The controller decides once per app and records the answer in `status.backend`:
+
+1. `status.backend`, if already set. It never changes for the life of the app.
+2. The `vibed.dev/runtime-backend` annotation on the VibedApp, for canarying one app. The deploy API never copies annotations from user input, so only someone with write access to VibedApp objects can set it.
+3. `--lane-backend` for the app's lane.
+4. `agent-sandbox`.
+
+So changing `laneBackends` only affects **new** apps. Existing apps stay where they are until they are deleted and redeployed.
+
+If an app's backend isn't registered on the running controller (for example after rolling back to an image without the plugin), the app is **not** failed. Its Ready condition shows reason `BackendUnavailable` and the controller retries with backoff until the backend is back.
+
+```bash
+kubectl get vibedapps -A -o custom-columns=NAME:.metadata.name,BACKEND:.status.backend,PHASE:.status.phase
+```
+
+## Limits
+
+- Plugin backends don't get event-driven wakeups yet. The built-in backend watches SandboxClaims, while plugin backends rely on the controller's requeue backoff (2 s, doubling up to 60 s) while an app is claiming or starting.
+- Base-image validation (`templateValidation`) checks agent-sandbox warm-pool slots. With `templateValidation.strict: true`, a plugin backend's templates need a recorded validation result too, or claims are denied.
