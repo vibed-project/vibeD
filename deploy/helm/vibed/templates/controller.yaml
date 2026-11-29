@@ -27,6 +27,15 @@ rules:
   - apiGroups: ["vibed.dev"]
     resources: ["vibedapps/status"]
     verbs: ["get", "update", "patch"]
+  {{- if .Values.controller.upgradeCRDs }}
+  # Helm never upgrades CRDs, so the controller brings vibeD's own CRDs up to
+  # its schema at startup. Update only, and only these names: it cannot create
+  # a CRD or touch anyone else's.
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    resourceNames: ["vibedapps.vibed.dev"]
+    verbs: ["get", "update"]
+  {{- end }}
   # Services: one per-app ClusterIP Service gives the router a stable upstream
   # that survives Sandbox pod-IP churn. It selects the bound pod by the
   # agents.x-k8s.io/sandbox-name-hash label agent-sandbox v0.5 stamps on it
@@ -120,6 +129,7 @@ spec:
             {{- end }}
             - --validate-images={{ .Values.templateValidation.enabled | default true }}
             - --template-validation-strict={{ .Values.templateValidation.strict | default false }}
+            - --upgrade-crds={{ .Values.controller.upgradeCRDs }}
             {{- range $lane, $backend := .Values.controller.laneBackends }}
             - --lane-backend={{ $lane }}={{ $backend }}
             {{- end }}
