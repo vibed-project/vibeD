@@ -13,7 +13,7 @@
 #   podman build -f templates/base-al2023/Dockerfile -t vibed-template-base-al2023 .
 
 # Stage 1: build vibed-agent (cross-compile natively, no QEMU).
-FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS agent
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS agent
 ARG TARGETOS=linux
 ARG TARGETARCH
 ENV GOTOOLCHAIN=auto GO111MODULE=on
@@ -27,7 +27,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -o /vibed-agent ./cmd/vibed-agent
 
 # Stage 2: Amazon Linux 2023 with the major runtimes.
-FROM amazonlinux:2023
+FROM amazonlinux:2023.12.20261120.0
 ARG TARGETARCH
 
 # Single dnf transaction so the image has one big layer instead of many.

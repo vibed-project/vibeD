@@ -11,7 +11,7 @@
 #   podman build -f templates/python-313/Dockerfile -t vibed-template-python-313 .
 
 # Stage 1: build vibed-agent (cross-compile natively, no QEMU).
-FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS agent
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS agent
 ARG TARGETOS=linux
 ARG TARGETARCH
 ENV GOTOOLCHAIN=auto GO111MODULE=on
@@ -25,7 +25,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -o /vibed-agent ./cmd/vibed-agent
 
 # Stage 2: Python 3.13 runtime + pre-baked deps + agent.
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 # tini reaps zombies orphaned by the user process; the agent only supervises
 # its own direct child, so it must not run as literal PID 1.
