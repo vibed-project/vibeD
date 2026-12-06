@@ -1,0 +1,50 @@
+# Values for installing the PREVIOUS release from its published chart in the
+# upgrade E2E (.github/workflows/e2e-cluster.yaml, job "upgrade"). It mirrors
+# deploy/helm/vibed/values-kind.yaml but keeps the chart's default images, so
+# every component runs the release's published ghcr.io images at the chart's
+# appVersion. Only the static-nginx pool is enabled to keep pulls small.
+service:
+  type: NodePort
+  nodePort: 31808
+
+runtime:
+  defaultClass: ""
+  installRuntimeClass: false
+  sandboxNetworkPolicy: Unmanaged
+
+controller:
+  domain: localhost
+  urlScheme: http
+  urlPort: ""
+
+caddy:
+  service:
+    type: NodePort
+    httpNodePort: 31080
+  tls:
+    dns01:
+      enabled: false
+
+workerd:
+  enabled: false
+
+warmPools:
+  static-nginx: { enabled: true,  replicas: 3, resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { cpu: 200m, memory: 128Mi } } }
+  node-24:      { enabled: false }
+  python-313:   { enabled: false }
+  go-123:       { enabled: false }
+  base-al2023:  { enabled: false }
+
+config:
+  server:
+    transport: "http"
+    baseURL: "http://localhost:31808"
+  store:
+    backend: "sqlite"
+    sqlite:
+      path: "/data/vibed/vibed.db"
+  storage:
+    tarball:
+      backend: "served"
+      served:
+        publicBaseURL: ""

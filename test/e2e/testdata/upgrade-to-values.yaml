@@ -1,0 +1,7 @@
+# Layered on deploy/helm/vibed/values-kind.yaml for the upgrade step of the
+# upgrade E2E: the same pool set as upgrade-from-values.yaml, so the upgrade
+# changes images and chart, not which pools exist.
+warmPools:
+  static-nginx: { replicas: 3 }
+  node-24:      { enabled: false }
+  python-313:   { enabled: false }

@@ -200,3 +200,179 @@ jobs:
           # Warm-pool runner agent logs — the source pull happens here, so
           # InjectFailed / timeout root causes usually land in these.
           kubectl logs -n vibed-apps -l vibed.dev/template --tail=80 --prefix=true || true
+
+  upgrade:
+    # Upgrade path: install the previous release from its published chart and
+    # images (ghcr.io, as release.yaml publishes them), deploy apps, then
+    # `helm upgrade` to the chart + images built from this commit. Checks the
+    # apps keep serving with no restart, the controller upgrades the CRDs
+    # (Helm never does), and an app with observedGeneration=0 is adopted, not
+    # re-injected. See test/e2e/upgrade_cluster_test.go.
+    name: e2e (upgrade from ${{ matrix.from }})
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ["0.7.0"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VIBED_E2E_URL: http://localhost:18090
+      VIBED_E2E_REQUIRE: "1"
+      VIBED_E2E_UPGRADE_STATE: ${{ github.workspace }}/upgrade-state.json
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: vibed-e2e
+          config: testbed/kind-cluster/kind-config.yaml
+
+      - name: Install agent-sandbox
+        run: |
+          base="https://github.com/kubernetes-sigs/agent-sandbox/releases/download/${AGENT_SANDBOX_VERSION}"
+          kubectl apply --server-side -f "${base}/sandbox.yaml"
+          kubectl apply --server-side -f "${base}/extensions.yaml"
+          kubectl wait --for=condition=Established --timeout=90s \
+            crd/sandboxes.agents.x-k8s.io \
+            crd/sandboxtemplates.extensions.agents.x-k8s.io \
+            crd/sandboxclaims.extensions.agents.x-k8s.io \
+            crd/sandboxwarmpools.extensions.agents.x-k8s.io
+          kubectl -n agent-sandbox-system rollout status deploy/agent-sandbox-controller --timeout=180s
+
+      - name: Build images from this commit
+        run: |
+          set -euo pipefail
+          builds=(
+            "vibed:Dockerfile"
+            "vibed-controller:cmd/vibed-controller/Dockerfile"
+            "vibed-router:cmd/vibed-router/Dockerfile"
+            "vibed-template-static-nginx:templates/static-nginx/Dockerfile"
+          )
+          for b in "${builds[@]}"; do
+            name="${b%%:*}"; dockerfile="${b#*:}"
+            echo "::group::build ${name}"
+            docker build -t "localhost/${name}:dev" -f "${dockerfile}" .
+            echo "::endgroup::"
+            kind load docker-image "localhost/${name}:dev" --name "${KIND_CLUSTER}"
+          done
+
+      - name: Install the previous release (${{ matrix.from }}) from ghcr.io
+        run: |
+          set -euo pipefail
+          helm install vibed oci://ghcr.io/vibed-project/charts/vibed \
+            --version "${{ matrix.from }}" \
+            -n vibed-system --create-namespace \
+            -f test/e2e/testdata/upgrade-from-values.yaml \
+            --wait --timeout 8m
+          kubectl get deploy -n vibed-system -o wide
+
+      - name: Wait for the static-nginx warm pool
+        run: |
+          for i in $(seq 1 100); do
+            ready=$(kubectl get sandboxwarmpool static-nginx -n vibed-apps \
+              -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo 0)
+            echo "warm pool readyReplicas=${ready:-0}"
+            [ "${ready:-0}" -ge 2 ] && exit 0
+            sleep 3
+          done
+          echo "warm pool never became ready" >&2
+          exit 1
+
+      - name: Deploy apps on the previous release
+        env:
+          VIBED_E2E_UPGRADE_PHASE: deploy
+        run: |
+          set -euo pipefail
+          kubectl port-forward -n vibed-system svc/vibed 18090:8080 >/dev/null 2>&1 &
+          pf=$!
+          trap 'kill $pf 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:18090/healthz >/dev/null && break
+            sleep 2
+          done
+          go test -tags=e2ecluster -count=1 -v -run '^TestClusterUpgrade$' ./test/e2e/
+          cat "${VIBED_E2E_UPGRADE_STATE}"
+
+      - name: Simulate an app last reconciled before observedGeneration existed
+        run: |
+          set -euo pipefail
+          # Stop the old controller so nothing rewrites status, then zero one
+          # app's observedGeneration. The new controller must adopt it (record
+          # the current generation) rather than re-inject and restart it.
+          kubectl scale deploy/vibed-controller -n vibed-system --replicas=0
+          sel=$(kubectl get deploy/vibed-controller -n vibed-system \
+            -o go-template='{{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}},{{end}}')
+          kubectl wait --for=delete pod -n vibed-system -l "${sel%,}" --timeout=120s
+          kubectl patch vibedapp e2e-upgrade-legacy -n vibed-apps \
+            --subresource=status --type=merge -p '{"status":{"observedGeneration":0}}'
+          got=$(kubectl get vibedapp e2e-upgrade-legacy -n vibed-apps -o jsonpath='{.status.observedGeneration}')
+          [ "${got:-0}" = 0 ] || { echo "observedGeneration still ${got}" >&2; exit 1; }
+
+      - name: Upgrade to this commit's chart and images
+        run: |
+          set -euo pipefail
+          # Probe every app through its own Service for the whole upgrade: the
+          # sandboxes must keep serving while the control plane rolls.
+          : > probe-failures.log
+          targets=$(jq -r '.apps[] | .routeTarget' "${VIBED_E2E_UPGRADE_STATE}")
+          (
+            while [ ! -f probe-stop ]; do
+              for rt in ${targets}; do
+                host="${rt%:*}"; port="${rt##*:}"; svc="${host%%.*}"
+                if ! kubectl get --raw "/api/v1/namespaces/vibed-apps/services/${svc}:${port}/proxy/" >/dev/null 2>>probe-failures.log; then
+                  echo "$(date -u +%T) ${svc} unreachable" >> probe-failures.log
+                fi
+              done
+              sleep 1
+            done
+          ) &
+          probe=$!
+          helm upgrade vibed deploy/helm/vibed/ -n vibed-system \
+            -f deploy/helm/vibed/values-kind.yaml \
+            -f test/e2e/testdata/upgrade-to-values.yaml \
+            --wait --timeout 6m
+          kubectl rollout status deploy/vibed-controller -n vibed-system --timeout=180s
+          kubectl get deploy -n vibed-system -o wide
+          # Give the new controller a few reconcile passes before stopping.
+          sleep 20
+          touch probe-stop
+          wait $probe
+          if [ -s probe-failures.log ]; then
+            echo "apps stopped serving during the upgrade:" >&2
+            cat probe-failures.log >&2
+            exit 1
+          fi
+
+      - name: Verify the upgrade
+        env:
+          VIBED_E2E_UPGRADE_PHASE: verify
+        run: |
+          set -euo pipefail
+          kubectl port-forward -n vibed-system svc/vibed 18090:8080 >/dev/null 2>&1 &
+          pf=$!
+          trap 'kill $pf 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:18090/healthz >/dev/null && break
+            sleep 2
+          done
+          go test -tags=e2ecluster -count=1 -v -run '^TestClusterUpgrade$' ./test/e2e/
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          helm history vibed -n vibed-system || true
+          kubectl get pods -A -o wide || true
+          kubectl get vibedapp,sandboxclaim,sandbox,sandboxwarmpool -n vibed-apps -o wide || true
+          kubectl get vibedapp -n vibed-apps -o yaml || true
+          kubectl get crd vibedapps.vibed.dev -o jsonpath='{.spec.versions[*].name}' || true
+          kubectl logs -n vibed-system deploy/vibed-controller --tail=150 || true
+          kubectl logs -n vibed-system deploy/vibed --tail=80 || true
+          kubectl logs -n agent-sandbox-system deploy/agent-sandbox-controller --tail=80 || true
+          kubectl logs -n vibed-apps -l vibed.dev/template --tail=80 --prefix=true || true
+          cat probe-failures.log 2>/dev/null || true
