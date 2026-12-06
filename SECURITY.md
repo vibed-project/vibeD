@@ -26,6 +26,10 @@ vibeD is experimental and pre-1.0. Security fixes land on `main` and in the late
 | Latest release (`main`) | ✅ |
 | Older releases | ❌ (upgrade to the latest) |
 
+### Verifying releases
+
+Releases after v0.7.0 sign every image, the Helm chart and a `SHA256SUMS` file with Sigstore cosign (keyless). The certificate identity is `https://github.com/vibed-project/vibeD/.github/workflows/release.yaml@refs/tags/<tag>` with issuer `https://token.actions.githubusercontent.com`. See the [production guide](docs/docs/deployment/production-guide.md#verifying-signatures) for the commands.
+
 ## Security Model
 
 vibeD's threat model assumes that **the code being deployed is untrusted**. The deploy path never builds a container image; instead, source is injected into a pre-booted sandbox and run there. The defenses below constrain what that code can do once it is running.

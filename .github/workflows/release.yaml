@@ -65,6 +65,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # cosign keyless signing (Sigstore Fulcio via GitHub OIDC)
     strategy:
       matrix:
         include:
@@ -120,6 +121,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Build and push
+        id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -139,6 +141,19 @@ jobs:
           # generates it per platform). Discoverable via
           # `docker buildx imagetools inspect` / cosign / the OCI referrers API.
           sbom: true
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      # Keyless: the certificate names .github/workflows/release.yaml at this
+      # tag. Signs the multi-arch index and, with --recursive, every platform
+      # manifest, by digest.
+      - name: Sign image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes --recursive "${REGISTRY}/${ORG}/${{ matrix.image }}@${DIGEST}"
 
       # Also emit a standalone SPDX file per image and ship it as a workflow
       # artifact so chart-release can attach downloadable SBOMs to the GitHub
@@ -169,6 +184,7 @@ jobs:
     permissions:
       contents: write # GitHub Release
       packages: write # chart to GHCR (OCI)
+      id-token: write # cosign keyless signing of the chart and SHA256SUMS
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
@@ -190,7 +206,29 @@ jobs:
             --destination dist/
 
       - name: Push chart to GHCR
-        run: helm push dist/vibed-${{ steps.ver.outputs.version }}.tgz oci://${{ env.REGISTRY }}/${{ env.ORG }}/charts
+        id: chart
+        run: |
+          set -euo pipefail
+          helm push dist/vibed-${{ steps.ver.outputs.version }}.tgz oci://${{ env.REGISTRY }}/${{ env.ORG }}/charts 2>&1 | tee push.log
+          digest="$(sed -n 's/^Digest: *//p' push.log)"
+          [[ "$digest" == sha256:* ]] || { echo "::error::no digest in helm push output"; exit 1; }
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      # helm registry login writes Helm's own credential store; cosign reads
+      # the Docker config, so it needs its own login to push the signature.
+      - name: Sign chart (OCI)
+        env:
+          DIGEST: ${{ steps.chart.outputs.digest }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | cosign login "${REGISTRY}" -u "${{ github.actor }}" --password-stdin
+          cosign sign --yes "${REGISTRY}/${ORG}/charts/vibed@${DIGEST}"
 
       # Collect the per-image SBOMs produced by the images job and add a source
       # SBOM (Go modules + repo deps), so the release ships a complete,
@@ -208,6 +246,14 @@ jobs:
       - name: Generate source SBOM (SPDX)
         run: syft dir:. -o spdx-json=dist/sbom/vibed-source.spdx.json
 
+      # One signed checksum file covering every release asset.
+      - name: Checksums and signature
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum "vibed-${{ steps.ver.outputs.version }}.tgz" sbom/*.spdx.json > SHA256SUMS
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
@@ -216,6 +262,8 @@ jobs:
           files: |
             dist/vibed-${{ steps.ver.outputs.version }}.tgz
             dist/sbom/*.spdx.json
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sigstore.json
           body: |
             ## Install
 
@@ -229,6 +277,24 @@ jobs:
             vibed, vibed-controller, vibed-router, vibed-workerd-loader, and the
             template images (vibed-runner-node, vibed-runner-python,
             vibed-template-go-123, vibed-template-base-al2023, vibed-template-static-nginx).
+
+            ### Verify
+
+            Images, the chart and `SHA256SUMS` are signed with Sigstore cosign
+            (keyless). Every signature names this repository's release workflow
+            at this tag:
+
+            ```bash
+            ID="https://github.com/${{ github.repository }}/.github/workflows/release.yaml@refs/tags/${{ github.ref_name }}"
+            ISSUER="https://token.actions.githubusercontent.com"
+            cosign verify ${{ env.REGISTRY }}/${{ env.ORG }}/vibed:${{ steps.ver.outputs.version }} \
+              --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER"
+            cosign verify ${{ env.REGISTRY }}/${{ env.ORG }}/charts/vibed:${{ steps.ver.outputs.version }} \
+              --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER"
+            cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+              --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER"
+            sha256sum -c SHA256SUMS --ignore-missing
+            ```
 
             ### Software Bill of Materials
             SPDX SBOMs (`*.spdx.json`) for every image plus the source tree are
