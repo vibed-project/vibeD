@@ -37,3 +37,24 @@ It creates a `VibedApp` and waits for the controller to drive it to `Ready`
 with a URL. The richer "POST /v1/deploy, curl the URL, p99 < 10s over 100
 deploys" loop belongs in a load harness (`test/load/`) once the runtime images
 are published — see refactor.md §10.3.
+
+## Upgrade E2E (`upgrade_cluster_test.go`, build tag `e2ecluster`)
+
+Runs in the `upgrade` job of `.github/workflows/e2e-cluster.yaml`, in two
+phases around a `helm upgrade`:
+
+1. Install the previous release from its published chart
+   (`oci://ghcr.io/vibed-project/charts/vibed`) and images, with
+   `testdata/upgrade-from-values.yaml`.
+2. `VIBED_E2E_UPGRADE_PHASE=deploy`: deploy two static apps and record their
+   generation, sandbox, pods and Ready time in `VIBED_E2E_UPGRADE_STATE`.
+3. Stop the old controller and zero one app's `status.observedGeneration`
+   (what a controller that predates the field leaves behind).
+4. `helm upgrade` to the chart and images built from the commit, probing both
+   apps through their Services the whole time.
+5. `VIBED_E2E_UPGRADE_PHASE=verify`: the CRD carries the new schema (the
+   controller's `--upgrade-crds`), both apps are Ready on the same pods with no
+   restart and no Ready transition (observedGeneration 0 is adopted, not
+   re-injected), still serve, and a redeploy still works.
+
+Without `VIBED_E2E_UPGRADE_PHASE` the test skips.

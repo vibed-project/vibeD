@@ -163,8 +163,15 @@ func newTestGC(t *testing.T, dyn dynamic.Interface, ctrlClient ctrlclient.Client
 		testMetrics, logger,
 	)
 	require.NoError(t, err)
+	// Pin the clock: creation timestamps are truncated to whole seconds when
+	// stored, so a wall-clock "now" against a 1s MaxAge is racy.
+	gc.now = func() time.Time { return testNow }
 	return gc
 }
+
+// testNow is the fixed clock every test GC uses. It is whole-second aligned so
+// metav1.Time's second truncation does not shift ages.
+var testNow = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 func TestGC_ListActiveApps_BuildsSetFromCRNamesAndPages(t *testing.T) {
 	ctx := context.Background()
@@ -192,7 +199,7 @@ func TestGC_ListActiveApps_BuildsSetFromCRNamesAndPages(t *testing.T) {
 func TestGC_ReapsOrphanedClaim(t *testing.T) {
 	ctx := context.Background()
 	dyn := dynClientWithClaims(
-		sandboxClaim("claim-gone", "gone", time.Now().Add(-2*time.Hour)),
+		sandboxClaim("claim-gone", "gone", testNow.Add(-2*time.Hour)),
 	)
 	// No VibedApp CR named "gone" → its claim is orphaned.
 	gc := newTestGC(t, dyn, ctrlClientWithApps(t), false)
@@ -207,7 +214,7 @@ func TestGC_ReapsOrphanedClaim(t *testing.T) {
 func TestGC_SparesLiveAppClaim(t *testing.T) {
 	ctx := context.Background()
 	dyn := dynClientWithClaims(
-		sandboxClaim("claim-live", "app-live", time.Now().Add(-2*time.Hour)),
+		sandboxClaim("claim-live", "app-live", testNow.Add(-2*time.Hour)),
 	)
 	// A VibedApp CR named "app-live" exists → its claim is live.
 	gc := newTestGC(t, dyn, ctrlClientWithApps(t, "app-live"), false)
@@ -222,8 +229,8 @@ func TestGC_SparesLiveAppClaim(t *testing.T) {
 func TestGC_SparesYoungOrphanClaim(t *testing.T) {
 	ctx := context.Background()
 	dyn := dynClientWithClaims(
-		sandboxClaim("claim-old", "gone", time.Now().Add(-2*time.Hour)),
-		sandboxClaim("claim-young", "gone", time.Now()),
+		sandboxClaim("claim-old", "gone", testNow.Add(-2*time.Hour)),
+		sandboxClaim("claim-young", "gone", testNow),
 	)
 	gc := newTestGC(t, dyn, ctrlClientWithApps(t), false) // no live apps
 	gc.collect(ctx)
@@ -238,7 +245,7 @@ func TestGC_SparesYoungOrphanClaim(t *testing.T) {
 func TestGC_ListErrorFailsSafe(t *testing.T) {
 	ctx := context.Background()
 	dyn := dynClientWithClaims(
-		sandboxClaim("claim-gone", "gone", time.Now().Add(-2*time.Hour)),
+		sandboxClaim("claim-gone", "gone", testNow.Add(-2*time.Hour)),
 	)
 	client := &pagedAppClient{listErr: fmt.Errorf("apiserver unavailable")}
 	gc := newTestGC(t, dyn, client, false)
@@ -253,7 +260,7 @@ func TestGC_ListErrorFailsSafe(t *testing.T) {
 func TestGC_DryRunDoesNotDelete(t *testing.T) {
 	ctx := context.Background()
 	dyn := dynClientWithClaims(
-		sandboxClaim("claim-gone", "gone", time.Now().Add(-2*time.Hour)),
+		sandboxClaim("claim-gone", "gone", testNow.Add(-2*time.Hour)),
 	)
 	gc := newTestGC(t, dyn, ctrlClientWithApps(t), true) // dryRun=true
 	gc.collect(ctx)
@@ -271,7 +278,7 @@ func TestGC_ReapsManyOrphanClaimsConcurrently(t *testing.T) {
 	const n = 50 // > gcDeleteConcurrency
 	claims := make([]*unstructured.Unstructured, 0, n)
 	for i := 0; i < n; i++ {
-		claims = append(claims, sandboxClaim(fmt.Sprintf("claim-%d", i), fmt.Sprintf("gone-%d", i), time.Now().Add(-2*time.Hour)))
+		claims = append(claims, sandboxClaim(fmt.Sprintf("claim-%d", i), fmt.Sprintf("gone-%d", i), testNow.Add(-2*time.Hour)))
 	}
 	dyn := dynClientWithClaims(claims...)
 	gc := newTestGC(t, dyn, ctrlClientWithApps(t), false) // no active apps → all orphaned
