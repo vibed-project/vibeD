@@ -97,6 +97,10 @@ type GarbageCollector struct {
 	dryRun        bool
 	metrics       *metrics.Metrics
 	logger        *slog.Logger
+	// now is the clock used for the MaxAge guard. It defaults to time.Now and
+	// is overridden in tests so the age check is deterministic (API-server
+	// creation timestamps have whole-second resolution).
+	now func() time.Time
 }
 
 // NewGarbageCollector creates a new GarbageCollector from the given config.
@@ -130,6 +134,7 @@ func NewGarbageCollector(
 		dryRun:        cfg.DryRun,
 		metrics:       m,
 		logger:        logger.With("component", "gc"),
+		now:           time.Now,
 	}, nil
 }
 
@@ -250,7 +255,7 @@ func (gc *GarbageCollector) cleanOrphanedClaims(ctx context.Context, active map[
 			}
 			// MaxAge guard: never reap a freshly-created claim in the cycle it
 			// appears — a delete racing an in-flight create would be wrong.
-			if age := time.Since(claim.GetCreationTimestamp().Time); age < gc.maxAge {
+			if age := gc.now().Sub(claim.GetCreationTimestamp().Time); age < gc.maxAge {
 				continue
 			}
 			if gc.dryRun {
