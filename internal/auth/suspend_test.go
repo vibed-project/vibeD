@@ -54,8 +54,8 @@ func (f *fakeUserStore) GetDepartmentByName(context.Context, string) (*api.Depar
 func (f *fakeUserStore) ListDepartments(context.Context, int, int) ([]api.Department, error) {
 	return nil, nil
 }
-func (f *fakeUserStore) UpdateDepartment(context.Context, *api.Department) error   { return nil }
-func (f *fakeUserStore) DeleteDepartment(context.Context, string) error            { return nil }
+func (f *fakeUserStore) UpdateDepartment(context.Context, *api.Department) error { return nil }
+func (f *fakeUserStore) DeleteDepartment(context.Context, string) error          { return nil }
 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 

@@ -60,8 +60,8 @@ func TestConfigMapTemplateGateStrict(t *testing.T) {
 				Labels:    map[string]string{"vibed.dev/template": slot},
 			},
 			Status: corev1.PodStatus{
-				Phase:  corev1.PodRunning,
-				PodIP:  "10.0.0.1",
+				Phase: corev1.PodRunning,
+				PodIP: "10.0.0.1",
 				Conditions: []corev1.PodCondition{
 					{Type: corev1.PodReady, Status: corev1.ConditionTrue},
 				},
@@ -89,11 +89,11 @@ func TestConfigMapTemplateGateStrict(t *testing.T) {
 		wantAllow bool
 		reasonSub string
 	}{
-		{"node-24", false, "wrong language"},                                  // recorded failure: always denied
-		{"python-313", true, ""},                                              // valid + ImageID matches live pod
-		{"never-validated", false, "not yet validated"},                       // strict: warmup denial
-		{"ts-22", false, "image has changed"},                                 // strict: digest drift
-		{"missing-id", false, "no recorded ImageID"},                          // strict: legacy result
+		{"node-24", false, "wrong language"},            // recorded failure: always denied
+		{"python-313", true, ""},                        // valid + ImageID matches live pod
+		{"never-validated", false, "not yet validated"}, // strict: warmup denial
+		{"ts-22", false, "image has changed"},           // strict: digest drift
+		{"missing-id", false, "no recorded ImageID"},    // strict: legacy result
 	}
 	for _, tc := range cases {
 		t.Run(tc.slot, func(t *testing.T) {

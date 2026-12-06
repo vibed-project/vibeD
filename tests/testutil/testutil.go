@@ -123,7 +123,8 @@ func WaitForPodRunning(t *testing.T, clientset kubernetes.Interface, ns, labelSe
 }
 
 // TestConfig returns a Config suitable for integration testing.
-// It uses in-memory store, local storage at tmpDir, and the given namespace.
+// It uses the in-memory store, served tarballs under tmpDir, and the given
+// namespace.
 func TestConfig(ns, tmpDir string) *config.Config {
 	return &config.Config{
 		Server: config.ServerConfig{
@@ -135,9 +136,9 @@ func TestConfig(ns, tmpDir string) *config.Config {
 			Namespace:       ns,
 		},
 		Storage: config.StorageConfig{
-			Backend: "local",
-			Local: config.LocalStorageConfig{
-				BasePath: tmpDir,
+			Tarball: config.TarballConfig{
+				Backend: "served",
+				Served:  config.ServedTarballConfig{BasePath: tmpDir},
 			},
 		},
 		Registry: config.RegistryConfig{

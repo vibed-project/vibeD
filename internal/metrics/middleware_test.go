@@ -23,10 +23,10 @@ func newFakeWriter(hijack bool) *fakeWriter {
 	return &fakeWriter{header: http.Header{}, hijackOK: hijack}
 }
 
-func (f *fakeWriter) Header() http.Header             { return f.header }
-func (f *fakeWriter) WriteHeader(code int)            { f.wrote = true; f.status = code }
-func (f *fakeWriter) Write(b []byte) (int, error)     { return len(b), nil }
-func (f *fakeWriter) Flush()                          { f.flushes++ }
+func (f *fakeWriter) Header() http.Header         { return f.header }
+func (f *fakeWriter) WriteHeader(code int)        { f.wrote = true; f.status = code }
+func (f *fakeWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (f *fakeWriter) Flush()                      { f.flushes++ }
 func (f *fakeWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	f.hijacks++
 	if f.hijackOK {

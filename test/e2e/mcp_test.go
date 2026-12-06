@@ -162,9 +162,11 @@ func TestMCPDeployStaticSite(t *testing.T) {
 	cs := mcpConnect(t)
 	const name = "mcp-static"
 
-	t.Cleanup(func() { _, _ = cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name: "delete_artifact", Arguments: map[string]any{"artifact_id": name},
-	}) })
+	t.Cleanup(func() {
+		_, _ = cs.CallTool(context.Background(), &mcp.CallToolParams{
+			Name: "delete_artifact", Arguments: map[string]any{"artifact_id": name},
+		})
+	})
 
 	var out struct {
 		ArtifactID string `json:"artifact_id"`
@@ -199,9 +201,11 @@ func TestMCPDeployPythonApp(t *testing.T) {
 	cs := mcpConnect(t)
 	const name = "mcp-python"
 
-	t.Cleanup(func() { _, _ = cs.CallTool(context.Background(), &mcp.CallToolParams{
-		Name: "delete_artifact", Arguments: map[string]any{"artifact_id": name},
-	}) })
+	t.Cleanup(func() {
+		_, _ = cs.CallTool(context.Background(), &mcp.CallToolParams{
+			Name: "delete_artifact", Arguments: map[string]any{"artifact_id": name},
+		})
+	})
 
 	pyMain := `import os
 from http.server import BaseHTTPRequestHandler, HTTPServer

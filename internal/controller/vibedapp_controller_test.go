@@ -251,10 +251,10 @@ func TestClaimingBlockedByInvalidTemplate(t *testing.T) {
 // CurrentImageID() lookup or the strict-mode branch ordering.
 func TestClaimingBlockedByStrictGateOnImageDrift(t *testing.T) {
 	const (
-		appNS        = "default"   // app namespace = where the VibedApp lives
-		poolNS       = "vibed-apps" // where SandboxTemplate + warm pods + validation CM live
-		validatedID  = "docker-pullable://repo/node@sha256:aaaa"
-		driftedID    = "docker-pullable://repo/node@sha256:bbbb"
+		appNS       = "default"    // app namespace = where the VibedApp lives
+		poolNS      = "vibed-apps" // where SandboxTemplate + warm pods + validation CM live
+		validatedID = "docker-pullable://repo/node@sha256:aaaa"
+		driftedID   = "docker-pullable://repo/node@sha256:bbbb"
 	)
 
 	app := validApp("driftapp")
@@ -273,8 +273,8 @@ func TestClaimingBlockedByStrictGateOnImageDrift(t *testing.T) {
 			Labels: map[string]string{"vibed.dev/template": "node-24"},
 		},
 		Status: corev1.PodStatus{
-			Phase:  corev1.PodRunning,
-			PodIP:  "10.0.0.7",
+			Phase: corev1.PodRunning,
+			PodIP: "10.0.0.7",
 			Conditions: []corev1.PodCondition{
 				{Type: corev1.PodReady, Status: corev1.ConditionTrue},
 			},

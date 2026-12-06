@@ -36,8 +36,8 @@ func TestTransitionalRequeueBackoff(t *testing.T) {
 		{"no Ready condition yet → base", vibedv1.VibedApp{}, 2 * time.Second},
 		{"currently Ready → base", readyCond(metav1.ConditionTrue, now.Add(-time.Hour)), 2 * time.Second},
 		{"just went not-Ready → base", readyCond(metav1.ConditionFalse, now), 2 * time.Second},
-		{"not-Ready ~6s (3 periods) → 16s", readyCond(metav1.ConditionFalse, now.Add(-6 * time.Second)), 16 * time.Second},
-		{"long-stuck → capped at max", readyCond(metav1.ConditionFalse, now.Add(-10 * time.Minute)), maxRequeueDelay},
+		{"not-Ready ~6s (3 periods) → 16s", readyCond(metav1.ConditionFalse, now.Add(-6*time.Second)), 16 * time.Second},
+		{"long-stuck → capped at max", readyCond(metav1.ConditionFalse, now.Add(-10*time.Minute)), maxRequeueDelay},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
