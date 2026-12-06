@@ -1,5 +1,5 @@
 # Stage 1: Build React frontend (architecture-independent)
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS frontend
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS frontend
 
 WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./

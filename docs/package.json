@@ -14,8 +14,8 @@
     "@docusaurus/preset-classic": "^3.10.2",
     "@mdx-js/react": "^3.0.0",
     "prism-react-renderer": "^2.3.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@docusaurus/module-type-aliases": "^3.10.2"
@@ -23,6 +23,7 @@
   "overrides": {
     "serialize-javascript": ">=7.0.5",
     "uuid": ">=11.1.1",
-    "tinypool": ">=2.1.2"
+    "tinypool": ">=2.1.2",
+    "websocket-driver": ">=0.8.3"
   }
 }
