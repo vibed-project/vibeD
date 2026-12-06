@@ -40,6 +40,7 @@ import (
 	"github.com/vibed-project/vibeD/internal/httproutes"
 	"github.com/vibed-project/vibeD/internal/meter"
 	"github.com/vibed-project/vibeD/internal/policy"
+	"github.com/vibed-project/vibeD/internal/sandboxauth"
 	"github.com/vibed-project/vibeD/internal/store"
 	"github.com/vibed-project/vibeD/internal/tenant"
 )
@@ -273,6 +274,24 @@ type (
 	RuntimeBackendFactory       = controller.BackendFactory
 	RuntimeBackendAgentTargeter = controller.AgentTargeter
 	RuntimeBackendFinalizer     = controller.BackendFinalizerHook
+	// RuntimeBackendAgentAuth (RuntimeBackendDeps.AgentAuth) mints
+	// per-sandbox vibed-agent tokens for a backend's own sandboxes: start the
+	// agent with VIBED_AGENT_AUTH=jwt, VIBED_POD_UID=Audience(id) and
+	// VIBED_AGENT_PUBKEYS=PublicKeysPEM, then call Mint(id, act).
+	RuntimeBackendAgentAuth = controller.BackendAgentAuth
+)
+
+// ErrRuntimeBackendRejected, wrapped into an EnsureClaim error, fails the app
+// (phase Failed, reason ClaimRejected) instead of retrying: the backend can
+// never run this spec. It's retried after the spec changes.
+var ErrRuntimeBackendRejected = controller.ErrClaimRejected
+
+// vibed-agent control-API actions a token is bound to (RuntimeBackendAgentAuth.Mint).
+const (
+	AgentActInject = sandboxauth.ActInject
+	AgentActStatus = sandboxauth.ActStatus
+	AgentActLogs   = sandboxauth.ActLogs
+	AgentActStop   = sandboxauth.ActStop
 )
 
 // RegisterRuntimeBackend registers a runtime backend under name. It is

@@ -67,6 +67,14 @@ func WorkerdAudience(namespace, pod string) string {
 	return "workerd/" + namespace + "/" + pod
 }
 
+// BackendAudience is the audience for an agent run by a runtime backend
+// plugin, for sandboxes that have no pod UID (e.g. a Substrate actor). The
+// "backend/<name>/" prefix keeps it disjoint from pod UIDs and workerd
+// audiences, so a backend can only ever mint tokens for its own sandboxes.
+func BackendAudience(backend, id string) string {
+	return "backend/" + backend + "/" + id
+}
+
 var (
 	ErrMalformed      = errors.New("sandboxauth: malformed token")
 	ErrUnknownKey     = errors.New("sandboxauth: unknown signing key")

@@ -277,7 +277,7 @@ func (a *Agent) handleInject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
-	hasFiles := len(req.Files) > 0
+	hasFiles := len(req.Files) > 0 || len(req.BinaryFiles) > 0
 	hasURL := req.SourceURL != ""
 	switch {
 	case !hasFiles && !hasURL:
@@ -286,6 +286,13 @@ func (a *Agent) handleInject(w http.ResponseWriter, r *http.Request) {
 	case hasFiles && hasURL:
 		writeError(w, http.StatusBadRequest, "files and source_url are mutually exclusive")
 		return
+	}
+
+	for name := range req.BinaryFiles {
+		if _, dup := req.Files[name]; dup {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("%q is in both files and binaryFiles", name))
+			return
+		}
 	}
 
 	status, err := a.inject(r.Context(), req)
@@ -450,8 +457,13 @@ func (a *Agent) inject(ctx context.Context, req InjectRequest) (StatusResponse, 
 		if err := moveDirContents(stagedDir, a.cfg.Workdir); err != nil {
 			return StatusResponse{}, err
 		}
-	} else if err := writeFiles(a.cfg.Workdir, req.Files); err != nil {
-		return StatusResponse{}, err
+	} else {
+		if err := writeFiles(a.cfg.Workdir, req.Files); err != nil {
+			return StatusResponse{}, err
+		}
+		if err := writeBinaryFiles(a.cfg.Workdir, req.BinaryFiles); err != nil {
+			return StatusResponse{}, err
+		}
 	}
 	a.logs.reset()
 
@@ -706,6 +718,15 @@ func (a *Agent) statusLocked() StatusResponse {
 // writeFiles writes the file map into root, rejecting any path that is
 // absolute or escapes root via "..".
 func writeFiles(root string, files map[string]string) error {
+	b := make(map[string][]byte, len(files))
+	for name, content := range files {
+		b[name] = []byte(content)
+	}
+	return writeBinaryFiles(root, b)
+}
+
+// writeBinaryFiles is writeFiles for raw bytes.
+func writeBinaryFiles(root string, files map[string][]byte) error {
 	for name, content := range files {
 		clean := filepath.Clean(name)
 		if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
@@ -719,7 +740,7 @@ func writeFiles(root string, files map[string]string) error {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return fmt.Errorf("creating dir for %q: %w", name, err)
 		}
-		if err := os.WriteFile(dst, []byte(content), 0o644); err != nil {
+		if err := os.WriteFile(dst, content, 0o644); err != nil {
 			return fmt.Errorf("writing %q: %w", name, err)
 		}
 	}

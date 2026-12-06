@@ -44,20 +44,7 @@ func (i *HTTPInjector) Inject(ctx context.Context, target string, app *vibedv1.V
 	ictx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// Command: an explicit spec.runtime.entrypoint wins (run via sh -c);
-	// otherwise the template's own /etc/vibed/entrypoint.sh decides how to
-	// start the process for that runtime.
-	var command []string
-	if ep := app.Spec.Runtime.Entrypoint; ep != "" {
-		command = []string{"sh", "-c", ep}
-	} else {
-		command = []string{TemplateEntrypoint}
-	}
-
-	env := map[string]string{}
-	for _, e := range appEnv(app) {
-		env[e.Name] = e.Value
-	}
+	command, env := InjectCommandEnv(app)
 
 	var bearer string
 	if i.Creds != nil {
@@ -83,3 +70,19 @@ func (i *HTTPInjector) Inject(ctx context.Context, target string, app *vibedv1.V
 
 // compile-time check.
 var _ Injector = (*HTTPInjector)(nil)
+
+// InjectCommandEnv is the command and environment vibeD starts an app with:
+// spec.runtime.entrypoint (via sh -c) or the template's entrypoint, and the
+// app's env including egress-credential placeholders. Exported to backends
+// through pkg/agentclient.
+func InjectCommandEnv(app *vibedv1.VibedApp) ([]string, map[string]string) {
+	command := []string{TemplateEntrypoint}
+	if ep := app.Spec.Runtime.Entrypoint; ep != "" {
+		command = []string{"sh", "-c", ep}
+	}
+	env := map[string]string{}
+	for _, e := range appEnv(app) {
+		env[e.Name] = e.Value
+	}
+	return command, env
+}

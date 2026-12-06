@@ -78,3 +78,31 @@ func TestInjectGivesUpOnAnAppThatNeverListens(t *testing.T) {
 		t.Fatalf("a process that exited kept inject waiting %v", took)
 	}
 }
+
+func TestInjectBinaryFiles(t *testing.T) {
+	dir := t.TempDir()
+	a := New(Config{Workdir: dir, AppPort: freePort(t), StopGrace: 200 * time.Millisecond})
+	t.Cleanup(a.stopProcess)
+	png := []byte{0x89, 'P', 'N', 'G', 0, 0xff, 0xfe}
+	injectJSON(t, a, InjectRequest{
+		Files:       map[string]string{"app.py": "x"},
+		BinaryFiles: map[string][]byte{"static/logo.png": png},
+		Command:     []string{"sleep", "30"},
+	})
+	got, err := os.ReadFile(dir + "/static/logo.png")
+	if err != nil || !bytes.Equal(got, png) {
+		t.Fatalf("binary file = %v %v", got, err)
+	}
+	// Escapes and duplicates are refused.
+	for _, req := range []InjectRequest{
+		{BinaryFiles: map[string][]byte{"../evil": png}, Command: []string{"true"}},
+		{Files: map[string]string{"a": "x"}, BinaryFiles: map[string][]byte{"a": png}, Command: []string{"true"}},
+	} {
+		body, _ := json.Marshal(req)
+		rec := httptest.NewRecorder()
+		a.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/inject", bytes.NewReader(body)))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%+v: %d", req, rec.Code)
+		}
+	}
+}

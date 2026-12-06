@@ -66,6 +66,10 @@ type InjectRequest struct {
 	// Files maps relative path → file content. Paths are sanitised by the
 	// agent: absolute paths and parent-directory escapes are rejected.
 	Files map[string]string `json:"files,omitempty"`
+	// BinaryFiles is Files for content that isn't valid UTF-8 (images,
+	// fonts, wasm): JSON carries it base64-encoded. Same path rules; a path
+	// may appear in only one of the two maps.
+	BinaryFiles map[string][]byte `json:"binaryFiles,omitempty"`
 	// SourceURL points at a gzipped tarball the agent fetches and extracts
 	// into the workdir. Use this for any source that exceeds a comfortable
 	// JSON payload (~ a few MB) — the agent enforces a 50 MB tarball cap to

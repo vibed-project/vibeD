@@ -18,6 +18,9 @@
 //	                          The shared token is then never accepted.
 //	VIBED_POD_UID             jwt mode: this pod's UID (downward API), the only
 //	                          audience the agent accepts. Required in jwt mode.
+//	VIBED_AGENT_PUBKEYS       jwt mode: the controller's public keys as PEM, for
+//	                          sandboxes that can't mount files (backend plugins);
+//	                          wins over VIBED_AGENT_PUBKEYS_DIR when set
 //	VIBED_AGENT_PUBKEYS_DIR   jwt mode: mounted ConfigMap with the controller's
 //	                          public keys (default "/etc/vibed-agent/pubkeys").
 //	VIBED_AGENT_APP_PORT      default port for the user app  (default 8080)
@@ -93,7 +96,17 @@ func main() {
 			logger.Warn("a shared agent token was configured but VIBED_AGENT_AUTH=jwt ignores it; remove it from the pod spec")
 			token = ""
 		}
-		j, err := runneragent.NewJWTAuth(os.Getenv("VIBED_POD_UID"), env("VIBED_AGENT_PUBKEYS_DIR", "/etc/vibed-agent/pubkeys"), logger)
+		var (
+			j   *runneragent.JWTAuth
+			err error
+		)
+		if pemKeys := os.Getenv("VIBED_AGENT_PUBKEYS"); pemKeys != "" {
+			// Sandboxes without mountable files (runtime backend plugins,
+			// e.g. Substrate actors) carry the public keys in env.
+			j, err = runneragent.NewJWTAuthPEM(os.Getenv("VIBED_POD_UID"), []byte(pemKeys), logger)
+		} else {
+			j, err = runneragent.NewJWTAuth(os.Getenv("VIBED_POD_UID"), env("VIBED_AGENT_PUBKEYS_DIR", "/etc/vibed-agent/pubkeys"), logger)
+		}
 		if err != nil {
 			logger.Error("jwt agent auth misconfigured; refusing to start", "error", err)
 			os.Exit(1)
