@@ -98,12 +98,15 @@ spec:
               - 172.16.0.0/12
               - 192.168.0.0/16
               - 169.254.0.0/16
+              - 100.100.100.200/32  # Alibaba Cloud metadata (CGNAT space)
         - ipBlock:
             cidr: ::/0
             except:
               - fd00::/8    # IPv6 unique-local (ULA)
               - fe80::/10   # IPv6 link-local (incl. metadata over IPv6)
               - ::1/128     # IPv6 loopback
+              - 64:ff9b::a9fe:0/112  # NAT64 of 169.254.0.0/16
+              - 64:ff9b::6464:64c8/128 # NAT64 of 100.100.100.200
     {{- end }}
     {{- with .Values.networkPolicy.extraEgress }}
     {{- toYaml . | nindent 4 }}

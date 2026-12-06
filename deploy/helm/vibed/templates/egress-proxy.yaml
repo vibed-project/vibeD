@@ -63,9 +63,13 @@ data:
     # 169.254.169.254 (the cloud metadata endpoint) or an internal address is
     # still denied at the connecting component. This is the fix the name-based
     # authz check alone cannot provide. Link-local covers IMDS; loopback and
-    # IPv6 link-local are never legitimate egress destinations.
-    acl to_metadata dst 169.254.0.0/16 fe80::/10 fec0::/10
-    acl to_loopback dst 127.0.0.0/8 ::1/128
+    # IPv6 link-local are never legitimate egress destinations. Also denied:
+    # metadata hosts outside link-local (Alibaba Cloud 100.100.100.200, AWS
+    # IMDS over IPv6) and link-local/loopback reached through an IPv6 address
+    # that embeds IPv4 (NAT64 64:ff9b::/96, IPv4-compatible ::/96, 6to4
+    # 2002::/16). Mirrors internal/netguard.IsLinkLocalOrLoopback.
+    acl to_metadata dst 169.254.0.0/16 fe80::/10 fec0::/10 100.100.100.200/32 fd00:ec2::254/128 64:ff9b::a9fe:0/112 ::a9fe:0/112 2002:a9fe::/32 64:ff9b::6464:64c8/128
+    acl to_loopback dst 127.0.0.0/8 ::1/128 64:ff9b::7f00:0/104 ::7f00:0/104 2002:7f00::/24
     http_access deny to_metadata
     http_access deny to_loopback
     {{- if ne (.Values.config.storage.tarball.backend | default "served") "served" }}
@@ -73,7 +77,7 @@ data:
     # nothing inside the cluster is a legitimate egress destination, so deny
     # RFC1918 / IPv6 ULA too. Omitted in served mode, where the runner-agent
     # legitimately pulls source from an in-cluster private IP.
-    acl to_private dst 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7
+    acl to_private dst 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7 100.64.0.0/10
     http_access deny to_private
     {{- end }}
 
