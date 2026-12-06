@@ -103,6 +103,31 @@ Every tagged release ships a Software Bill of Materials so you can audit what yo
 
 Both are produced automatically by the release workflow (`.github/workflows/release.yaml`); no action is needed beyond tagging a release.
 
+### Verifying signatures
+
+Releases after v0.7.0 sign every image, the Helm chart (OCI) and a `SHA256SUMS` file covering the release assets with [Sigstore](https://www.sigstore.dev/) cosign, keyless. The signing certificate is issued to vibeD's release workflow at the release tag and every signature is in the public Rekor transparency log; there is no key to download. With cosign v2.4 or newer:
+
+```bash
+VERSION=X.Y.Z   # the release you install
+ID="https://github.com/vibed-project/vibeD/.github/workflows/release.yaml@refs/tags/v${VERSION}"
+ISSUER="https://token.actions.githubusercontent.com"
+
+# Each image you deploy (vibed, vibed-controller, vibed-router, ...)
+cosign verify "ghcr.io/vibed-project/vibed:${VERSION}" \
+  --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER"
+
+# The chart
+cosign verify "ghcr.io/vibed-project/charts/vibed:${VERSION}" \
+  --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER"
+
+# Downloaded release assets
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "$ID" --certificate-oidc-issuer "$ISSUER"
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+To enforce this in the cluster, admit only images whose signature matches that identity, for example with a Sigstore policy-controller or Kyverno `verifyImages` policy.
+
 ## Governance (multi-tenant installs)
 
 For shared/enterprise installs, enable the governance controls (each has a dedicated page):
@@ -123,3 +148,4 @@ For shared/enterprise installs, enable the governance controls (each has a dedic
 - [ ] CRD re-applied after any schema-changing upgrade
 - [ ] (Multi-tenant) `egressControl.enabled` + `quotas.enabled` reviewed; audit trail on a persistent store
 - [ ] Release SBOMs reviewed / ingested into your scanner
+- [ ] Image and chart signatures verified (cosign), ideally enforced at admission

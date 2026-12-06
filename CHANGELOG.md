@@ -4,6 +4,14 @@ All notable changes to vibeD are recorded here. The format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); each release is also a signed
 git tag, and the Helm chart's `appVersion` tracks the release.
 
+## Unreleased
+
+- Releases are signed with Sigstore cosign (keyless): every image (the
+  multi-arch index and each platform image, by digest), the Helm chart in
+  GHCR, and a new `SHA256SUMS` over the release assets
+  (`SHA256SUMS.sigstore.json`). See the production guide, "Verifying
+  signatures".
+
 ## v0.7.0 — 2026-11-29
 
 Per-sandbox agent tokens become the default, closing the class of bug behind
