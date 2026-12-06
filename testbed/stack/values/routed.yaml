@@ -1,0 +1,10 @@
+# routeD in inline mode in front of the mock OpenAI-compatible gateway from
+# routeD/test/e2e. The routing resources (tiers, data classes, policy) come
+# from routeD/examples/001-route-cost-first-basic/resources.yaml, passed by
+# Tilt with --set-file.
+image:
+  pullPolicy: IfNotPresent
+mode: inline
+upstream: http://routed-mockgateway:4000
+routing:
+  enabled: true

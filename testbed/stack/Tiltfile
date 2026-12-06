@@ -1,0 +1,317 @@
+# -*- mode: Python -*-
+#
+# Local deployment of the vibeD stack for testing and demos:
+#
+#   vibeD   AI-native app hosting (API, dashboard, MCP, controller, router,
+#           Caddy, warm pools) on kubernetes-sigs/agent-sandbox
+#   routeD  model-routing decision layer, inline mode in front of a mock gateway
+#   mindD   agent memory (kv / episodic / artifact / lease), in-memory backends
+#   hiveD   agent control plane (Keeper + Postgres), API only, no executor
+#
+# Quick start, from the vibeD repo root (details: testbed/stack/README.md):
+#
+#   make stack-up              # create the kind cluster, then `tilt up`
+#   make stack-demo            # run the guided demo (or click "demo" in the UI)
+#   make stack-down            # tilt down + delete the cluster
+#
+# Every project is built from its checkout (vibeD is this repo; the others are
+# siblings of it, see STACK_SRC below), whatever
+# branch it has checked out. Pass --prebuilt to use released images instead:
+#
+#   tilt up -f testbed/stack/Tiltfile -- --prebuilt routed,mindd,hived
+#
+# Run a subset (dependencies are pulled in automatically):
+#
+#   tilt up -f testbed/stack/Tiltfile vibed routed
+
+load('ext://helm_resource', 'helm_resource')
+
+# ----------------------------------------------------------------------------
+# Settings
+# ----------------------------------------------------------------------------
+
+CLUSTER = 'vibed-stack'
+CONTEXT = 'kind-' + CLUSTER
+VIBED_HOST_PORT = 8800    # kind extraPortMappings -> vibeD NodePort 31808
+APPS_HOST_PORT = 80       # kind extraPortMappings -> Caddy NodePort 31080
+
+# Tilt port-forwards (live while `tilt up` runs).
+ROUTED_PORT = 8801
+MOCKGW_PORT = 8802
+HIVED_PORT = 8803
+MINDD_PORT = 8804
+
+ALL_POOLS = ['static-nginx', 'node-24', 'python-313']
+PREBUILT_TAGS = {
+    'routed': 'v0.1.4',
+    'mindd': 'v0.2.0',
+    'hived': 'latest',   # main: v0.1.0 predates insecure dev auth
+}
+
+# Source checkouts. This file lives in vibeD/testbed/stack; the sibling
+# projects are expected next to the vibeD checkout (vibeD-project/{vibeD,
+# routeD,mindD,hiveD}), or wherever STACK_SRC points, like
+# docs/scripts/sync-stack-docs.sh.
+VIBED = os.path.abspath('../..')
+SRC = os.getenv('STACK_SRC', '') or os.path.dirname(VIBED)
+ROUTED = os.path.join(SRC, 'routeD')
+MINDD = os.path.join(SRC, 'mindD')
+HIVED = os.path.join(SRC, 'hiveD')
+for repo in [ROUTED, MINDD, HIVED]:
+    if not os.path.exists(repo):
+        fail(('%s not found. Clone it next to vibeD:\n  git clone https://github.com/vibed-project/%s.git %s\n' +
+              'or set STACK_SRC to the directory holding your checkouts.') % (repo, os.path.basename(repo), repo))
+# Tilt resolves ignore globs against this directory, so anchor them per repo.
+TEST_GO = [os.path.join(r, '**/*_test.go') for r in [VIBED, MINDD, HIVED]]
+
+config.define_string_list('to-run', args=True)
+config.define_string_list('prebuilt', usage='projects to run from released ghcr images instead of building: ' + ', '.join(PREBUILT_TAGS.keys()))
+config.define_string_list('pools', usage='vibeD warm pools to build and run (default: %s)' % ', '.join(ALL_POOLS))
+config.define_string('parallel', usage='image builds to run at once (default 1)')
+cfg = config.parse()
+
+prebuilt = cfg.get('prebuilt', [])
+for p in prebuilt:
+    if p not in PREBUILT_TAGS:
+        fail('--prebuilt: unknown project %r (known: %s)' % (p, ', '.join(PREBUILT_TAGS.keys())))
+pools = cfg.get('pools', ALL_POOLS)
+for p in pools:
+    if p not in ALL_POOLS:
+        fail('--pools: unknown pool %r (known: %s)' % (p, ', '.join(ALL_POOLS)))
+if 'static-nginx' not in pools:
+    print('note: static-nginx pool disabled, the demo needs it to publish its report site')
+
+config.set_enabled_resources(cfg.get('to-run', []))
+
+allow_k8s_contexts(CONTEXT)
+if k8s_context() != CONTEXT:
+    fail(('kube context is %r, expected %r. Create the cluster with `make stack-up` ' +
+          '(or `kind create cluster --config testbed/stack/kind-config.yaml`) and select it.') % (k8s_context(), CONTEXT))
+
+# Builds run one at a time by default: two heavy builds at once (Go, Node,
+# Rust) next to the running cluster have taken down an 11 GB podman machine.
+# Raise it with --parallel on a bigger machine.
+update_settings(max_parallel_updates=int(cfg.get('parallel', '1')), k8s_upsert_timeout_secs=300)
+
+# Dev-only mindD signing keypair, generated once into testbed/stack/.local/.
+local('scripts/gen-keys.sh', quiet=True)
+MINDD_PUBLIC_KEY = str(read_file('.local/mindd-paseto.public.hex')).strip()
+
+def kind_image(ref, context, dockerfile, deps, ignore=[]):
+    """podman build + kind load. Tilt tags every build with a unique tilt-<hash>."""
+    custom_build(
+        ref,
+        "scripts/kind-build.sh $EXPECTED_REF '%s' '%s'" % (dockerfile, context),
+        deps=deps,
+        ignore=ignore,
+        skips_local_docker=True,
+        disable_push=True,
+    )
+
+# ----------------------------------------------------------------------------
+# agent-sandbox (vibeD's sandbox runtime), installed from upstream release
+# manifests. The version tracks vibeD's own testbed.
+# ----------------------------------------------------------------------------
+
+AGENT_SANDBOX_VERSION = read_yaml(VIBED + '/testbed/agent-sandbox/values.yaml')['version']
+AGENT_SANDBOX_URL = 'https://github.com/kubernetes-sigs/agent-sandbox/releases/download/%s' % AGENT_SANDBOX_VERSION
+
+local_resource(
+    'agent-sandbox',
+    cmd=' && '.join([
+        'kubectl --context %s apply --server-side -f %s/sandbox.yaml' % (CONTEXT, AGENT_SANDBOX_URL),
+        'kubectl --context %s apply --server-side -f %s/extensions.yaml' % (CONTEXT, AGENT_SANDBOX_URL),
+        'kubectl --context %s wait --for=condition=Established --timeout=120s crd --all' % CONTEXT,
+        'kubectl --context %s -n agent-sandbox-system rollout status deploy --timeout=300s' % CONTEXT,
+    ]),
+    labels=['infra'],
+)
+
+# ----------------------------------------------------------------------------
+# vibeD
+# ----------------------------------------------------------------------------
+
+VIBED_GO_DEPS = [VIBED + '/cmd', VIBED + '/internal', VIBED + '/pkg', VIBED + '/go.mod', VIBED + '/go.sum']
+VIBED_IGNORE = [VIBED + '/internal/frontend/static'] + TEST_GO
+
+kind_image('localhost/vibed', VIBED, VIBED + '/Dockerfile',
+           deps=VIBED_GO_DEPS + [VIBED + '/api', VIBED + '/web', VIBED + '/vibed.yaml', VIBED + '/Dockerfile'],
+           ignore=VIBED_IGNORE + [VIBED + '/web/node_modules', VIBED + '/web/dist'])
+kind_image('localhost/vibed-controller', VIBED, VIBED + '/cmd/vibed-controller/Dockerfile',
+           deps=VIBED_GO_DEPS + [VIBED + '/crds'], ignore=VIBED_IGNORE)
+kind_image('localhost/vibed-router', VIBED, VIBED + '/cmd/vibed-router/Dockerfile',
+           deps=VIBED_GO_DEPS, ignore=VIBED_IGNORE)
+
+POOL_IMAGES = {
+    'static-nginx': ('localhost/vibed-template-static-nginx', VIBED + '/templates/static-nginx'),
+    'node-24': ('localhost/vibed-runner-node', VIBED + '/templates/node-24'),
+    'python-313': ('localhost/vibed-runner-python', VIBED + '/templates/python-313'),
+}
+
+vibed_image_deps = ['localhost/vibed', 'localhost/vibed-controller', 'localhost/vibed-router']
+vibed_image_keys = [('image.repository', 'image.tag'),
+                    ('controller.image.repository', 'controller.image.tag'),
+                    ('router.image.repository', 'router.image.tag')]
+vibed_pool_flags = []
+for pool in ALL_POOLS:
+    ref, tmpl_dir = POOL_IMAGES[pool]
+    if pool in pools:
+        kind_image(ref, VIBED, tmpl_dir + '/Dockerfile',
+                   deps=VIBED_GO_DEPS + [tmpl_dir], ignore=VIBED_IGNORE)
+        vibed_image_deps.append(ref)
+        vibed_image_keys.append('warmPools.%s.image' % pool)
+    else:
+        vibed_pool_flags += ['--set', 'warmPools.%s.enabled=false' % pool]
+
+helm_resource(
+    'vibed',
+    VIBED + '/deploy/helm/vibed',
+    namespace='vibed-system',
+    flags=['--create-namespace',
+           '-f', VIBED + '/deploy/helm/vibed/values-kind.yaml',
+           '-f', 'values/vibed.yaml'] + vibed_pool_flags,
+    deps=[VIBED + '/deploy/helm/vibed', 'values/vibed.yaml'],
+    image_deps=vibed_image_deps,
+    image_keys=vibed_image_keys,
+    resource_deps=['agent-sandbox'],
+    labels=['vibed'],
+    pod_readiness='wait',
+
+    links=[
+        link('http://localhost:%d/' % VIBED_HOST_PORT, 'dashboard'),
+        link('http://localhost:%d/mcp' % VIBED_HOST_PORT, 'MCP endpoint'),
+    ],
+)
+
+# The controller validates warm-pool images at startup and every 2 minutes;
+# on a fresh install the first pass runs before the pools are Ready and blocks
+# deploys. This waits for the pools and forces a re-check (see the script).
+local_resource(
+    'vibed-warm-pools',
+    cmd='scripts/vibed-revalidate.sh',
+    env={'KUBE_CONTEXT': CONTEXT},
+    resource_deps=['vibed'],
+    labels=['vibed'],
+)
+
+# ----------------------------------------------------------------------------
+# routeD (+ mock gateway)
+# ----------------------------------------------------------------------------
+
+ROUTED_DEPS = [ROUTED + '/Cargo.toml', ROUTED + '/Cargo.lock', ROUTED + '/crates', ROUTED + '/cmd', ROUTED + '/build']
+ROUTED_IGNORE = [ROUTED + '/target', ROUTED + '/.cache', ROUTED + '/trainer']
+
+kind_image('localhost/routed-mockgateway', ROUTED, ROUTED + '/build/routed-mockgateway.Dockerfile',
+           deps=ROUTED_DEPS + [ROUTED + '/test/mockgateway'], ignore=ROUTED_IGNORE)
+k8s_yaml('k8s/routed-mockgateway.yaml')
+k8s_resource('routed-mockgateway', objects=['routed:namespace'],
+             port_forwards=['%d:4000' % MOCKGW_PORT], labels=['routed'])
+
+routed_flags = ['--create-namespace',
+                '-f', 'values/routed.yaml',
+                '--set-file', 'routing.files.resources\\.yaml=' + ROUTED + '/examples/001-route-cost-first-basic/resources.yaml']
+routed_image_deps, routed_image_keys = [], []
+if 'routed' in prebuilt:
+    routed_flags += ['--set', 'image.repository=ghcr.io/vibed-project/routed',
+                     '--set', 'image.tag=' + PREBUILT_TAGS['routed']]
+else:
+    kind_image('localhost/routed', ROUTED, ROUTED + '/build/routed.Dockerfile',
+               deps=ROUTED_DEPS, ignore=ROUTED_IGNORE)
+    routed_image_deps, routed_image_keys = ['localhost/routed'], [('image.repository', 'image.tag')]
+
+helm_resource(
+    'routed',
+    ROUTED + '/charts/routed',
+    namespace='routed',
+    flags=routed_flags,
+    deps=[ROUTED + '/charts/routed', 'values/routed.yaml',
+          ROUTED + '/examples/001-route-cost-first-basic/resources.yaml'],
+    image_deps=routed_image_deps,
+    image_keys=routed_image_keys,
+    resource_deps=['routed-mockgateway'],
+    pod_readiness='wait',
+    port_forwards=['%d:8080' % ROUTED_PORT],
+    labels=['routed'],
+    links=[link('http://localhost:%d/metrics' % ROUTED_PORT, 'metrics')],
+)
+
+# ----------------------------------------------------------------------------
+# mindD
+# ----------------------------------------------------------------------------
+
+mindd_flags = ['--create-namespace',
+               '-f', 'values/mindd.yaml',
+               '--set', 'config.auth.paseto.public_key_hex=' + MINDD_PUBLIC_KEY]
+mindd_image_deps, mindd_image_keys = [], []
+if 'mindd' in prebuilt:
+    mindd_flags += ['--set', 'image.repository=ghcr.io/vibed-project/mindd',
+                    '--set', 'image.tag=' + PREBUILT_TAGS['mindd']]
+else:
+    kind_image('localhost/mindd', MINDD, MINDD + '/Dockerfile',
+               deps=[MINDD + '/cmd', MINDD + '/internal', MINDD + '/pkg', MINDD + '/gen', MINDD + '/go.mod', MINDD + '/go.sum', MINDD + '/Dockerfile'],
+               ignore=TEST_GO)
+    mindd_image_deps, mindd_image_keys = ['localhost/mindd'], [('image.repository', 'image.tag')]
+
+helm_resource(
+    'mindd',
+    MINDD + '/deploy/helm/mindd',
+    namespace='mindd',
+    flags=mindd_flags,
+    deps=[MINDD + '/deploy/helm/mindd', 'values/mindd.yaml'],
+    image_deps=mindd_image_deps,
+    image_keys=mindd_image_keys,
+    port_forwards=['%d:8080' % MINDD_PORT],
+    pod_readiness='wait',
+    labels=['mindd'],
+)
+
+# ----------------------------------------------------------------------------
+# hiveD
+# ----------------------------------------------------------------------------
+
+hived_yaml = read_file('k8s/hived.yaml')
+if 'hived' in prebuilt:
+    hived_yaml = blob(str(hived_yaml).replace(
+        'image: localhost/hived-keeper',
+        'image: ghcr.io/vibed-project/hived-keeper:' + PREBUILT_TAGS['hived']))
+else:
+    kind_image('localhost/hived-keeper', HIVED, HIVED + '/Dockerfile',
+               deps=[HIVED + '/cmd', HIVED + '/internal', HIVED + '/gen', HIVED + '/go.mod', HIVED + '/go.sum', HIVED + '/Dockerfile'],
+               ignore=TEST_GO)
+k8s_yaml(hived_yaml)
+k8s_resource('hived-postgres', objects=['hived:namespace', 'hived-postgres:secret'], labels=['hived'])
+k8s_resource('hived-keeper', resource_deps=['hived-postgres'],
+             port_forwards=['%d:8080' % HIVED_PORT], labels=['hived'],
+             links=[link('http://localhost:%d/healthz' % HIVED_PORT, 'healthz')])
+
+# ----------------------------------------------------------------------------
+# Demo: manual buttons in the Tilt UI ("demo" label), or `make stack-demo`.
+# Each step can run on its own; "demo" runs the whole tour and publishes a
+# report page through vibeD.
+# ----------------------------------------------------------------------------
+
+DEMO_ENV = {
+    'KUBE_CONTEXT': CONTEXT,
+    'VIBED_URL': 'http://localhost:%d' % VIBED_HOST_PORT,
+    'ROUTED_URL': 'http://localhost:%d' % ROUTED_PORT,
+    'MOCKGW_URL': 'http://localhost:%d' % MOCKGW_PORT,
+    'HIVED_URL': 'http://localhost:%d' % HIVED_PORT,
+}
+
+def demo_step(name, script, deps, label='demo'):
+    local_resource(
+        name,
+        cmd='demo/%s' % script,
+        env=DEMO_ENV,
+        resource_deps=deps,
+        auto_init=False,
+        trigger_mode=TRIGGER_MODE_MANUAL,
+        labels=[label],
+    )
+
+demo_step('demo', 'run.sh', ['vibed-warm-pools', 'routed', 'mindd', 'hived-keeper'])
+demo_step('demo-routed', 'routed.sh', ['routed'], 'demo-steps')
+demo_step('demo-mindd', 'mindd.sh', ['mindd'], 'demo-steps')
+demo_step('demo-hived', 'hived.sh', ['hived-keeper'], 'demo-steps')
+demo_step('demo-vibed', 'vibed.sh', ['vibed-warm-pools'], 'demo-steps')
+demo_step('demo-reset', 'reset.sh', [], 'demo-steps')

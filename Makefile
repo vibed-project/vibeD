@@ -34,7 +34,7 @@ TB_AGENT_SANDBOX := $(TESTBED)/agent-sandbox
         enable-python-pool enable-node-pool enable-go-pool enable-base-pool \
         setup-cluster install-registry install-observability install-keycloak \
         install-agent-sandbox install-deps install-vibed \
-        dev dev-status run-latest teardown clean
+        dev dev-status run-latest teardown clean stack-up stack-demo stack-status stack-down stack-prune
 
 ## Build
 
@@ -358,6 +358,25 @@ run-latest:
 
 teardown:
 	$(TB_KIND)/teardown.sh --cluster $(KIND_CLUSTER) --runtime $(KIND_RUNTIME)
+
+## Full stack (vibeD + routeD + mindD + hiveD) under Tilt, with a demo.
+## Needs the sibling checkouts next to this repo (or STACK_SRC); see
+## testbed/stack/README.md. Separate cluster (vibed-stack) from `make dev`.
+
+stack-up:
+	testbed/stack/stack.sh up
+
+stack-demo:
+	testbed/stack/stack.sh demo
+
+stack-status:
+	testbed/stack/stack.sh status
+
+stack-down:
+	testbed/stack/stack.sh down
+
+stack-prune:
+	testbed/stack/stack.sh prune
 
 clean:
 	rm -rf bin/

@@ -1,0 +1,11 @@
+# Overlay on top of vibeD/deploy/helm/vibed/values-kind.yaml for the stack
+# cluster. Image repositories and tags are set by Tilt (image_keys), so they
+# are not repeated here.
+
+config:
+  server:
+    # Host port kind maps to the vibeD NodePort (testbed/stack/kind-config.yaml).
+    baseURL: "http://localhost:8800"
+  gc:
+    # Demo apps should survive a coffee break.
+    maxAge: "24h"
