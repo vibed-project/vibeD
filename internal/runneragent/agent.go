@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -52,6 +53,11 @@ type Config struct {
 	// AppPort is the default port the user process should listen on; exported
 	// to the process as PORT. An InjectRequest may override it per-deploy.
 	AppPort int
+	// ListenWait bounds how long /inject waits for the new process to accept
+	// connections on its port before answering (default 30s). Callers mark
+	// the app Ready on that answer, so without the wait the first requests
+	// after Ready hit a closed port. Negative disables the wait.
+	ListenWait time.Duration
 	// LogLines is the capacity of the per-process log ring buffer.
 	LogLines int
 	// StopGrace is how long to wait after SIGTERM before SIGKILL when stopping
@@ -80,6 +86,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.LogLines == 0 {
 		c.LogLines = 500
+	}
+	if c.ListenWait == 0 {
+		c.ListenWait = defaultListenWait
 	}
 	if c.StopGrace == 0 {
 		c.StopGrace = 5 * time.Second
@@ -284,7 +293,56 @@ func (a *Agent) handleInject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if status.State == StateRunning && a.cfg.ListenWait > 0 {
+		a.waitListening(r.Context(), status.PID, status.AppPort)
+		status = a.status()
+	}
 	writeJSON(w, http.StatusOK, status)
+}
+
+// defaultListenWait is Config.ListenWait's default; a var so this
+// package's tests, whose processes mostly don't listen, can turn it off.
+var defaultListenWait = 30 * time.Second
+
+// listenProbeInterval is how often waitListening dials; a var for tests.
+var listenProbeInterval = 100 * time.Millisecond
+
+// waitListening returns once the app port accepts a connection, the process
+// it was started for is gone or replaced, or ListenWait passes.
+func (a *Agent) waitListening(ctx context.Context, pid, port int) {
+	ctx, cancel := context.WithTimeout(ctx, a.cfg.ListenWait)
+	defer cancel()
+	for {
+		if portOpen(port) {
+			return
+		}
+		if s := a.statusSnapshot(); s.State != StateRunning || s.PID != pid {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			a.cfg.Logger.Info("user process not listening yet; answering inject anyway", "appPort", port, "waited", a.cfg.ListenWait)
+			return
+		case <-time.After(listenProbeInterval):
+		}
+	}
+}
+
+// portOpen reports whether something accepts TCP connections on the
+// loopback port (IPv4 or IPv6). Apps bind 0.0.0.0/:: in a sandbox, so
+// loopback reaches them.
+func portOpen(port int) bool {
+	if port <= 0 {
+		return false
+	}
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 200*time.Millisecond)
+		if err == nil {
+			_ = c.Close()
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Agent) handleStatus(w http.ResponseWriter, _ *http.Request) {
@@ -617,6 +675,15 @@ func (a *Agent) resetWorkdirLocked() error {
 }
 
 func (a *Agent) status() StatusResponse {
+	s := a.statusSnapshot()
+	if s.State == StateRunning {
+		l := portOpen(s.AppPort)
+		s.Listening = &l
+	}
+	return s
+}
+
+func (a *Agent) statusSnapshot() StatusResponse {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.statusLocked()
