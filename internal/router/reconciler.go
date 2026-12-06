@@ -104,6 +104,8 @@ func routingFieldsChanged(oldApp, newApp *vibedv1.VibedApp) bool {
 		return true
 	case oldApp.Spec.Suspended != newApp.Spec.Suspended:
 		return true
+	case (oldApp.Status.LastDeployedAt == nil) != (newApp.Status.LastDeployedAt == nil):
+		return true // serving() reads it for Starting apps
 	}
 	return false
 }
@@ -133,12 +135,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 
 	id := RoutePrefix + controller.AppLabel(&app)
 
-	// Only Ready apps with a populated URL + routable upstream get a route.
+	// Only serving apps with a populated URL + routable upstream get a route.
 	// Anything else means the controller hasn't finished spinning up; ensure
 	// no stale route persists. A Terminating app (held by a cleanup finalizer)
 	// stops serving as soon as its deletion starts, not when the CR is gone.
 	upstream := r.upstream(&app)
-	if app.DeletionTimestamp != nil || app.Status.Phase != vibedv1.PhaseReady || app.Status.URL == "" || upstream == "" {
+	if app.DeletionTimestamp != nil || !serving(&app) || app.Status.URL == "" || upstream == "" {
 		if dErr := r.Caddy.DeleteRoute(ctx, id); dErr != nil {
 			return reconcile.Result{}, fmt.Errorf("delete stale route %s: %w", id, dErr)
 		}
@@ -162,6 +164,22 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	}
 	logger.Info("ensured route", "id", id, "host", host, "upstream", route.Upstream)
 	return reconcile.Result{}, nil
+}
+
+// serving reports whether app should have a route: Ready, or being
+// re-injected (Starting) after it has served before — a redeploy or a
+// replaced sandbox. Dropping the route there took the app offline for the
+// whole redeploy; keeping it lets the old version (or, on backends that
+// switch sandboxes only once the new one listens, the old sandbox) serve
+// until the new one is up. A suspended app never keeps its route.
+func serving(app *vibedv1.VibedApp) bool {
+	switch app.Status.Phase {
+	case vibedv1.PhaseReady:
+		return true
+	case vibedv1.PhaseStarting:
+		return app.Status.LastDeployedAt != nil && !app.Spec.Suspended
+	}
+	return false
 }
 
 // upstream resolves the routable target Caddy proxies to. RouteTarget is the
