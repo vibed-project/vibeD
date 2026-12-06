@@ -25,7 +25,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -o /vibed-agent ./cmd/vibed-agent
 
 # Stage 2: Node 24 runtime + pre-baked deps + agent.
-FROM node:24-bookworm-slim
+FROM node:26-bookworm-slim
 
 # tini reaps zombies orphaned by the user process; the agent only supervises
 # its own direct child, so it must not run as literal PID 1.
