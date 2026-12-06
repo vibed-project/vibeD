@@ -145,7 +145,7 @@ jobs:
       # Release. syft pulls the just-pushed image from GHCR (docker login above
       # provides the registry credentials it reads from the docker config).
       - name: Install syft
-        uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
       - name: Generate image SBOM (SPDX)
         run: |
@@ -203,7 +203,7 @@ jobs:
           merge-multiple: true
 
       - name: Install syft
-        uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
       - name: Generate source SBOM (SPDX)
         run: syft dir:. -o spdx-json=dist/sbom/vibed-source.spdx.json
