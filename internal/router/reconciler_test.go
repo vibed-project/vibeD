@@ -199,6 +199,38 @@ func TestNonReadyAppDropsRoute(t *testing.T) {
 	}
 }
 
+// TestRedeployingAppKeepsRoute: an app that served before keeps its route
+// while it's re-injected (Starting), so a redeploy doesn't take it offline;
+// a first deploy, or one being suspended, gets none.
+func TestRedeployingAppKeepsRoute(t *testing.T) {
+	served := metav1.Now()
+	for _, tc := range []struct {
+		name      string
+		deployed  *metav1.Time
+		suspended bool
+		want      bool
+	}{
+		{"redeploy", &served, false, true},
+		{"first-deploy", nil, false, false},
+		{"suspending", &served, true, false},
+	} {
+		app := readyApp("redeploy-" + tc.name)
+		app.Spec.Suspended = tc.suspended
+		app.Status = vibedv1.VibedAppStatus{
+			Phase:          vibedv1.PhaseStarting,
+			URL:            "https://" + controller.AppLabel(app) + ".vibed.example.com",
+			RouteTarget:    "ingress.vibed-system.svc:8080",
+			LastDeployedAt: tc.deployed,
+		}
+		fc := newFakeCaddy()
+		r, _ := newReconciler(t, fc, app)
+		reconcileOnce(t, r, app)
+		if _, got := fc.routes[RoutePrefix+controller.AppLabel(app)]; got != tc.want {
+			t.Errorf("%s: route present=%v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestDeletedAppDropsRoute covers the IsNotFound path: VibedApp deleted →
 // reconciler computes the id from the request key and deletes from Caddy.
 func TestDeletedAppDropsRoute(t *testing.T) {
@@ -238,11 +270,13 @@ func TestDeletedAppDropsRoute(t *testing.T) {
 func TestRoutingFieldsChanged(t *testing.T) {
 	base := func() *vibedv1.VibedApp {
 		app := readyApp("pred")
+		deployed := metav1.Now()
 		app.Status = vibedv1.VibedAppStatus{
-			Phase:       vibedv1.PhaseReady,
-			URL:         "https://" + controller.AppLabel(app) + ".vibed.example.com",
-			PodIP:       "10.0.0.42",
-			RouteTarget: "vibed-app-x.vibed-apps.svc.cluster.local:8080",
+			LastDeployedAt: &deployed,
+			Phase:          vibedv1.PhaseReady,
+			URL:            "https://" + controller.AppLabel(app) + ".vibed.example.com",
+			PodIP:          "10.0.0.42",
+			RouteTarget:    "vibed-app-x.vibed-apps.svc.cluster.local:8080",
 			Conditions: []metav1.Condition{{
 				Type:               "Ready",
 				Status:             metav1.ConditionTrue,
@@ -276,14 +310,20 @@ func TestRoutingFieldsChanged(t *testing.T) {
 		{
 			// Non-routing status fields the controller updates alongside
 			// conditions must not wake the router either.
-			name: "sandboxRef/snapshotRef/lastDeployedAt change",
+			name: "sandboxRef/snapshotRef/lastDeployedAt refresh",
 			mutate: func(app *vibedv1.VibedApp) {
 				app.Status.SandboxRef = "sandbox-abc"
 				app.Status.SnapshotRef = "s3://snap"
-				now := metav1.Now()
-				app.Status.LastDeployedAt = &now
+				later := metav1.NewTime(app.Status.LastDeployedAt.Add(time.Minute))
+				app.Status.LastDeployedAt = &later
 			},
 			want: false,
+		},
+		{
+			// A Starting app keeps its route only once it has served before.
+			name:   "lastDeployedAt cleared",
+			mutate: func(app *vibedv1.VibedApp) { app.Status.LastDeployedAt = nil },
+			want:   true,
 		},
 		{
 			name:   "phase change",

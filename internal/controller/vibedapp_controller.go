@@ -32,11 +32,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	"github.com/vibed-project/vibeD/internal/meter"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
@@ -200,6 +202,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := mgr.Add(manager.RunnableFunc(r.injects.run)); err != nil {
 		return err
 	}
+	if r.injects.completed == nil {
+		r.injects.completed = make(chan event.GenericEvent, 256)
+	}
 
 	claimGVKType := &unstructured.Unstructured{}
 	claimGVKType.SetGroupVersionKind(SandboxClaimGVK)
@@ -216,6 +221,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		).
 		// A small worker pool keeps unrelated apps progressing concurrently;
 		// slow /inject calls no longer park workers at all (asyncinject.go).
+		// A finished background inject reconciles its app at once.
+		WatchesRawSource(source.Channel(r.injects.completed, &handler.EnqueueRequestForObject{})).
 		WithOptions(controller.Options{MaxConcurrentReconciles: maxConcurrentReconciles}).
 		Named("vibedapp").
 		Complete(r)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"strings"
 	"sync"
 	"testing"
@@ -420,5 +421,33 @@ func TestAsyncInjectorConsumeAndForget(t *testing.T) {
 	}
 	if state, _ := a2.peek(app.UID, "tok"); state != injectNone {
 		t.Fatalf("peek after forget = %v, want none", state)
+	}
+}
+
+// TestAsyncInjectorSignalsCompletion: a finished attempt hands its app to the
+// completion channel, so the controller reconciles it at once instead of on
+// its next (backed-off) requeue.
+func TestAsyncInjectorSignalsCompletion(t *testing.T) {
+	a := newAsyncInjector(func(context.Context, string, *vibedv1.VibedApp) (bool, error) {
+		return true, nil
+	})
+	a.completed = make(chan event.GenericEvent, 1)
+	app := validApp("signal")
+	a.launch(app.UID, "tok", "10.0.0.1:9000", app)
+	select {
+	case ev := <-a.completed:
+		if ev.Object.GetName() != "signal" || ev.Object.GetNamespace() != app.Namespace {
+			t.Fatalf("event for %s/%s", ev.Object.GetNamespace(), ev.Object.GetName())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no completion event")
+	}
+	// A full channel never blocks the attempt.
+	a.completed = make(chan event.GenericEvent)
+	e := a.launch(app.UID, "tok2", "10.0.0.1:9000", app)
+	select {
+	case <-e.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("attempt blocked on a full completion channel")
 	}
 }

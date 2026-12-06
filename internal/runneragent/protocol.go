@@ -90,6 +90,10 @@ type StatusResponse struct {
 	ExitCode *int     `json:"exitCode,omitempty"`
 	Command  []string `json:"command,omitempty"`
 	AppPort  int      `json:"appPort,omitempty"`
+	// Listening reports whether the user process accepts connections on
+	// AppPort. Nil from agents that predate it (treat as unknown). /inject
+	// answers once it's true, the process exits, or ListenWait passes.
+	Listening *bool `json:"listening,omitempty"`
 	// Error carries the reason when State is StateFailed.
 	Error string `json:"error,omitempty"`
 }

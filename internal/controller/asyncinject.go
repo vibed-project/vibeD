@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
@@ -101,6 +102,11 @@ type asyncInjector struct {
 	base    context.Context
 	entries map[types.UID]*injectEntry
 	sem     chan struct{}
+
+	// completed, when set, gets the app of every finished attempt so the
+	// controller reconciles it at once. Without it the result waited for the
+	// app's next requeue, which backs off to a minute.
+	completed chan event.GenericEvent
 }
 
 func newAsyncInjector(inject func(ctx context.Context, target string, app *vibedv1.VibedApp) (bool, error)) *asyncInjector {
@@ -222,6 +228,12 @@ func (a *asyncInjector) doInject(ctx context.Context, e *injectEntry, target str
 	defer cancel()
 	running, err := a.inject(ictx, target, app)
 	a.record(e, running, err)
+	if a.completed != nil {
+		select {
+		case a.completed <- event.GenericEvent{Object: app}:
+		default: // full: the periodic requeue still picks the result up
+		}
+	}
 }
 
 // record publishes the attempt's result on its entry. Staleness is handled by

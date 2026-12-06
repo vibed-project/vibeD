@@ -6,6 +6,16 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+- Redeploys no longer take an app offline: vibed-router used to drop an
+  app's route as soon as it left Ready, so it was unreachable for the whole
+  re-inject. An app that has served before keeps its route while Starting.
+- An app is marked Ready only once it listens: vibed-agent now answers
+  `/inject` after the new process accepts connections on its port (up to
+  30 s; `/status` reports `listening`). Before, the first requests after
+  Ready could hit a closed port.
+- The controller reconciles an app as soon as its background inject
+  finishes, instead of on its next requeue (which backs off to a minute).
+
 - Releases are signed with Sigstore cosign (keyless): every image (the
   multi-arch index and each platform image, by digest), the Helm chart in
   GHCR, and a new `SHA256SUMS` over the release assets
