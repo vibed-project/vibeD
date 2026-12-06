@@ -11,6 +11,14 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   GHCR, and a new `SHA256SUMS` over the release assets
   (`SHA256SUMS.sigstore.json`). See the production guide, "Verifying
   signatures".
+- Egress hardening: the egress authz, Squid and the default sandbox
+  NetworkPolicy now also deny Alibaba Cloud's metadata endpoint
+  (`100.100.100.200`, in CGNAT space rather than link-local), and an IPv4
+  metadata or loopback address reached through an IPv6 address that embeds
+  it (NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, IPv4-compatible `::/96`,
+  6to4 `2002::/16`). The strict classifier used for untrusted dials also
+  denies CGNAT `100.64.0.0/10`, `198.18.0.0/15` and `240.0.0.0/4`, and Squid
+  denies CGNAT space in the production (S3 source) posture.
 
 ## v0.7.0 — 2026-11-29
 
