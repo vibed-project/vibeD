@@ -63,9 +63,18 @@ func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 	if res.IsError {
 		t.Fatalf("CallTool(%s) returned tool error: %s", name, resultText(res))
 	}
-	out, ok := res.StructuredContent.(map[string]any)
-	if !ok {
+	if _, ok := res.StructuredContent.(map[string]any); !ok {
 		t.Fatalf("CallTool(%s): structuredContent is %T, want object", name, res.StructuredContent)
+	}
+	// The SDK client decodes numbers as json.Number (go-sdk >= 1.9). Round-trip
+	// through encoding/json so assertions compare plain JSON values (float64).
+	raw, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatalf("CallTool(%s): re-encode structuredContent: %v", name, err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("CallTool(%s): decode structuredContent: %v", name, err)
 	}
 	return out
 }
