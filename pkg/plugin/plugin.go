@@ -281,6 +281,11 @@ type (
 	RuntimeBackendAgentAuth = controller.BackendAgentAuth
 )
 
+// ErrRuntimeBackendRejected, wrapped into an EnsureClaim error, fails the app
+// (phase Failed, reason ClaimRejected) instead of retrying: the backend can
+// never run this spec. It's retried after the spec changes.
+var ErrRuntimeBackendRejected = controller.ErrClaimRejected
+
 // vibed-agent control-API actions a token is bound to (RuntimeBackendAgentAuth.Mint).
 const (
 	AgentActInject = sandboxauth.ActInject

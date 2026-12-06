@@ -21,6 +21,13 @@ import (
 // reconciler maps it to Failed/TemplateMissing rather than retrying forever.
 var ErrTemplateNotFound = errors.New("no SandboxTemplate for template")
 
+// ErrClaimRejected marks an EnsureClaim error as terminal for the current
+// spec: the backend can never run this app as it is (an unsupported feature,
+// a template it has no image for). The app goes to Failed/ClaimRejected and
+// is retried only after its spec changes. Wrap it: fmt.Errorf("...: %w",
+// ErrClaimRejected).
+var ErrClaimRejected = errors.New("runtime backend cannot run this app")
+
 // SandboxClaimGVK identifies the agent-sandbox SandboxClaim CR vibeD
 // targets. Pinned to v1beta1 per the kubernetes-sigs/agent-sandbox v0.5.0+
 // extensions bundle (v0.5.0 graduated the CRDs from v1alpha1, replacing the

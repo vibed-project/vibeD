@@ -72,6 +72,7 @@ const (
 	ReasonServiceFailed    = "ServiceFailed"
 	ReasonTemplateInvalid  = "TemplateInvalid"
 	ReasonTemplateMissing  = "TemplateMissing"
+	ReasonClaimRejected    = "ClaimRejected"
 	ReasonSuspended        = "Suspended"
 )
 
@@ -463,6 +464,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			logger.Info("no warm pool for template; failing", "template", app.Spec.Runtime.Template)
 			return r.finish(ctx, &app, before, false)
 		}
+		if errors.Is(err, ErrClaimRejected) {
+			// The backend can never run this spec — terminal until it changes.
+			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonClaimRejected, err.Error())
+			app.Status.Phase = vibedv1.PhaseFailed
+			app.Status.ObservedGeneration = app.Generation
+			logger.Info("runtime backend rejected the app; failing", "error", err)
+			return r.finish(ctx, &app, before, false)
+		}
 		if err != nil {
 			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonClaimFailed, err.Error())
 			logger.Info("claim failed; will retry", "error", err)
@@ -580,12 +589,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		// the user process won't be listening. Drop back to Starting to
 		// re-probe + re-inject; the unchanged route serves again once it's up.
 		bound, sandboxRef, podIP, err := backend.EnsureClaim(ctx, &app)
-		if err == nil && bound && podIP != "" && podIP != app.Status.PodIP {
-			logger.Info("sandbox pod replaced; re-injecting", "oldPodIP", app.Status.PodIP, "newPodIP", podIP)
+		// A backend without pod IPs (an out-of-tree one) signals a new
+		// sandbox for the app by a new sandboxRef instead.
+		replaced := podIP != "" && podIP != app.Status.PodIP ||
+			podIP == "" && sandboxRef != "" && app.Status.SandboxRef != "" && sandboxRef != app.Status.SandboxRef
+		if err == nil && bound && replaced {
+			logger.Info("sandbox replaced; re-injecting", "oldPodIP", app.Status.PodIP, "newPodIP", podIP, "oldSandboxRef", app.Status.SandboxRef, "newSandboxRef", sandboxRef)
 			app.Status.PodIP = podIP
 			app.Status.SandboxRef = sandboxRef
 			app.Status.Phase = vibedv1.PhaseStarting
-			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonStarting, "sandbox pod replaced; re-injecting source")
+			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonStarting, "sandbox replaced; re-injecting source")
 			return r.finish(ctx, &app, before, true)
 		}
 		// Detect a redeploy or rollback: the API rewrote spec (a new

@@ -40,7 +40,46 @@ Two optional capabilities are detected by type assertion:
 | `plugin.RuntimeBackendAgentTargeter` | `AgentTarget(app) string` | vibed-agent is not reachable at `status.podIP:9000` (for example behind a tunnel). |
 | `plugin.RuntimeBackendFinalizer` | `Finalize(ctx, app) error` | Your backend creates resources that Kubernetes owner references don't clean up. The controller adds the `vibed.dev/runtime-backend` finalizer and calls `Finalize` on deletion until it returns `nil`. |
 
-The factory receives `plugin.RuntimeBackendDeps`: the controller manager's `Client` and the `PoolNamespace`. Anything else (your own API clients, credentials, config) the backend builds itself.
+The factory receives `plugin.RuntimeBackendDeps`: the controller manager's `Client`, the `PoolNamespace`, and `AgentAuth` (below). Anything else (your own API clients, credentials, config) the backend builds itself.
+
+## Talking to vibed-agent
+
+Run `vibed-agent` in your sandboxes (the vibeD runner images include it) and reach it with `pkg/agentclient`:
+
+```go
+c := agentclient.New(func(ctx context.Context) (net.Conn, error) {
+    return myTunnel.Dial(ctx, sandbox, agentclient.AgentPort)
+}, token)
+req := agentclient.ForApp(app)   // the command and env the built-in backend uses
+req.SourceURL = app.Spec.Source.TarballRef // or req.Files / req.BinaryFiles inline
+status, err := c.Inject(ctx, req) // answers once the app listens (or after 30 s)
+```
+
+`agentclient.NewHTTP(url, token)` is the same for an agent at a plain address. Inline `Files` (text) and `BinaryFiles` (any bytes, base64 in JSON) suit sandboxes that can't reach the source store; keep them to a few MB.
+
+### Per-sandbox agent tokens
+
+`vibed-agent` only accepts tokens minted for its own sandbox and for the one action being called. `RuntimeBackendDeps.AgentAuth` is your backend's handle on that. It's nil when the controller has no agent signing key, and in that case don't start sandboxes with an open control API.
+
+1. Pick a stable, unique `id` per sandbox (including the app UID, so a re-created app is a new sandbox).
+2. Start the agent with `VIBED_AGENT_AUTH=jwt`, `VIBED_POD_UID=<AgentAuth.Audience(id)>` and `VIBED_AGENT_PUBKEYS=<AgentAuth.PublicKeysPEM>` (public keys only; the agent refuses private keys).
+3. Call the agent with `AgentAuth.Mint(id, plugin.AgentActInject)` (or `AgentActStatus`, `AgentActLogs`, `AgentActStop`).
+
+The handle only mints for audiences under `backend/<your backend name>/`. It can't produce a token for an agent-sandbox pod, a workerd app, or another backend's sandboxes.
+
+## Refusing an app
+
+If your backend can never run an app as specified (an unsupported feature, a template it has no image for), wrap `plugin.ErrRuntimeBackendRejected` into the `EnsureClaim` error:
+
+```go
+return false, "", "", fmt.Errorf("per-app egress isn't supported on this lane: %w", plugin.ErrRuntimeBackendRejected)
+```
+
+The app goes to `Failed` with reason `ClaimRejected` and your message, instead of being retried forever. It's tried again once its spec changes. Any other error is retried with backoff.
+
+## Moving an app to a new sandbox
+
+The controller re-injects a `Ready` app when its sandbox changes. For a backend that reports a `podIP`, a new IP signals that. A backend without pod IPs returns a new `sandboxRef` from `EnsureClaim` instead, for example a fresh sandbox for a new runner image. vibed-router keeps the app's route while it's re-injected, so traffic can stay on the old sandbox until the new one is ready.
 
 ## Register it
 

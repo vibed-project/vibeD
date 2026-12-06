@@ -58,6 +58,21 @@ var sharedTransport = &http.Transport{
 	IdleConnTimeout:       90 * time.Second,
 }
 
+// NewClientWithDialer is NewClient for agents reached through something
+// other than a plain TCP address (e.g. a Substrate atenet-router tunnel):
+// every connection comes from dial. Keep-alives are off, so the per-client
+// transport holds no idle connections to leak.
+func NewClientWithDialer(dial func(ctx context.Context) (net.Conn, error), token string) *Client {
+	t := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dial(ctx)
+		},
+		ResponseHeaderTimeout: sharedTransport.ResponseHeaderTimeout,
+		DisableKeepAlives:     true, // a dialer is typically a tunnel per connection
+	}
+	return &Client{baseURL: "http://agent", token: token, hc: &http.Client{Transport: t}}
+}
+
 func NewClient(controlURL, token string) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(controlURL, "/"),
