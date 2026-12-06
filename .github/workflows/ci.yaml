@@ -38,7 +38,8 @@ jobs:
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version-file: go.mod
+          go-version: "1.26"
+          check-latest: true
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -71,7 +72,8 @@ jobs:
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version-file: go.mod
+          go-version: "1.26"
+          check-latest: true
 
       - name: Test with race detector
         # -race requires cgo; default Ubuntu runners have it.
@@ -100,7 +102,8 @@ jobs:
 
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version-file: go.mod
+          go-version: "1.26"
+          check-latest: true
 
       - name: gofmt
         run: |
@@ -114,6 +117,25 @@ jobs:
       - name: go vet (all build tags)
         run: go vet -tags=integration,e2ecluster ./...
 
+  # Known vulnerabilities that our code actually reaches, in dependencies or
+  # in the Go standard library (so this also catches a stale toolchain).
+  vuln:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.26"
+          check-latest: true
+
+      - name: go.mod is tidy
+        run: go mod tidy -diff
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
   # Build and push the control-plane images on merge to main (not on PRs).
   # Template/runner images are built separately in runner-images.yaml.
   container:
@@ -121,7 +143,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    needs: build
+    needs: [build, vuln]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
