@@ -3,10 +3,12 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -192,6 +194,29 @@ func TestReadyReinjectsOnPodRecreation(t *testing.T) {
 	}
 }
 
+// TestReadyReinjectsOnNewSandboxRefWithoutPodIP: a backend without pod IPs
+// (out-of-tree, e.g. Substrate) moving the app to a new sandbox re-injects;
+// an unchanged ref is a no-op.
+func TestReadyReinjectsOnNewSandboxRefWithoutPodIP(t *testing.T) {
+	for _, tc := range []struct {
+		newRef string
+		want   vibedv1.Phase
+	}{{"vibed-apps/x-bbbbbbbbbb", vibedv1.PhaseStarting}, {"vibed-apps/x-aaaaaaaaaa", vibedv1.PhaseReady}} {
+		app := validApp("ipless")
+		app.Status = vibedv1.VibedAppStatus{
+			Phase:       vibedv1.PhaseReady,
+			URL:         "https://z.test.example.com",
+			SandboxRef:  "vibed-apps/x-aaaaaaaaaa",
+			RouteTarget: "ingress:8080",
+		}
+		r := newReconciler(t, app, func(r *Reconciler) { r.Claimer = stubClaimer{sandboxRef: tc.newRef} })
+		got, _ := runOnce(t, r, app)
+		if got.Status.Phase != tc.want || (tc.want == vibedv1.PhaseStarting && got.Status.SandboxRef != tc.newRef) {
+			t.Errorf("ref %s: phase=%q ref=%q, want %q", tc.newRef, got.Status.Phase, got.Status.SandboxRef, tc.want)
+		}
+	}
+}
+
 // TestReadyStaysWhenPodIPUnchanged: a Ready app whose pod IP hasn't changed is
 // a true no-op (no spurious re-inject on every claim-watch wake-up).
 func TestReadyStaysWhenPodIPUnchanged(t *testing.T) {
@@ -370,6 +395,32 @@ func TestClaimingFailsWhenTemplateMissing(t *testing.T) {
 	}
 	if res.RequeueAfter != 0 {
 		t.Errorf("terminal Failed should not requeue, got %v", res.RequeueAfter)
+	}
+}
+
+// rejectingClaimer is a backend that can never run the app as specified.
+type rejectingClaimer struct{}
+
+func (rejectingClaimer) EnsureClaim(context.Context, *vibedv1.VibedApp) (bool, string, string, error) {
+	return false, "", "", fmt.Errorf("per-app egress is not supported by this backend: %w", ErrClaimRejected)
+}
+
+func (rejectingClaimer) ReleaseClaim(context.Context, *vibedv1.VibedApp) error { return nil }
+
+// TestClaimRejectedFailsTerminally: a backend error wrapping ErrClaimRejected
+// fails the app with its message instead of requeueing forever.
+func TestClaimRejectedFailsTerminally(t *testing.T) {
+	app := validApp("rejected")
+	app.Status.Phase = vibedv1.PhaseClaiming
+	r := newReconciler(t, app, func(r *Reconciler) { r.Claimer = rejectingClaimer{} })
+
+	got, res := runOnce(t, r, app)
+	if got.Status.Phase != vibedv1.PhaseFailed || res.RequeueAfter != 0 {
+		t.Fatalf("phase=%q requeue=%v, want Failed without requeue", got.Status.Phase, res.RequeueAfter)
+	}
+	c := meta.FindStatusCondition(got.Status.Conditions, ConditionReady)
+	if c == nil || c.Reason != ReasonClaimRejected || !strings.Contains(c.Message, "egress is not supported") {
+		t.Fatalf("Ready condition = %+v", c)
 	}
 }
 

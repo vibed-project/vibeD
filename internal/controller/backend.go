@@ -10,6 +10,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/vibed-project/vibeD/internal/sandboxauth"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
 
@@ -81,6 +82,43 @@ type BackendDeps struct {
 	Client client.Client
 	// PoolNamespace is where vibeD's templates and warm pools live.
 	PoolNamespace string
+
+	// AgentAuth lets a backend authenticate to vibed-agent in sandboxes
+	// that have no pod UID. Nil when the controller has no agent signing
+	// key (legacy shared-token mode).
+	AgentAuth *BackendAgentAuth
+}
+
+// BackendAgentAuth is a backend's handle on per-sandbox agent tokens. Each
+// backend gets its own, bound to its name: it can only mint for audiences
+// sandboxauth.BackendAudience(<its name>, id), never for a pod UID, a workerd
+// pod or another backend's sandboxes.
+type BackendAgentAuth struct {
+	backend string
+	mint    func(aud, act string) (string, error)
+	// PublicKeysPEM are the controller's agent public keys (current and,
+	// during rotation, next), for the sandbox's VIBED_AGENT_PUBKEYS.
+	PublicKeysPEM []byte
+}
+
+// NewBackendAgentAuth binds mint to backend. Used by the controller
+// bootstrap; tests may call it directly.
+func NewBackendAgentAuth(backend string, mint func(aud, act string) (string, error), publicKeysPEM []byte) *BackendAgentAuth {
+	return &BackendAgentAuth{backend: backend, mint: mint, PublicKeysPEM: publicKeysPEM}
+}
+
+// Audience is the value to set as the sandbox agent's VIBED_POD_UID.
+func (a *BackendAgentAuth) Audience(id string) string {
+	return sandboxauth.BackendAudience(a.backend, id)
+}
+
+// Mint returns a token for act (sandboxauth.ActInject, ...) on the sandbox
+// whose agent was started with VIBED_POD_UID = Audience(id).
+func (a *BackendAgentAuth) Mint(id, act string) (string, error) {
+	if id == "" {
+		return "", errors.New("controller: backend agent token needs a sandbox id")
+	}
+	return a.mint(a.Audience(id), act)
 }
 
 // BackendFactory builds a backend at controller startup.
@@ -146,7 +184,12 @@ func BuildBackends(deps BackendDeps) (map[string]Backend, error) {
 
 	out := make(map[string]Backend, len(factories))
 	for n, f := range factories {
-		b, err := f(deps)
+		d := deps
+		if deps.AgentAuth != nil {
+			// Rebind to this backend's name so it can't mint for others.
+			d.AgentAuth = NewBackendAgentAuth(n, deps.AgentAuth.mint, deps.AgentAuth.PublicKeysPEM)
+		}
+		b, err := f(d)
 		if err != nil {
 			return nil, fmt.Errorf("build runtime backend %q: %w", n, err)
 		}

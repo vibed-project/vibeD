@@ -41,6 +41,26 @@ func NewJWTAuth(self, pubkeysDir string, logger *slog.Logger) (*JWTAuth, error) 
 	}, logger), nil
 }
 
+// NewJWTAuthPEM is NewJWTAuth with the public keys given as PEM (the
+// VIBED_AGENT_PUBKEYS env var) instead of a mounted dir, for sandboxes that
+// can't mount files, such as Substrate actors whose definition is a template.
+// The keys are fixed for the agent's lifetime: rotating them means a new
+// template. They are public, so carrying them in env (and in a snapshot) is
+// fine.
+func NewJWTAuthPEM(self string, pemKeys []byte, logger *slog.Logger) (*JWTAuth, error) {
+	if self == "" {
+		return nil, errors.New("jwt agent auth needs the sandbox identity (VIBED_POD_UID) but it is empty")
+	}
+	keys, err := sandboxauth.ParsePublicKeysPEM(pemKeys)
+	if err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("VIBED_AGENT_PUBKEYS holds no public keys")
+	}
+	return newJWTAuth(sandboxauth.NewVerifier(self), func() ([]ed25519.PublicKey, error) { return keys, nil }, logger), nil
+}
+
 func newJWTAuth(v *sandboxauth.Verifier, load func() ([]ed25519.PublicKey, error), logger *slog.Logger) *JWTAuth {
 	if logger == nil {
 		logger = slog.Default()

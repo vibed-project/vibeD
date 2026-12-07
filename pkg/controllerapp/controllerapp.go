@@ -174,9 +174,33 @@ func Main() {
 	// Plugin runtime backends compiled into this build (pkg/plugin
 	// RegisterRuntimeBackend), and the lane mapping that selects them. Both
 	// fail startup on a mistake rather than failing apps later.
+	// The agent signing key is loaded before the backends are built, so
+	// plugin backends can mint per-sandbox agent tokens too.
+	var agentSigner *sandboxauth.Signer
+	var agentPubKeys []ed25519.PublicKey
+	var backendAuth *controller.BackendAgentAuth
+	if agentSigningKey != "" {
+		signer, pubKeys, err := loadAgentSigningKeys(context.Background(), agentSigningKey, agentSigningKeyNext)
+		if err != nil {
+			fatal(logger, "agent signing key", err)
+		}
+		agentSigner, agentPubKeys = signer, pubKeys
+		var pemKeys []byte
+		for _, k := range pubKeys {
+			b, err := sandboxauth.MarshalPublicKeyPEM(k)
+			if err != nil {
+				fatal(logger, "agent public keys", err)
+			}
+			pemKeys = append(pemKeys, b...)
+		}
+		backendAuth = controller.NewBackendAgentAuth("", func(aud, act string) (string, error) {
+			return signer.Mint(aud, act, sandboxauth.MaxTTL)
+		}, pemKeys)
+	}
 	backends, err := controller.BuildBackends(controller.BackendDeps{
 		Client:        mgr.GetClient(),
 		PoolNamespace: poolNamespace,
+		AgentAuth:     backendAuth,
 	})
 	if err != nil {
 		fatal(logger, "runtime backends", err)
@@ -193,23 +217,18 @@ func Main() {
 	// pod first: jwt pods get a token bound to their UID and the action, older
 	// pods the shared token. Without one, the shared token is sent as before.
 	var injectCreds controller.AgentCredentials = controller.StaticAgentToken(agentToken)
-	var agentSigner *sandboxauth.Signer
 	if workerdAuth != "legacy" && workerdAuth != "jwt" {
 		fatal(logger, "flags", fmt.Errorf("--workerd-auth must be legacy or jwt, got %q", workerdAuth))
 	}
 	if workerdAuth == "jwt" && agentSigningKey == "" {
 		fatal(logger, "flags", fmt.Errorf("--workerd-auth=jwt needs --agent-signing-key"))
 	}
-	if agentSigningKey != "" {
-		signer, pubKeys, err := loadAgentSigningKeys(context.Background(), agentSigningKey, agentSigningKeyNext)
-		if err != nil {
-			fatal(logger, "agent signing key", err)
-		}
+	if agentSigner != nil {
+		signer, pubKeys := agentSigner, agentPubKeys
 		if err := controller.IndexPodIP(context.Background(), mgr.GetFieldIndexer()); err != nil {
 			fatal(logger, "pod IP index", err)
 		}
 		controller.RegisterAgentAuthMetrics()
-		agentSigner = signer
 		injectCreds = &controller.PerSandboxCredentials{
 			Pods:   mgr.GetClient(),
 			Signer: signer,

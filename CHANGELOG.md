@@ -15,6 +15,12 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   Ready could hit a closed port.
 - The controller reconciles an app as soon as its background inject
   finishes, instead of on its next requeue (which backs off to a minute).
+- Runtime backend plugins get the seams an out-of-tree backend needs:
+  per-sandbox agent tokens (`RuntimeBackendDeps.AgentAuth`, and
+  `VIBED_AGENT_PUBKEYS` for agents without a key mount), `pkg/agentclient`
+  (custom dialer, `ForApp`), `plugin.ErrRuntimeBackendRejected` to fail an
+  app instead of retrying, inline `binaryFiles` on `/inject`, and re-inject
+  when a backend moves an app to a new `sandboxRef`. See "Runtime backends".
 
 - Releases are signed with Sigstore cosign (keyless): every image (the
   multi-arch index and each platform image, by digest), the Helm chart in
