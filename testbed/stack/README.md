@@ -12,6 +12,11 @@ never collide.
 
 - podman (machine running, at least 20 GB free in the podman machine), kind, kubectl, helm, jq and
   [Tilt](https://tilt.dev). No host Go or Rust: every image builds in podman.
+- Linux with rootless podman: deployed apps are served on host port 80, which a
+  rootless user can't bind by default. Allow it until the next reboot with
+  `sudo sysctl net.ipv4.ip_unprivileged_port_start=80` (or persist it in
+  `/etc/sysctl.d/`). `stack.sh` runs kind in a systemd user scope with
+  `Delegate=yes`, which [kind's rootless mode](https://kind.sigs.k8s.io/docs/user/rootless/) needs.
 - The sibling projects checked out next to this repository:
 
   ```
