@@ -27,7 +27,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -o /vibed-agent ./cmd/vibed-agent
 
 # Stage 2: Amazon Linux 2023 with the major runtimes.
-FROM amazonlinux:2023.12.20261120.0
+FROM amazonlinux:2023.12.20261127.0
 ARG TARGETARCH
 
 # Single dnf transaction so the image has one big layer instead of many.
