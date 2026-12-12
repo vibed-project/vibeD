@@ -14,7 +14,7 @@ RUNNER_BASE_IMAGE := localhost/vibed-template-base-al2023:dev
 # Code generation
 CONTROLLER_GEN_VERSION := v0.18.0
 CONTROLLER_GEN := $(shell pwd)/bin/controller-gen
-OAPI_CODEGEN_VERSION := v2.4.1
+OAPI_CODEGEN_VERSION := v2.9.0
 OAPI_CODEGEN := $(shell pwd)/bin/oapi-codegen
 
 # Testbed paths (cluster + shared-infra helm charts)
