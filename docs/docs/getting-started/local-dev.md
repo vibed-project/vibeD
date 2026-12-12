@@ -98,3 +98,15 @@ bash testbed/kind-cluster/teardown.sh
 ```
 
 This deletes the kind cluster and everything in it: control plane, warm pools, deployed apps, observability. Bring it back with `make dev`.
+
+## The whole stack, with a demo
+
+To run vibeD together with [routeD](https://github.com/vibed-project/routeD), [mindD](https://github.com/vibed-project/mindD) and [hiveD](https://github.com/vibed-project/hiveD), for cross-project testing or to show the stack to someone, use the Tilt setup in `testbed/stack/`:
+
+```bash
+make stack-up     # kind cluster "vibed-stack" + tilt up, built from your checkouts
+make stack-demo   # guided demo across all four projects
+make stack-down
+```
+
+It needs [Tilt](https://tilt.dev) and the sibling repositories checked out next to this one (or `STACK_SRC` pointing at them). It runs on its own cluster with vibeD on port 8800, so it coexists with `make dev`. See [`testbed/stack/README.md`](https://github.com/vibed-project/vibeD/tree/main/testbed/stack) for ports, options and what the demo shows.

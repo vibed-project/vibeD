@@ -1,0 +1,40 @@
+# Mock OpenAI-compatible gateway that routeD forwards to (a copy of
+# routeD/test/e2e/mockgateway.yaml with a namespace). It answers every chat
+# completion with a canned reply and records what it received, which is how
+# the demo shows the model rewrite: GET /_control/requests.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: routed
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: routed-mockgateway
+  namespace: routed
+  labels: { app: routed-mockgateway }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: routed-mockgateway }
+  template:
+    metadata:
+      labels: { app: routed-mockgateway }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: mock
+          image: localhost/routed-mockgateway
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 4000, name: http }]
+          readinessProbe: { httpGet: { path: /healthz, port: http } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: routed-mockgateway
+  namespace: routed
+spec:
+  selector: { app: routed-mockgateway }
+  ports: [{ port: 4000, targetPort: http, name: http }]

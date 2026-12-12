@@ -1,0 +1,121 @@
+# hiveD for the local stack: the Keeper (control plane API) plus Postgres.
+#
+# hiveD has no Helm chart; this mirrors hiveD/deploy/compose/docker-compose.yaml.
+# The Keeper runs without an executor: hiveD's only executor today is
+# local-docker, which needs a Docker/Podman socket a kind node doesn't have.
+# So Colonies, Agents and Runs are stored and listed, but Runs stay PENDING.
+# Insecure dev auth is on (no tokens), exactly like the compose stack.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hived
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: hived-postgres
+  namespace: hived
+# Dev-only credentials. Deliberately not "hived": Tilt scrubs Secret values
+# from its logs, and a value of "hived" would mask every mention of hiveD.
+stringData:
+  POSTGRES_USER: keeperdb
+  POSTGRES_PASSWORD: keeperdb-dev-only
+  POSTGRES_DB: keeperdb
+  HIVED_PG_DSN: postgres://keeperdb:keeperdb-dev-only@hived-postgres:5432/keeperdb?sslmode=disable
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hived-postgres
+  namespace: hived
+spec:
+  serviceName: hived-postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: hived-postgres }
+  template:
+    metadata:
+      labels: { app: hived-postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:16-alpine
+          envFrom:
+            - secretRef: { name: hived-postgres }
+          env:
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports:
+            - { containerPort: 5432, name: pg }
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "keeperdb", "-d", "keeperdb"] }
+            periodSeconds: 2
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hived-postgres
+  namespace: hived
+spec:
+  selector: { app: hived-postgres }
+  ports:
+    - { port: 5432, targetPort: pg, name: pg }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hived-keeper
+  namespace: hived
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: hived-keeper }
+  template:
+    metadata:
+      labels: { app: hived-keeper }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: keeper
+          image: localhost/hived-keeper
+          imagePullPolicy: IfNotPresent
+          args: ["serve"]
+          env:
+            - name: HIVED_PG_DSN
+              valueFrom: { secretKeyRef: { name: hived-postgres, key: HIVED_PG_DSN } }
+            - { name: HIVED_AUTO_MIGRATE, value: "true" }
+            - { name: HIVED_INSECURE_DEV_AUTH, value: "true" }
+            - { name: HIVED_HIVE_NAME, value: "stack" }
+            - { name: HIVED_LOG_FORMAT, value: "text" }
+          ports:
+            - { containerPort: 8080, name: http }
+            - { containerPort: 9090, name: metrics }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hived-keeper
+  namespace: hived
+spec:
+  selector: { app: hived-keeper }
+  ports:
+    - { port: 8080, targetPort: http, name: http }
+    - { port: 9090, targetPort: metrics, name: metrics }
