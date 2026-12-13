@@ -4,7 +4,7 @@ sidebar_position: 5
 
 # Custom Base Images (BYO)
 
-vibeD ships a base image per language slot (`node-24`, `python-313`, `go-123`, `base-al2023`, `static-nginx`). You can replace any of them with **your own** image (for example a hardened, CVE-scanned, or internally-blessed base), point vibeD at it, and vibeD will **validate** it before routing real traffic to it.
+vibeD ships a base image per language slot (`node-24`, `python-313`, `go-123`, `base-al2023`, `static`). You can replace any of them with **your own** image (for example a hardened, CVE-scanned, or internally-blessed base), point vibeD at it, and vibeD will **validate** it before routing real traffic to it.
 
 You don't add new *languages* this way; you swap the image that backs an existing language slot. The classifier still routes (e.g.) Node apps to the `node-24` slot; your image just *is* `node-24` now.
 

@@ -53,7 +53,7 @@ Pass Tilt arguments through `stack.sh`:
 
 ```bash
 testbed/stack/stack.sh up -- --prebuilt routed,mindd,hived   # use released images, skip those builds
-testbed/stack/stack.sh up -- --pools static-nginx            # fewer warm pools, faster start
+testbed/stack/stack.sh up -- --pools static                  # fewer warm pools, faster start
 testbed/stack/stack.sh up -- --parallel 2                    # two image builds at once
 ```
 
@@ -70,7 +70,7 @@ It takes about a minute and runs one step per project (each is also its own butt
 1. **routeD** routes the same `model: auto` request four ways: plain, tagged as personal data, a prompt injection (blocked), and personal data with a forged tier hint (ignored).
 2. **mindD** shows capability tokens: read/write, read-only, another tenant and another namespace.
 3. **hiveD** applies a Colony, an Agent and an AgentVersion and starts a Run.
-4. **vibeD** deploys a web page with the results to a warm `static-nginx` sandbox and prints its URL.
+4. **vibeD** deploys a web page with the results to a warm `static` sandbox and prints its URL.
 
 Running it again redeploys the same app. For a live agent demo afterwards, point an MCP client at `http://localhost:8800/mcp` (see [First deployment](../getting-started/first-deployment.md), with port 8800 instead of 8080).
 

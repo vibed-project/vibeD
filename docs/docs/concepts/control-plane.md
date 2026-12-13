@@ -47,7 +47,7 @@ Two side branches run before the main phase switch:
 - **Spec validation**: `spec.source` must set exactly one of `tarballRef` or `gitRef`, and `spec.runtime.lane` is required. A validation failure sets `SourceValid=False` and moves the app to `Failed` until the user fixes the spec.
 - **Suspend/restore**: `spec.suspended` is the declarative toggle. Setting it releases the backing compute (the `SandboxClaim`, or the workerd worker) and parks the app in `Suspended`; clearing it re-enters the claim machine.
 
-The **workerd fast lane** collapses the whole lifecycle into one step: there is no warm-pool claim or agent, so the loader deploys the script directly and a successful deploy is immediately `Ready`. While `Ready`, the controller checks the worker is still loaded every `--workerd-resync-interval` and redeploys it if not (see [Self-healing](#self-healing)). The state machine below describes the **general lane** (and the static-nginx fast lane, which still runs on a sandbox pod).
+The **workerd fast lane** collapses the whole lifecycle into one step: there is no warm-pool claim or agent, so the loader deploys the script directly and a successful deploy is immediately `Ready`. While `Ready`, the controller checks the worker is still loaded every `--workerd-resync-interval` and redeploys it if not (see [Self-healing](#self-healing)). The state machine below describes the **general lane** (and the static fast lane, which still runs on a sandbox pod).
 
 ## Self-healing
 

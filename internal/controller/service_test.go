@@ -46,7 +46,7 @@ func boundClaim(app *vibedv1.VibedApp, sandboxName string) *unstructured.Unstruc
 // caller.
 func TestEnsureServiceCreatesWithClaimSelector(t *testing.T) {
 	app := validApp("svc-app")
-	claim := boundClaim(app, "static-nginx-n87dn")
+	claim := boundClaim(app, "static-n87dn")
 	c := fake.NewClientBuilder().WithScheme(serviceScheme(t)).WithObjects(app, claim).Build()
 	m := &K8sServiceManager{Client: c, AppPort: 8080}
 
@@ -65,7 +65,7 @@ func TestEnsureServiceCreatesWithClaimSelector(t *testing.T) {
 	if err := c.Get(context.Background(), types.NamespacedName{Name: wantName, Namespace: "default"}, &svc); err != nil {
 		t.Fatalf("get service: %v", err)
 	}
-	wantHash := sandboxNameHash("static-nginx-n87dn")
+	wantHash := sandboxNameHash("static-n87dn")
 	if svc.Spec.Selector["agents.x-k8s.io/sandbox-name-hash"] != wantHash {
 		t.Errorf("selector = %v want agents.x-k8s.io/sandbox-name-hash=%s", svc.Spec.Selector, wantHash)
 	}

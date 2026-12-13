@@ -250,7 +250,9 @@ func (s *Service) Deploy(ctx context.Context, req Request) (*Result, error) {
 
 	// Classify (unless both lane + template are overridden).
 	lane := req.LaneOverride
-	template := req.TemplateOverride
+	// A deprecated template name in an explicit override is stored as its
+	// current name, so new apps never record the alias.
+	template := vibedv1.CanonicalTemplate(req.TemplateOverride)
 	if lane == "" || template == "" {
 		src, oerr := openSource()
 		if oerr != nil {

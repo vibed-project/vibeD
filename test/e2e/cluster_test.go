@@ -225,9 +225,9 @@ func TestClusterDeployReachesReady(t *testing.T) {
 	const name = "e2e-static"
 	c := k8sClient(t)
 
-	// Don't race the validator's warm-up pass: wait for the static-nginx slot
-	// to be marked valid before deploying, else the claim gate fails the app.
-	waitTemplateValid(t, c, "static-nginx", 3*time.Minute)
+	// Don't race the validator's warm-up pass: wait for the static slot to be
+	// marked valid before deploying, else the claim gate fails the app.
+	waitTemplateValid(t, c, "static", 3*time.Minute)
 
 	deployApp(t, base, name, map[string]string{"index.html": "<!doctype html><h1>cluster e2e</h1>"})
 	t.Cleanup(func() { deleteApp(base, name) })
@@ -243,7 +243,7 @@ func TestClusterDeployReachesReady(t *testing.T) {
 }
 
 // TestClusterInvalidImageIsGated exercises bring-your-own validation: the e2e
-// install points the node-24 slot at the static-nginx image (declares language
+// install points the node-24 slot at the static template image (declares language
 // "static", not "node"). The validator must record node-24 invalid, and a Node
 // deploy (which the classifier routes to node-24) must be hard-gated to Failed
 // with TemplateInvalid rather than running on the wrong-language image.

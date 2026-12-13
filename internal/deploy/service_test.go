@@ -182,7 +182,7 @@ func TestDeployAndDeleteRecordMetrics(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&vibedv1.VibedApp{}).Build()
 	svc := newService(c, newFakeStore())
 	svc.Metrics = metrics.New()
-	const tmpl = "static-nginx" // index.html classifies to the static fast lane
+	const tmpl = "static" // index.html classifies to the static fast lane
 
 	deploysBefore := testutil.ToFloat64(svc.Metrics.DeploysTotal.WithLabelValues("success", tmpl))
 	activeBefore := testutil.ToFloat64(svc.Metrics.ArtifactsActive.WithLabelValues(tmpl))
@@ -345,6 +345,31 @@ func TestDeployHonorsOverride(t *testing.T) {
 	_ = c.Get(context.Background(), types.NamespacedName{Name: "override", Namespace: "vibed-apps"}, app)
 	if app.Spec.Runtime.Template != "base-al2023" || app.Spec.Runtime.Lane != vibedv1.LaneGeneral {
 		t.Errorf("override not honored: lane=%q template=%q", app.Spec.Runtime.Lane, app.Spec.Runtime.Template)
+	}
+}
+
+// TestDeployResolvesDeprecatedTemplateOverride: an explicit override naming
+// the deprecated static-nginx template is stored as "static", the pool that
+// exists now.
+func TestDeployResolvesDeprecatedTemplateOverride(t *testing.T) {
+	s := newScheme(t)
+	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&vibedv1.VibedApp{}).Build()
+	svc := newService(c, newFakeStore())
+	markReady(c, "legacy-override", "vibed-apps", 20*time.Millisecond)
+
+	if _, err := svc.Deploy(context.Background(), Request{
+		Name:             "legacy-override",
+		Owner:            "carol@example.com",
+		Tarball:          bytes.NewReader(gzTarball(t, map[string]string{"index.html": "<h1>static</h1>"})),
+		LaneOverride:     vibedv1.LaneFast,
+		TemplateOverride: "static-nginx",
+	}); err != nil {
+		t.Fatalf("Deploy: %v", err)
+	}
+	app := &vibedv1.VibedApp{}
+	_ = c.Get(context.Background(), types.NamespacedName{Name: "legacy-override", Namespace: "vibed-apps"}, app)
+	if app.Spec.Runtime.Template != "static" {
+		t.Errorf("spec.runtime.template = %q, want static", app.Spec.Runtime.Template)
 	}
 }
 

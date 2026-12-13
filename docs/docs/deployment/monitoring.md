@@ -113,7 +113,7 @@ These are served on the main server's `/metrics` (:8080). The bring-your-own bas
 |-------|----------------|
 | `status` | `success`, `error` |
 | `language` | `nodejs`, `python`, `go`, `static` |
-| `target` | `sandbox`, `kubernetes` (for `vibed_deploys_total` / `vibed_artifacts_active`); the template name, e.g. `node-24`, `python-313`, `static-nginx` (for `vibed_deploy_duration_seconds`) |
+| `target` | `sandbox`, `kubernetes` (for `vibed_deploys_total` / `vibed_artifacts_active`); the template name, e.g. `node-24`, `python-313`, `static` (for `vibed_deploy_duration_seconds`) |
 | `tool` | `deploy_artifact`, `update_artifact`, `list_artifacts`, `get_artifact_status`, `get_artifact_logs`, `delete_artifact` |
 
 ## Scraping with Prometheus

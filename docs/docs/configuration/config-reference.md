@@ -377,7 +377,7 @@ warmPools:                     # one SandboxTemplate + SandboxWarmPool per templ
   python-313:   { enabled: true, lane: general, image: "...", replicas: 50 }
   go-123:       { enabled: true, lane: general, image: "...", replicas: 20 }
   base-al2023:  { enabled: true, lane: general, image: "...", replicas: 30 }
-  static-nginx: { enabled: true, lane: fast,    image: "...", replicas: 30 }
+  static:       { enabled: true, lane: fast,    image: "...", replicas: 30 }
 ```
 
 See `deploy/helm/vibed/values.yaml` for the fully-documented defaults and `values-kind.yaml` for the dev overlay. The controller takes flags (`--vibed-domain`, `--app-url-scheme`, `--app-url-port`, `--pool-namespace`, `--workerd-resync-interval`) and the router takes `--resync-interval`, which the chart wires from the values above. See [Self-healing](../concepts/control-plane.md#self-healing) for what the two resync intervals do.

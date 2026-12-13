@@ -437,12 +437,16 @@ warmPoolsEnabled: true
 #    release the way they did when each tag was pinned by hand (they sat on
 #    0.4.4 through two releases, shipping agents that predated the v0.5.1
 #    fetch/extract hardening). Give a full `repo:tag` to pin deliberately.
+#
+#    `static` serves static sites with Caddy. It was called `static-nginx`
+#    (and ran nginx) before; the chart refuses to render a `static-nginx` key,
+#    so move any overrides for it to `static`.
 warmPools:
   node-24:      { enabled: true,  lane: general, image: "ghcr.io/vibed-project/vibed-runner-node",         replicas: 5, resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } } }
   python-313:   { enabled: true,  lane: general, image: "ghcr.io/vibed-project/vibed-runner-python",       replicas: 5, resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } } }
   go-123:       { enabled: true,  lane: general, image: "ghcr.io/vibed-project/vibed-template-go-123",     replicas: 5, resources: { requests: { cpu: 200m, memory: 256Mi }, limits: { cpu: "1", memory: 768Mi } } }
   base-al2023:  { enabled: true,  lane: general, image: "ghcr.io/vibed-project/vibed-template-base-al2023", replicas: 5, resources: { requests: { cpu: 250m, memory: 256Mi }, limits: { cpu: "1", memory: 1Gi } } }
-  static-nginx: { enabled: true,  lane: fast,    image: "ghcr.io/vibed-project/vibed-template-static-nginx", replicas: 5, resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { cpu: 200m, memory: 128Mi } } }
+  static:       { enabled: true,  lane: fast,    image: "ghcr.io/vibed-project/vibed-template-static",     replicas: 5, resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { cpu: 200m, memory: 128Mi } } }
 
 config:
   server:

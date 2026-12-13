@@ -36,7 +36,7 @@ spec:
 status:
   phase: Ready
   url: https://6fcr8uffk2pd.example.com
-  sandboxRef: static-nginx-h7kzp    # the bound agent-sandbox Sandbox
+  sandboxRef: static-h7kzp          # the bound agent-sandbox Sandbox
   podIP: 10.244.0.42                # bound pod IP (for probe/inject, not routing)
   routeTarget: vibed-app-6fcr8uffk2pd.vibed-apps.svc.cluster.local:8080
   lastDeployedAt: 2026-05-22T10:47:23Z
@@ -54,7 +54,7 @@ The app's public URL is derived from a stable 12-character label hashed from `na
 | `source.tarballRef` | string | S3 URL of the gzipped source tarball. |
 | `source.gitRef` | string | Git URL + commit, used instead of a tarball. |
 | `runtime.lane` | `fast` \| `general` | Runtime track. The classifier picks this; user override is rare. |
-| `runtime.template` | string | Prebaked template (e.g. `node-24`, `python-313`, `static-nginx`). Empty falls back to the classifier default for the lane. |
+| `runtime.template` | string | Prebaked template (e.g. `node-24`, `python-313`, `static`). Empty falls back to the classifier default for the lane. `static-nginx` is a deprecated alias for `static`. |
 | `runtime.entrypoint` | string | Overrides the autodetected start command in `vibed-agent`. |
 | `runtime.env` | `[]{name,value}` | Environment variables exposed to the user process. |
 | `egress.allowedHosts` | `[]string` | Destination hostnames the app may reach. A leading `*.` matches one or more leading labels (`*.example.com` matches `a.example.com`). Empty means the app can reach **no** external hosts. |

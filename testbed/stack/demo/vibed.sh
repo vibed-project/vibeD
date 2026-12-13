@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # vibeD: publish the results of the other demo steps as a website.
 # The page is plain static HTML: vibeD's classifier puts it on the fast lane
-# (static-nginx warm pool), a pre-warmed sandbox is claimed, the source is
+# (static warm pool), a pre-warmed sandbox is claimed, the source is
 # injected and Caddy routes http://<label>.localhost to it.
 source "$(dirname "$0")/lib.sh"
 

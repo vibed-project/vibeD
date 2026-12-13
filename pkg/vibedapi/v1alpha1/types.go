@@ -16,7 +16,7 @@ import (
 type Lane string
 
 const (
-	// LaneFast is workerd + static nginx: V8 isolates / static serving for
+	// LaneFast is workerd + static sites: V8 isolates / static serving for
 	// trusted-language workloads (Spin/WASM is planned, not yet shipped).
 	LaneFast Lane = "fast"
 	// LaneGeneral is Kata+Firecracker microVM isolation for arbitrary code.
@@ -141,8 +141,8 @@ type Runtime struct {
 	Lane Lane `json:"lane"`
 
 	// Template names the prebaked template (e.g. node-24, python-313,
-	// static-nginx). Empty falls back to the classifier's default for the
-	// lane.
+	// static). Empty falls back to the classifier's default for the lane.
+	// The deprecated name static-nginx is accepted as an alias for static.
 	Template string `json:"template,omitempty"`
 
 	// Entrypoint overrides the autodetected start command in vibed-agent.

@@ -176,8 +176,8 @@ spec:
                   template:
                     description: |-
                       Template names the prebaked template (e.g. node-24, python-313,
-                      static-nginx). Empty falls back to the classifier's default for the
-                      lane.
+                      static). Empty falls back to the classifier's default for the lane.
+                      The deprecated name static-nginx is accepted as an alias for static.
                     type: string
                 required:
                 - lane

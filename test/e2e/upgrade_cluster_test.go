@@ -15,6 +15,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/vibed-project/vibeD/crds"
 	"github.com/vibed-project/vibeD/internal/crdupgrade"
+	"github.com/vibed-project/vibeD/internal/templatevalidate"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
 
@@ -94,7 +96,8 @@ func TestClusterUpgrade(t *testing.T) {
 func upgradeDeploy(t *testing.T, stateFile string) {
 	base := requireServer(t)
 	c := k8sClient(t)
-	waitTemplateValid(t, c, "static-nginx", 4*time.Minute)
+	// The previous release may still name the static pool "static-nginx".
+	waitTemplateValid(t, c, staticSlot(t, c), 4*time.Minute)
 
 	var st upgradeState
 	if drift := crdDrift(t, c); len(drift) > 0 {
@@ -194,6 +197,22 @@ func upgradeVerify(t *testing.T, stateFile string) {
 			deleteApp(base, a.Name)
 		}
 	})
+}
+
+// staticSlot is the name of the installed static-site pool: "static", or
+// "static-nginx" on a release from before the rename.
+func staticSlot(t *testing.T, c client.Client) string {
+	t.Helper()
+	tmpl := &unstructured.Unstructured{}
+	tmpl.SetGroupVersionKind(templatevalidate.SandboxTemplateGVK)
+	err := c.Get(context.Background(), types.NamespacedName{Name: vibedv1.TemplateStatic, Namespace: appsNamespace}, tmpl)
+	if err == nil {
+		return vibedv1.TemplateStatic
+	}
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("get SandboxTemplate %s: %v", vibedv1.TemplateStatic, err)
+	}
+	return vibedv1.TemplateStaticNginx
 }
 
 // snapshotApp records the identity of what serves app: its generation,

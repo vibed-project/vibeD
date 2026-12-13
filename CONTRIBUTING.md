@@ -101,7 +101,7 @@ and regenerate in the same commit.
 
 `make dev` stands up a complete local environment: it bootstraps a Kind
 cluster, installs agent-sandbox and the testbed dependencies, builds and loads
-the vibed / controller / router / static-nginx images, and helm-installs vibeD
+the vibed / controller / router / static images, and helm-installs vibeD
 with the dev overlay.
 
 ```bash
@@ -113,7 +113,7 @@ make teardown       # Delete the Kind cluster
 When `make dev` finishes, the dashboard is at `http://localhost:8080/` and
 deployed apps are reachable at `http://<id>.localhost/` — Kind's port mappings
 bridge the host ports, so no `kubectl port-forward` is needed. The dev install
-enables only the `static-nginx` warm pool; enable the others with
+enables only the `static` warm pool; enable the others with
 `make enable-python-pool` or `make enable-node-pool`.
 
 ## Documentation

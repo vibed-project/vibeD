@@ -63,7 +63,9 @@ type SandboxClaimer struct {
 // EnsureClaim creates the SandboxClaim if it doesn't exist, reads its
 // status, and returns the binding state.
 func (c *SandboxClaimer) EnsureClaim(ctx context.Context, app *vibedv1.VibedApp) (bool, string, string, error) {
-	template := app.Spec.Runtime.Template
+	// Resolve a deprecated name (static-nginx → static): apps created before
+	// the rename keep it in their spec, and only the new pool exists.
+	template := vibedv1.CanonicalTemplate(app.Spec.Runtime.Template)
 	if template == "" {
 		return false, "", "", fmt.Errorf("VibedApp %s/%s: spec.runtime.template is required to claim", app.Namespace, app.Name)
 	}
