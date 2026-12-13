@@ -84,12 +84,30 @@ vibed validate-images
 # node-24   yes    your-registry/hardened-node...     node
 ```
 
+`VALID` is `yes`, `NO` for a recorded failure, or `pending` for a slot that has no `Ready` pool pod to check yet.
+
 or the raw status / metric:
 
 ```bash
 kubectl get configmap vibed-template-validation -n vibed-apps -o jsonpath='{.data.node-24}'
 # {"template":"node-24","image":"...","language":"node","valid":true,"checkedAt":"..."}
 # Prometheus (controller :8081): vibed_template_validation{template="node-24",result="invalid"}
+```
+
+The metric's `result` label is `valid`, `pending` or `invalid`.
+
+## Strict mode
+
+By default a slot that is not validated yet is allowed through. Set `templateValidation.strict: true` (the controller's `--template-validation-strict` flag) for production clusters where deploys must never run ahead of validation. In strict mode:
+
+- An app whose slot has no valid recorded result waits in `Claiming` with a `TemplateValidationPending` condition instead of starting.
+- A valid result only counts while the live warm-pool pod runs the image that was validated (compared by resolved image ID), so re-pushing a mutable tag holds new claims until the slot is re-validated.
+
+Waiting is never terminal: the app proceeds as soon as the slot is validated. Only a recorded failure fails an app (`TemplateInvalid`).
+
+```yaml
+templateValidation:
+  strict: true
 ```
 
 ## Deactivating default images

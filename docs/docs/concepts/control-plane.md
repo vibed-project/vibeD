@@ -75,15 +75,15 @@ Ready/Claiming/Starting ──(spec.suspended)──▶ Suspended ──(clear)�
 
 1. **`Pending` → `Claiming`.** Set `Ready=False` with reason `Claiming` and requeue.
 
-2. **`Claiming` → `Starting`.** The controller hard-gates on base-image validation (`Gate.Allowed`), then calls `Claimer.EnsureClaim`, which creates or reads the app's `SandboxClaim` against the warm pool. `EnsureClaim` is idempotent and returns `bound`:
+2. **`Claiming` → `Starting`.** The controller checks base-image validation (`Gate.Check`): a recorded failure fails the app with `TemplateInvalid`, and a slot whose validity is not known yet either proceeds (default) or, in strict mode, keeps the app in `Claiming` with `TemplateValidationPending` until the slot is validated. It then calls `Claimer.EnsureClaim`, which creates or reads the app's `SandboxClaim` against the warm pool. `EnsureClaim` is idempotent and returns `bound`:
    - `bound == false` is a normal outcome: the claim exists but no pod is bound yet. Stay in `Claiming`; the `SandboxClaim` watch wakes the loop when a pod binds, with a periodic requeue as a backstop.
    - `bound == true` records `status.sandboxRef` and `status.podIP` and advances to `Starting`.
 
 3. **`Starting` → `Ready`.** Reached the bound pod's IP:
    - **Probe the agent** at `podIP:9000` via `AgentProbe.IsReady`. Unreachable → `AgentUnreachable`; reachable-but-not-listening → requeue.
-   - **Inject source** via `Injector.Inject`: the controller POSTs the source URL to `vibed-agent`, which pulls the tarball into `/workspace` and starts the user process. Idempotent: re-injecting on a requeue replaces the running process.
+   - **Inject source** via `Injector.Inject`: the controller POSTs the source URL to `vibed-agent`, which pulls the tarball into `/workspace` and starts the user process. The agent answers only once the process accepts connections on its port (it waits up to 30 seconds, and stops waiting early if the process exits), so `Ready` means the app is listening. Idempotent: re-injecting on a requeue replaces the running process.
    - **Create the per-app Service** via `Services.EnsureService`, which returns a stable upstream (`RouteTarget`). The Service re-selects the bound pod across restarts, so the route survives pod-IP churn.
-   - **Publish the route** via `Router.Publish`, which computes the app's URL from a stable hash of `namespace/name` (no side effects). Set `status.url`, `status.lastDeployedAt`, `Ready=True` (`Running`), and move to `Ready`. `vibed-router` observes the `Ready` status out-of-band and programs the actual Caddy route.
+   - **Publish the route** via `Router.Publish`, which computes the app's URL from a stable hash of `namespace/name` (no side effects). Set `status.url`, `status.lastDeployedAt`, `Ready=True` (`Running`), and move to `Ready`. `vibed-router` observes the `Ready` status out-of-band and programs the actual Caddy route. An app that has served before (`status.lastDeployedAt` is set) keeps its route while it is back in `Starting` for a redeploy or a replaced sandbox, so it stays reachable; only a first deploy or a suspend has no route.
 
 4. **`Ready` → `Starting` (self-heal).** On every `Ready` reconcile the controller re-checks the claim. If agent-sandbox rebound a **replacement pod** (new `podIP`), the fresh workspace lost the injected source, so the app drops back to `Starting` to re-probe and re-inject. The per-app Service already follows the new pod, so the route stays valid and the app self-heals.
 
@@ -105,6 +105,7 @@ Main condition reasons:
 | `Running` | `Ready=True` | User process listening; route published. |
 | `SourceMissing` | `SourceValid=False` | Neither `tarballRef` nor `gitRef` set. |
 | `SourceAmbiguous` | `SourceValid=False` | Both `tarballRef` and `gitRef` set. |
+| `TemplateValidationPending` | `Ready=False` | Strict mode only: the template's image is not validated yet (or changed since); the app waits in `Claiming` and is never failed for it. |
 | `ClaimFailed` | `Ready=False` | Transient error creating/reading the `SandboxClaim` (retried). |
 | `TemplateMissing` | `Ready=False` (→ `Failed`) | No warm pool backs the template; terminal. |
 | `TemplateInvalid` | `Ready=False` (→ `Failed`) | The template's base image failed validation; terminal. |
