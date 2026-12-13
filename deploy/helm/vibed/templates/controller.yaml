@@ -12,6 +12,10 @@ metadata:
   labels:
     {{- include "vibed.labels" . | nindent 4 }}
     app.kubernetes.io/component: controller
+  {{- with (.Values.controller.serviceAccount | default dict).annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -147,6 +151,16 @@ spec:
             - --workerd-namespace={{ .Release.Namespace }}
             - --workerd-auth={{ include "vibed.workerdAuthMode" . }}
             {{- end }}
+          {{- with .Values.config.storage.tarball }}
+          {{- if and (eq (.backend | default "served") "s3") .s3.credentialsSecret }}
+          # S3 credentials for the tarball store (AWS_ACCESS_KEY_ID,
+          # AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN/AWS_REGION),
+          # read by the AWS SDK default credential chain.
+          envFrom:
+            - secretRef:
+                name: {{ .s3.credentialsSecret }}
+          {{- end }}
+          {{- end }}
           env:
             - name: POD_NAMESPACE
               valueFrom:

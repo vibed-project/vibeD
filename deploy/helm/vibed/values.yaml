@@ -60,6 +60,9 @@ securityContext:
 serviceAccount:
   create: true
   name: ""
+  # -- Annotations for the API server's ServiceAccount, e.g. an IRSA role
+  #    (eks.amazonaws.com/role-arn) for the s3 tarball backend.
+  annotations: {}
 
 # === v0.3.1 data-plane topology =============================================
 
@@ -254,6 +257,10 @@ egressControl:
 # -- vibed-controller: reconciles VibedApp -> SandboxClaim / workerd.
 controller:
   enabled: true
+  serviceAccount:
+    # -- Annotations for the controller's ServiceAccount, e.g. the same IRSA
+    #    role as serviceAccount.annotations when using the s3 tarball backend.
+    annotations: {}
   replicaCount: 1
   leaderElect: true
   image:
@@ -414,6 +421,12 @@ config:
         bucket: ""
         region: ""
         presignTTL: "15m"
+        # -- Name of a Secret holding AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+        #    (optionally AWS_SESSION_TOKEN). Loaded as env vars into the API
+        #    server and the controller, which both need S3 access. Leave empty
+        #    to use a role instead (IRSA via serviceAccount.annotations and
+        #    controller.serviceAccount.annotations, or an instance profile).
+        credentialsSecret: ""
   registry:
     enabled: true
     url: "kind-registry:5000"

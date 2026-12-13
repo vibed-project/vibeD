@@ -41,6 +41,16 @@ spec:
             - "/etc/vibed/vibed.yaml"
             - "--transport"
             - "http"
+          {{- with .Values.config.storage.tarball }}
+          {{- if and (eq (.backend | default "served") "s3") .s3.credentialsSecret }}
+          # S3 credentials for the tarball store (AWS_ACCESS_KEY_ID,
+          # AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN/AWS_REGION),
+          # read by the AWS SDK default credential chain.
+          envFrom:
+            - secretRef:
+                name: {{ .s3.credentialsSecret }}
+          {{- end }}
+          {{- end }}
           {{- if .Values.auth.enabled }}
           env:
             - name: VIBED_AUTH_API_KEY

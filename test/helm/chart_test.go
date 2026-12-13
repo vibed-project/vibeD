@@ -196,3 +196,24 @@ func TestDefaultsAreSafe(t *testing.T) {
 		"failClosed: false",
 	)
 }
+
+// TestS3CredentialsWiring: with the s3 tarball backend the API server and the
+// controller both need S3 access. credentialsSecret is loaded into both pods,
+// and both ServiceAccounts take annotations (IRSA / workload identity).
+func TestS3CredentialsWiring(t *testing.T) {
+	r := helmTemplate(t,
+		"config.storage.tarball.backend=s3",
+		"config.storage.tarball.s3.bucket=b",
+		"config.storage.tarball.s3.credentialsSecret=s3creds",
+		"serviceAccount.annotations.irsa=server-role",
+		"controller.serviceAccount.annotations.irsa=controller-role",
+	)
+	if n := strings.Count(r, "name: s3creds"); n != 2 {
+		t.Errorf("credentialsSecret loaded into %d pods, want 2 (API server + controller)", n)
+	}
+	containsAll(t, "service account annotations", r, "irsa: server-role", "irsa: controller-role")
+
+	if d := helmTemplate(t); strings.Contains(d, "secretRef:\n                name: s3creds") || strings.Contains(d, "irsa:") {
+		t.Error("default render must not reference S3 credentials or annotations")
+	}
+}

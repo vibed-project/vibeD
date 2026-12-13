@@ -42,7 +42,12 @@ storage:
       presignTTL: "15m"
 ```
 
-Credentials come from the standard AWS SDK chain (env vars, IRSA, instance profile).
+Credentials come from the standard AWS SDK chain: `AWS_*` environment variables, shared config files, web identity (IRSA), or an ECS/EC2 instance role. Static `accessKey`/`secretKey` in the vibeD config take precedence when set. With the Helm chart, use one of:
+
+- **A Secret:** set `config.storage.tarball.s3.credentialsSecret` to the name of a Secret with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The chart loads it into both the API server and the controller.
+- **A role (IRSA / workload identity):** annotate both ServiceAccounts with `serviceAccount.annotations` and `controller.serviceAccount.annotations`, for example `eks.amazonaws.com/role-arn`.
+
+Earlier versions only used static keys from the config file, so the documented chain didn't apply.
 
 Because the controller does the signing, it needs the same `storage.tarball` settings and S3 credentials as the API server. It reads them from the vibeD config file passed with `--source-config`. The Helm chart mounts the release's `vibed.yaml` ConfigMap into the controller and sets that flag, so the two can't drift apart. A config change restarts the controller. If you give the API server S3 credentials some other way (environment variables, a service-account role), give the controller's pod the same. A controller started without `--source-config` hands out `served` URLs unchanged and fails `s3://` sources with a "needs the s3 tarball backend" error instead of injecting them.
 

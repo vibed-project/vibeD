@@ -10,6 +10,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
@@ -42,6 +43,26 @@ type s3Presigner interface {
 	PresignGetObject(ctx context.Context, in *s3.GetObjectInput, optFns ...func(*s3.PresignOptions)) (*v4.PresignedHTTPRequest, error)
 }
 
+// loadAWSConfig resolves credentials through the standard AWS SDK chain
+// (AWS_* env vars, shared config/credentials files, web identity / IRSA,
+// ECS and EC2 instance roles). Static accessKey/secretKey from the vibeD
+// config, when set, take precedence over the chain.
+func loadAWSConfig(ctx context.Context, cfg config.S3TarballConfig) (aws.Config, error) {
+	opts := []func(*awsconfig.LoadOptions) error{}
+	if cfg.Region != "" {
+		opts = append(opts, awsconfig.WithRegion(cfg.Region))
+	}
+	if cfg.AccessKey != "" {
+		opts = append(opts, awsconfig.WithCredentialsProvider(
+			credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, "")))
+	}
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, opts...)
+	if err != nil {
+		return aws.Config{}, fmt.Errorf("tarball s3: load AWS config: %w", err)
+	}
+	return awsCfg, nil
+}
+
 func newS3Store(cfg config.S3TarballConfig) (*s3Store, error) {
 	if cfg.Bucket == "" {
 		return nil, fmt.Errorf("tarball s3: storage.tarball.s3.bucket is required")
@@ -55,9 +76,9 @@ func newS3Store(cfg config.S3TarballConfig) (*s3Store, error) {
 		ttl = d
 	}
 
-	awsCfg := aws.Config{Region: cfg.Region}
-	if cfg.AccessKey != "" {
-		awsCfg.Credentials = credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, "")
+	awsCfg, err := loadAWSConfig(context.Background(), cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {

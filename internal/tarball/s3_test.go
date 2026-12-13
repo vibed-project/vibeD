@@ -195,3 +195,44 @@ func TestNewResolver(t *testing.T) {
 		t.Fatal("unknown backend should error")
 	}
 }
+
+// TestLoadAWSConfigCredentials: without static keys the store must use the
+// standard AWS credential chain (here: env vars), and static keys from the
+// vibeD config take precedence when set. Before, no static keys meant no
+// credentials at all, so every request to a private bucket went unsigned.
+func TestLoadAWSConfigCredentials(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "env-akid")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "env-secret")
+	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/none")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", t.TempDir()+"/none")
+
+	cases := []struct {
+		name     string
+		cfg      config.S3TarballConfig
+		wantAKID string
+	}{
+		{"chain (env)", config.S3TarballConfig{Bucket: "b", Region: "eu-central-1"}, "env-akid"},
+		{"static wins", config.S3TarballConfig{Bucket: "b", Region: "eu-central-1", AccessKey: "cfg-akid", SecretKey: "cfg-secret"}, "cfg-akid"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			awsCfg, err := loadAWSConfig(context.Background(), tc.cfg)
+			if err != nil {
+				t.Fatalf("loadAWSConfig: %v", err)
+			}
+			if awsCfg.Credentials == nil {
+				t.Fatal("no credentials provider: requests would go unsigned")
+			}
+			creds, err := awsCfg.Credentials.Retrieve(context.Background())
+			if err != nil {
+				t.Fatalf("retrieve: %v", err)
+			}
+			if creds.AccessKeyID != tc.wantAKID {
+				t.Errorf("access key = %q, want %q", creds.AccessKeyID, tc.wantAKID)
+			}
+			if awsCfg.Region != "eu-central-1" {
+				t.Errorf("region = %q", awsCfg.Region)
+			}
+		})
+	}
+}
