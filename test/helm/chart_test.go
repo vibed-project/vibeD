@@ -30,9 +30,10 @@ func chartPath(t *testing.T) string {
 	return filepath.Join(filepath.Dir(here), "..", "..", "deploy", "helm", "vibed")
 }
 
-// helmTemplate renders the chart with the given --set overrides and returns
-// the stdout. Skips the test (not fails) when `helm` isn't installed.
-func helmTemplate(t *testing.T, sets ...string) string {
+// helmRender runs `helm template` with the given --set overrides and returns
+// stdout, stderr and the command error. Skips the test (not fails) when
+// `helm` isn't installed.
+func helmRender(t *testing.T, sets ...string) (string, string, error) {
 	t.Helper()
 	helm, err := exec.LookPath("helm")
 	if err != nil {
@@ -46,10 +47,19 @@ func helmTemplate(t *testing.T, sets ...string) string {
 	cmd := exec.Command(helm, args...)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("helm template failed: %v\nstderr:\n%s", err, stderr.String())
+	err = cmd.Run()
+	return stdout.String(), stderr.String(), err
+}
+
+// helmTemplate renders the chart with the given --set overrides and returns
+// the stdout, failing the test if the render fails.
+func helmTemplate(t *testing.T, sets ...string) string {
+	t.Helper()
+	out, stderr, err := helmRender(t, sets...)
+	if err != nil {
+		t.Fatalf("helm template failed: %v\nstderr:\n%s", err, stderr)
 	}
-	return stdout.String()
+	return out
 }
 
 // containsAll asserts every want string is in render; reports the first miss
@@ -195,4 +205,53 @@ func TestDefaultsAreSafe(t *testing.T) {
 		"maxConcurrentLogStreamsPerUser: 10",
 		"failClosed: false",
 	)
+}
+
+// TestBooleanSwitchesHonourFalse pins that boolean values can be turned off
+// as well as on. `x | default true` renders true for an explicit false
+// (Sprig treats false as empty), which once made these switches impossible
+// to disable.
+func TestBooleanSwitchesHonourFalse(t *testing.T) {
+	for _, c := range []struct{ set, want string }{
+		{"config.gc.enabled=true", "gc:\n      enabled: true"},
+		{"config.gc.enabled=false", "gc:\n      enabled: false"},
+		{"templateValidation.enabled=true", "--validate-images=true"},
+		{"templateValidation.enabled=false", "--validate-images=false"},
+	} {
+		containsAll(t, c.set, helmTemplate(t, c.set), c.want)
+	}
+}
+
+// TestSquidHelperDebugOffByDefault pins that the egress helper's per-request
+// debug log (source IP and destination host of every sandbox connection) is
+// off unless egressControl.debug=true is set explicitly.
+func TestSquidHelperDebugOffByDefault(t *testing.T) {
+	const env = "VIBED_SQUID_HELPER_DEBUG"
+	for _, c := range []struct {
+		sets []string
+		want bool
+	}{
+		{[]string{"egressControl.enabled=true"}, false},
+		{[]string{"egressControl.enabled=true", "egressControl.debug=false"}, false},
+		{[]string{"egressControl.enabled=true", "egressControl.debug=true"}, true},
+	} {
+		if got := strings.Contains(helmTemplate(t, c.sets...), env); got != c.want {
+			t.Errorf("%v: %s rendered = %v, want %v", c.sets, env, got, c.want)
+		}
+	}
+}
+
+// TestCaddyReplicaCountGuard pins that the chart refuses more than one Caddy
+// replica: the router programs routes through the load-balanced Service and
+// each replica keeps its own in-memory config, so replicas would shard routes.
+func TestCaddyReplicaCountGuard(t *testing.T) {
+	_, stderr, err := helmRender(t, "caddy.replicaCount=2")
+	if err == nil {
+		t.Fatal("helm template with caddy.replicaCount=2 succeeded, want a render failure")
+	}
+	if !strings.Contains(stderr, "caddy.replicaCount must be 1") {
+		t.Errorf("render failed without the replicaCount message:\n%s", stderr)
+	}
+	helmTemplate(t, "caddy.replicaCount=1")
+	helmTemplate(t, "caddy.enabled=false", "caddy.replicaCount=2")
 }
