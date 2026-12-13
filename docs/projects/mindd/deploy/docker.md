@@ -151,5 +151,6 @@ These show up in `mindd --version`, in `mindctl ns ls`, in the Admin block's
 - The Helm chart applies `readOnlyRootFilesystem: true` and
   `runAsNonRoot: true` on top, matching the restricted Pod Security Standard.
 - The image does **not** make the sidecar safe to expose. gRPC reflection is
-  unauthenticated and the HTTP gateway has no TLS. See
+  unauthenticated unless `server.grpc.reflection: false`, and the HTTP gateway
+  has no TLS. See
   [Security](../security.md).

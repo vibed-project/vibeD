@@ -1,6 +1,6 @@
 {
-  "hived": {"repo": "vibed-project/hiveD", "ref": "origin/main", "commit": "5c8643fa95aa3ae1876a40c14f56ac6a0668c4d6"},
-  "mindd": {"repo": "vibed-project/mindD", "ref": "origin/main", "commit": "92dd0956345171649b27857791a879a5cdf3673c"},
-  "routed": {"repo": "vibed-project/routeD", "ref": "origin/main", "commit": "ecee9878eabe8dd0d6f5e414d8933e7b70da29c7"},
-  "steward": {"repo": "vibed-project/StewarD", "ref": "origin/main", "commit": "934b92de08ed999095f22f294813558c4a0208f8"}
+  "hived": {"repo": "vibed-project/hiveD", "ref": "origin/main", "commit": "98c3794870864003d294e41b5571e21359bdaff9"},
+  "mindd": {"repo": "vibed-project/mindD", "ref": "origin/main", "commit": "08d76db07136b39e55eaaf3f559e589de5a7c11b"},
+  "routed": {"repo": "vibed-project/routeD", "ref": "origin/main", "commit": "d0624ba03a8f766f6584c199bf12fd7fc0e290fe"},
+  "steward": {"repo": "vibed-project/StewarD", "ref": "origin/main", "commit": "44bf407e8f1a102f24a15af3e63adcb97b0c3d8e"}
 }

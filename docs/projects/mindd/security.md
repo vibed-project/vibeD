@@ -42,23 +42,29 @@ it. See [Helm](./deploy/helm.md).
 
 ## Scope tokens narrowly
 
-Mint tokens with fully-qualified ops (`kv.get`, `kv.put`) rather than bare
-verbs.
+Mint tokens with fully-qualified ops (`kv.get`, `kv.put`) or a block wildcard
+(`kv.*`) rather than bare verbs. A bare verb such as `get` matches that verb in
+every block that has it, including blocks added later. Ops added since v0.2.0
+(`semantic.get`, `semantic.scan`) and the cross-namespace `admin.inspect` are
+never matched by a bare verb, and `mindctl token issue` warns when it mints
+one.
 
-:::warning Bare verbs match across blocks
-Capability op matching accepts a bare verb as well as the dotted form, so a
-token minted with `--ops inspect` for the lease block **also** satisfies
-`admin.inspect`. `admin.inspect` is not namespace scoped, so that token gains
-cross-namespace introspection of every namespace the server serves. Use
-`--ops lease.inspect` instead.
-:::
+Set `auth.strict_ops: true` to reject every token that carries a bare verb. It
+is off by default so that existing tokens keep working; the default turns on at
+1.0. See [Capability tokens](./concepts/capabilities.md#strict-op-matching).
 
-The same applies to `--ops '*'`, which every example on this site uses for
-convenience. It is a development shortcut, not a production scope.
+`--ops '*'`, which every example on this site uses for convenience, is a
+development shortcut, not a production scope.
 
 Namespace patterns are enforced on **every** RPC inside each service, before
 the driver is touched, so the token's `--ns` pattern is the boundary you can
 rely on most. See [Capability tokens](./concepts/capabilities.md).
+
+Below the namespace, `key_prefixes` confines a token to one run's or one
+user's keys, so a leaked token cannot read a sibling's state. It is enforced on
+every block except `graph`, which refuses a token confined in its namespaces
+for now. See
+[Key-prefix scope](./concepts/capabilities.md#key-prefix-scope).
 
 ## Turn on tenant isolation if you are multi-tenant
 
@@ -83,9 +89,9 @@ mindD is designed to run as a co-process next to its agents, on loopback or a
 unix domain socket.
 
 :::warning gRPC reflection is unauthenticated
-The gRPC reflection service is registered unconditionally and is exempt from
-the auth interceptor, so an internet-reachable sidecar reveals its full schema
-to anonymous callers.
+The gRPC reflection service is on by default and is exempt from the auth
+interceptor, so a reachable sidecar reveals its full schema to anonymous
+callers. Set `server.grpc.reflection: false` on a shared deployment.
 :::
 
 - Bind the gRPC listener to loopback, a UDS, or a private network.
@@ -139,13 +145,13 @@ as well.
 
 | Limitation | Impact | What to do instead |
 |---|---|---|
-| Capability ops match on the bare verb. (Ops added in v0.2.0, `semantic.get` and `semantic.scan`, need a qualified grant.) | `--ops inspect` for `lease` also satisfies `admin.inspect`, which is not namespace scoped. | Mint fully-qualified ops (`lease.inspect`, not `inspect`). |
+| Capability ops still match on the bare verb for the ops that predate v0.2.0. | A token minted with `--ops get` can read in every block that has `get`. | Mint fully-qualified ops or block wildcards, and set `auth.strict_ops: true`. |
 | `tenant_isolation` defaults to `false`. | Every tenant shares one physical store; only the namespace pattern separates them. | Set `tenant_isolation: true` from the start of a multi-tenant deployment. |
 | The access log and traces carry no principal. | The observability interceptor runs above auth, so no request is attributed to a tenant, agent or token id. | Correlate at the client, or in front of the sidecar, until this is fixed. |
 | Leases compare an application-clock expiry against the database clock. | Skew between the two can expire or extend a lease. | Keep NTP running on both, and renew comfortably ahead of `expires_at`. |
 | Expired leases are never reclaimed from storage. | Rows accumulate in the `leases` table. Correctness is unaffected: expired leases are not honoured. | Prune out of band if the table grows. |
 | The check against two semantic namespaces sharing a Postgres table compares connection strings. | Two different strings for one database, or a second server on it, are not checked. | Keep table names distinct yourself. See [Semantic](./blocks/semantic.md). |
-| The gRPC reflection service is registered unconditionally and is exempt from auth. | An exposed sidecar reveals its schema to anonymous callers. | Do not expose the sidecar. Bind to loopback, UDS, or a private network. |
+| The gRPC reflection service is on by default and is exempt from auth. | An exposed sidecar reveals its schema to anonymous callers. | Set `server.grpc.reflection: false`, and do not expose the sidecar. |
 
 ## Supported versions
 

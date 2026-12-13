@@ -59,10 +59,12 @@ entries, and neither sees the other's personal entries or ledger.
 
 Shared mode does not change local mode. To set it up, see
 [Run shared mode](../guides/shared-mode.md) and
-[Deploy on Kubernetes](../guides/deploy-kubernetes.md).
+[Deploy on Kubernetes](../guides/deploy-kubernetes.md). To bring a
+local profile along, see
+[Move from local to shared mode](../guides/move-to-shared.md).
 
 ## Not in shared mode yet
 
-Several organizations per deployment, several teams per user, SPIFFE
-identities, export and deletion of your data, and automatic approval
-rules.
+Several organizations per deployment, several teams per user, several
+users per hiveD agent (planned), SPIFFE identities, and
+automatic approval rules.

@@ -80,6 +80,7 @@ server:
   grpc:
     tcp: "127.0.0.1:7777"        # default when unset or empty
     uds: "/tmp/mindd.sock"        # optional; no default
+    reflection: true              # default true; serves the schema without a token
     tls:                          # optional; UDS stays plaintext either way
       cert_file: /etc/.../server.crt
       key_file:  /etc/.../server.key
@@ -95,6 +96,7 @@ server:
 | `server.grpc.tcp` | `127.0.0.1:7777` |
 | `server.grpc.uds` | empty (no UDS listener) |
 | `server.grpc.tls` | absent (plaintext) |
+| `server.grpc.reflection` | `true` (switch off on a shared deployment) |
 | `server.http.addr` | empty (gateway disabled) |
 | `server.shutdown_timeout` | `10s` |
 
@@ -157,6 +159,7 @@ provider and no `/metrics` server. In `otlp` metrics mode there is no
 ```yaml
 auth:
   verifier: paseto                # paseto | jwt; default paseto
+  strict_ops: false               # true rejects tokens that grant a bare verb; default false until 1.0
   paseto:
     public_key_hex: "..."         # singular; back-compat
     public_key_hexes:             # rotation list; all keys are trusted
@@ -384,7 +387,7 @@ differ, so one can be encrypted while another stays plaintext. See
 
 | Section | Hot-reloadable? |
 |---|---|
-| `auth.verifier` and keys | yes |
+| `auth.verifier`, keys and `strict_ops` | yes |
 | `policy.*` | yes |
 | `observability.logging.level` | yes |
 | `server.*`, `observability.tracing`/`metrics`, `backends`, `namespaces`, `encryption`, `tenant_isolation` | restart required |

@@ -22,7 +22,8 @@ An operator drives the Keeper with the `hived` CLI and an operator token:
 `events` and `logs --follow` stream back. When a Run is created and an
 [executor is configured](./quickstart.md#running-cells), the Scheduler asks the Executor for a Cell. Today that is `local-docker`, a
 container on Docker or Podman; a vibeD Executor is designed in ADR-0003 and
-not built, which is why that edge is dashed. The Executor puts a short-lived
+not built, because it needs features vibeD does not have yet, which is why
+that edge is dashed. The Executor puts a short-lived
 bootstrap token into the Cell. The Drone trades it at `DroneService` for the
 Run's manifest, its run token and a scoped mindD token, then runs the agent
 loop: model calls go to the Model Gateway, tool calls to the Tool Broker, and
@@ -36,7 +37,7 @@ Dotted edges are not wired in hiveD but work over standard APIs: the Model
 Gateway's provider can be any OpenAI-compatible endpoint, so routeD can sit in
 front of an LLM gateway, and StewarD accepts hiveD run tokens for agents a
 user has bound to their profile, though nothing in a Cell sends one to it yet.
-Policy and approvals are the M2 work (ADR-0009) and are not built.
+Policy and approvals (ADR-0009) are enforced in the Keeper since v0.4.0.
 
 The diagram shows `main`. v0.1.0 implemented only the API server and the
 Postgres-backed resource store, and accepted any token. The Drone and Tool
@@ -261,6 +262,37 @@ is away. On cancel, or when it finds it has been replaced, it exits without
 
 The image is `ghcr.io/vibed-project/hived-drone`, built from `Dockerfile.drone`.
 
+## Policy
+
+New in v0.4.0. Policies (ADR-0009) are evaluated only in the
+Keeper, at the points every request already passes through:
+
+- The **Scheduler** resolves the Policies that govern a Run when it first
+  schedules it: its Colony's, its AgentVersion's and, for a child, its
+  parent's. It stores a copy in `status.policy` and fails the Run if a Policy
+  denies its model, a limit is over a ceiling, or a named Policy is missing.
+- The **Tool Broker** leaves denied tools out of the list a Run gets and
+  refuses a call to one, and caps child Runs at the Policies' `maxChildren`.
+- The **Model Gateway** refuses a denied model and enforces the effective
+  `maxTokens`.
+- **Bootstrap** gives the Drone the effective `maxSteps` and `timeout`, which
+  it already enforces. The Drone itself decides nothing.
+
+Every check reads the copy stored with the Run, so a Policy changed later
+reaches only Runs scheduled after the change. Each refusal is a
+`PolicyDenied` Event. See [Policy](./resources.md#policy).
+
+**Approval gates.** A call an approval rule matches is held by the Tool
+Broker: recorded with its arguments, not sent, and an Approval is created.
+The Broker answers the Drone that the call is pending; the Drone asks again
+with the same call id, as it would retry any call, and the Run is
+`WAITING_FOR_APPROVAL`. An operator decides with `hived approve`. On approval
+the Broker sends the held call at the next ask; on denial or expiry it answers
+with an error the model sees. The Scheduler expires Approvals past their
+deadline and those of a Run that ends. Nothing waits in an open request, so a
+lost Cell or a restarted Keeper changes nothing: the next ask finds the call
+where it was. See [Approval gates](./resources.md#approval-gates).
+
 ## How the store works
 
 `internal/store` is one generic implementation shared by every kind, not one
@@ -355,11 +387,15 @@ system in three directories.
 - **vibeD** provisions Cells. It is the default Executor and the best-supported
   one, but it reaches hiveD only through the `Executor` interface
   (`Capabilities`, `Provision`, `Status`, `Signal`, `Logs`, `Destroy`).
-  ADR-0003 fixes the contract: artifact layout (`/drone`, `/app`,
-  `/run.json`), the `HIVED_*` environment variables the Drone bootstraps
-  from, secrets injected by reference and never in the clear, deny-by-default
-  egress enforced by the Executor and never by the Drone, and the lane hint
-  being a hint the Keeper or Executor may override.
+  ADR-0003 fixes the Cell contract every Executor meets: one Cell per Run
+  attempt, an image that carries the Drone, five `HIVED_*` environment
+  variables the Drone bootstraps from, success reported by the Drone and not
+  by the exit code, logs kept until the Cell is destroyed, and
+  deny-by-default egress enforced by the Executor and never by the Drone. It
+  also lists what hiveD needs from vibeD before a vibeD Executor can be
+  built, such as a run-to-completion workload that reports its exit, deploys
+  from an image, and takes secrets by reference. vibeD v0.7.0 has none of
+  these yet.
 - **mindD** holds durable memory: `kv` for working state and checkpoints,
   `episodic` for the transcript and tool-call log, `semantic` for retrieval,
   `artifact` for large outputs, `lease` for coordination between sibling Runs.

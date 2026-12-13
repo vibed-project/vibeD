@@ -65,6 +65,8 @@ the trust story simple.
   writes costs one list set each; acceptable at configuration-change rates.
 - Certificate rotation is manual: delete the Secret and upgrade (or replace
   it with cert-manager-managed material; the operator only reads files).
+  Since [ADR-0026](0026-certificate-reload-without-restart.md) the operator
+  picks up the new certificate without a restart.
 
 ## Alternatives considered
 

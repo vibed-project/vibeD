@@ -22,9 +22,9 @@ CI builds and pushes all component images to GHCR: `vibed`, `vibed-controller`, 
 ## 2. Production values
 
 ```yaml
-image: { repository: ghcr.io/vibed-project/vibed, tag: "0.7.0", pullPolicy: IfNotPresent }
-controller: { image: { tag: "0.7.0" }, domain: apps.example.com }
-router:     { image: { tag: "0.7.0" } }
+image: { repository: ghcr.io/vibed-project/vibed, tag: "0.8.0", pullPolicy: IfNotPresent }
+controller: { image: { tag: "0.8.0" }, domain: apps.example.com }
+router:     { image: { tag: "0.8.0" } }
 
 # Sandbox isolation
 runtime:
@@ -107,7 +107,7 @@ Both are produced automatically by the release workflow (`.github/workflows/rele
 
 ### Verifying signatures
 
-Releases after v0.7.0 sign every image, the Helm chart (OCI) and a `SHA256SUMS` file covering the release assets with [Sigstore](https://www.sigstore.dev/) cosign, keyless. The signing certificate is issued to vibeD's release workflow at the release tag and every signature is in the public Rekor transparency log; there is no key to download. With cosign v2.4 or newer:
+Releases after v0.7.0 sign every image, the Helm chart (OCI) and a `SHA256SUMS` file covering the release assets with [Sigstore](https://www.sigstore.dev/) cosign, keyless. The signing certificate is issued to vibeD's release workflow at the release tag and every signature is in the public Rekor transparency log; there is no key to download. Use cosign v3 or newer: the image and chart signatures are stored in cosign v3's format, and cosign v2 reports "no signatures found" for them (the `SHA256SUMS` check works with either).
 
 ```bash
 VERSION=X.Y.Z   # the release you install

@@ -76,6 +76,34 @@ BROKEN at seq 8: chain ends at seq 7 but the recorded head is seq 9 (events remo
 
 Pass the full 64-character hash.
 
+## Imported ledgers
+
+If you [imported an export](export-your-data.md#import-an-export), the
+ledger it brought along is checked too, and so is the link between
+them: your import record names the last record of the imported ledger,
+so replacing that ledger with another one, or removing it, breaks your
+own chain at the import record.
+
+```
+OK: 1 records verified.
+head seq 1
+head hash 853c77318af5cb79488fb0df5651f485834d4983ce70abd2e548dda014ad9711
+OK: imported ledger of local, 3 records verified.
+head seq 3
+head hash 4e1068418c111d881fd65fdf6f6f9d0f2656b9b0c824e56a9287224fb8b80e29
+Keep the head somewhere else; passing it back with --head-seq/--head-hash detects removal of newer records.
+```
+
+With the imported ledger deleted from the database file:
+
+```
+BROKEN at seq 1: the import record names local's head seq 3, but no imported chain ends there
+0 records verified before the break.
+```
+
+`--json` adds an `imported` list with one result per imported ledger.
+**Who read what** shows the same check for each imported ledger.
+
 ## Verify over the API
 
 `GET /v1/ledger/verify` returns the same JSON, and takes `head_seq` and

@@ -56,7 +56,8 @@ a diff, and approval creates a versioned entry with provenance." On
   revoked could keep proposing. Rejected.
 - *Own agent scope only:* safest, but agents could not suggest
   user-wide preferences, which is the main use. Rejected.
-- *Auto-approve rules:* out of scope for M3.
+- *Auto-approve rules:* out of scope for M3; added by
+  [ADR-0019](ADR-0019-approval-rules.md).
 
 ## Consequences
 - A proposal is a stored draft entry. It goes through the same

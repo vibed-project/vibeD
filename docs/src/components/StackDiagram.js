@@ -151,7 +151,7 @@ export default function StackDiagram() {
             h={110}
             tone="hived"
             title="Cell (planned)"
-            lines={['one attempt of a hiveD Run', 'hived-drone + agent code', 'deny-by-default egress']}
+            lines={['one attempt of a hiveD Run', 'hived-drone + agent code', 'egress allow-list per app']}
           />
           <text className={styles.caption} x={320} y={545} textAnchor="middle">
             warm pools of pre-booted sandboxes, no image build on deploy,

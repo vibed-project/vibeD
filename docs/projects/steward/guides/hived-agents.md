@@ -1,5 +1,5 @@
 ---
-sidebar_position: 9
+sidebar_position: 10
 title: Bind hiveD agents
 ---
 
@@ -92,3 +92,14 @@ Without an `onBehalfOf` claim, a bound hiveD agent reads its binding
 user's profile on every Run, whoever started the Run. A colony agent
 that works for many users needs hiveD to send that claim; until then,
 bind such an agent only if its Runs really act for you.
+
+## mindD
+
+mindD does not read StewarD profiles yet. Its profile lane is specified
+but not built in mindD: once it is, it will read your profile the same
+way, forwarding the Run's token to StewarD, so the read needs your
+binding of that agent and follows its grant, and each read is in your
+ledger with the purpose `mindd recall: …`. mindD will not store your
+entries, and the limitation above will apply: bind a mindD-backed agent
+only if it acts for you alone. How mindD maps entries is specified in
+[spec/mindd-profile-lane.md](https://github.com/vibed-project/StewarD/blob/main/spec/mindd-profile-lane.md).
