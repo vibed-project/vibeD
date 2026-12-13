@@ -26,5 +26,17 @@ func (w WorkerdFastLane) Remove(ctx context.Context, app *vibedv1.VibedApp) erro
 	return w.Client.Remove(ctx, app.Name)
 }
 
-// compile-time check.
-var _ FastLaneDeployer = WorkerdFastLane{}
+// Loaded asks the app's loader replica whether the worker is still loaded.
+func (w WorkerdFastLane) Loaded(ctx context.Context, app *vibedv1.VibedApp) (string, bool, error) {
+	target, loaded, err := w.Client.Status(ctx, app.Name)
+	if err != nil || !loaded {
+		return "", false, err
+	}
+	return target.Addr(), true, nil
+}
+
+// compile-time checks.
+var (
+	_ FastLaneDeployer = WorkerdFastLane{}
+	_ FastLaneChecker  = WorkerdFastLane{}
+)

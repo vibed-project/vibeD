@@ -35,7 +35,7 @@ import (
 func newSession(t *testing.T, deploySvc *deploy.Service) *mcp.ClientSession {
 	t.Helper()
 	server := mcp.NewServer(&mcp.Implementation{Name: "vibed-test", Version: "0.0.0"}, nil)
-	RegisterTools(server, deploySvc, config.LimitsConfig{}, nil)
+	RegisterTools(server, deploySvc, config.LimitsConfig{}, nil, nil)
 
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	ss, err := server.Connect(context.Background(), serverTransport, nil)

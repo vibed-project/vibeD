@@ -168,3 +168,45 @@ func TestHealthzNoAuth(t *testing.T) {
 		t.Errorf("healthz status = %d, want 200", resp.StatusCode)
 	}
 }
+
+// GET /apps/{id} lets the controller notice a worker that vanished (replaced
+// pod) and redeploy it: 200 + port when loaded, 404 when not, 401 without a
+// valid token.
+func TestGetAppReportsLoadedState(t *testing.T) {
+	h, l := newHandler(t, nil, nil)
+	port, err := l.Put("here", "export default {}")
+	if err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	srv := httptest.NewServer(h.Routes())
+	defer srv.Close()
+
+	get := func(id, token string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/apps/"+id, nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET: %v", err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+
+	resp := get("here", "tok")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	var st AppStatus
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil || st.Port != port {
+		t.Errorf("body = %+v (err %v), want port %d", st, err, port)
+	}
+	if resp := get("missing", "tok"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("missing app status = %d, want 404", resp.StatusCode)
+	}
+	if resp := get("here", ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("unauthenticated status = %d, want 401", resp.StatusCode)
+	}
+}

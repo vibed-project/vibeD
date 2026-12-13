@@ -133,18 +133,33 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		return reconcile.Result{}, fmt.Errorf("get VibedApp: %w", err)
 	}
 
-	id := RoutePrefix + controller.AppLabel(&app)
-
-	// Only serving apps with a populated URL + routable upstream get a route.
-	// Anything else means the controller hasn't finished spinning up; ensure
-	// no stale route persists. A Terminating app (held by a cleanup finalizer)
-	// stops serving as soon as its deletion starts, not when the CR is gone.
-	upstream := r.upstream(&app)
-	if app.DeletionTimestamp != nil || !serving(&app) || app.Status.URL == "" || upstream == "" {
-		if dErr := r.Caddy.DeleteRoute(ctx, id); dErr != nil {
-			return reconcile.Result{}, fmt.Errorf("delete stale route %s: %w", id, dErr)
+	route, ok := r.desiredRoute(&app)
+	if !ok {
+		if dErr := r.Caddy.DeleteRoute(ctx, route.ID); dErr != nil {
+			return reconcile.Result{}, fmt.Errorf("delete stale route %s: %w", route.ID, dErr)
 		}
 		return reconcile.Result{}, nil
+	}
+	if err := r.Caddy.EnsureRoute(ctx, route); err != nil {
+		return reconcile.Result{}, fmt.Errorf("ensure route %s: %w", route.ID, err)
+	}
+	logger.Info("ensured route", "id", route.ID, "host", route.Host, "upstream", route.Upstream)
+	return reconcile.Result{}, nil
+}
+
+// desiredRoute computes the Caddy route app should have. ok=false means the
+// app must have no route; the returned Route still carries the app's @id so
+// the caller can delete a stale one.
+//
+// Only serving apps with a populated URL + routable upstream get a route.
+// Anything else means the controller hasn't finished spinning up. A
+// Terminating app (held by a cleanup finalizer) stops serving as soon as its
+// deletion starts, not when the CR is gone.
+func (r *Reconciler) desiredRoute(app *vibedv1.VibedApp) (Route, bool) {
+	id := RoutePrefix + controller.AppLabel(app)
+	upstream := r.upstream(app)
+	if app.DeletionTimestamp != nil || !serving(app) || app.Status.URL == "" || upstream == "" {
+		return Route{ID: id}, false
 	}
 
 	host := strings.TrimPrefix(app.Status.URL, "https://")
@@ -153,17 +168,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	if i := strings.IndexByte(host, ':'); i >= 0 {
 		host = host[:i] // drop any port — Caddy matches Host with the port stripped
 	}
-
-	route := Route{
-		ID:       id,
-		Host:     host,
-		Upstream: upstream,
-	}
-	if err := r.Caddy.EnsureRoute(ctx, route); err != nil {
-		return reconcile.Result{}, fmt.Errorf("ensure route %s: %w", id, err)
-	}
-	logger.Info("ensured route", "id", id, "host", host, "upstream", route.Upstream)
-	return reconcile.Result{}, nil
+	return Route{ID: id, Host: host, Upstream: upstream}, true
 }
 
 // serving reports whether app should have a route: Ready, or being

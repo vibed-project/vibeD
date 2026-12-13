@@ -8,7 +8,7 @@ When an app is deployed, its source tree is a gzipped tarball that `vibed-agent`
 
 ## `served` (development only)
 
-vibeD keeps the tarball on its own PVC and serves it at an in-cluster URL (`/internal/sources/...`). The agent pulls from the vibeD Service's cluster-DNS name.
+vibeD keeps the tarball on its own PVC and serves it at an in-cluster URL (`/internal/sources/...`). The agent pulls from the vibeD Service's cluster-DNS name. The URL's key is an unguessable capability, so the pull needs no bearer token and works with `auth.enabled` on; see [`GET /internal/sources/{id}.tar.gz`](../reference/http-api.md#get-internalsourcesidtargz).
 
 ```yaml
 storage:

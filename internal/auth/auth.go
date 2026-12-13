@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -167,6 +168,13 @@ func SkipAuthPaths(authMiddleware func(http.Handler) http.Handler) func(http.Han
 				next.ServeHTTP(w, r)
 				return
 			}
+			// Source blobs addressed by a capability key: the unguessable key
+			// is the authorization (like an S3 pre-signed URL), and the
+			// in-sandbox agent that pulls them holds no vibeD credential.
+			if IsCapabilitySourcePath(path) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			// Module-registered public prefixes (e.g. /scim/v2/) — checked before
 			// the protected block so a module can self-authenticate a route that
 			// would otherwise fall under a protected prefix.
@@ -175,8 +183,9 @@ func SkipAuthPaths(authMiddleware func(http.Handler) http.Handler) func(http.Han
 				return
 			}
 			// Protect MCP, internal /api/ endpoints, /v1/* (the OpenAPI HTTP
-			// surface), and /internal/sources/ (source blobs the in-cluster
-			// agent pulls with the shared token).
+			// surface), and any /internal/sources/ path that is NOT a
+			// capability key (e.g. pre-v0.6.0 name-derived keys, which are
+			// guessable and so still require an authenticated caller).
 			if strings.HasPrefix(path, "/mcp") || strings.HasPrefix(path, "/api/") ||
 				strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/internal/sources/") {
 				authed.ServeHTTP(w, r)
@@ -186,6 +195,30 @@ func SkipAuthPaths(authMiddleware func(http.Handler) http.Handler) func(http.Han
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// sourceBlobPrefix is the path the served tarball backend publishes source
+// blobs under (tarball.BlobPathPrefix; duplicated to keep this package free of
+// the tarball store's dependencies).
+const sourceBlobPrefix = "/internal/sources/"
+
+// capabilitySourcePath matches a source-blob path whose key carries the 128
+// random bits deploy.newVersionKey mints: "<app>.v<N>.<32 hex>.tar.gz", where
+// <app> is a DNS label. The strict shape also rules out any path separator or
+// traversal in the key.
+var capabilitySourcePath = regexp.MustCompile(`^` + regexp.QuoteMeta(sourceBlobPrefix) +
+	`[a-z0-9]([a-z0-9-]*[a-z0-9])?\.v[0-9]+\.[0-9a-f]{32}\.tar\.gz$`)
+
+// IsCapabilitySourcePath reports whether path addresses a source blob by an
+// unguessable capability key. Such a path is served without user
+// authentication: holding the key is the authorization, exactly as with the
+// s3 backend's pre-signed URL. This is what lets the in-sandbox agent pull its
+// source when auth is enabled — it carries no vibeD credential (the agent
+// token authenticates the controller TO the agent, not the agent to vibeD).
+// Keys without the random suffix (sources uploaded before v0.6.0) do not match
+// and stay behind authentication.
+func IsCapabilitySourcePath(path string) bool {
+	return capabilitySourcePath.MatchString(path)
 }
 
 // apiKeyUserID is the canonical user ID for a static API key. The verifier
@@ -242,6 +275,10 @@ func apiKeyVerifier(keys []resolvedAPIKey, userStore store.UserStore, logger *sl
 					Scopes:     key.conf.Scopes,
 					Expiration: time.Now().Add(24 * time.Hour),
 					UserID:     apiKeyUserID(key.conf.Name),
+					// Record HOW this request authenticated, so the static role
+					// map applies only to it (see RoleMiddleware) and never to
+					// another provider's identity that happens to share the ID.
+					Extra: map[string]any{staticKeyExtra: staticKeyAuth{name: key.conf.Name}},
 				}, nil
 			}
 		}
@@ -270,25 +307,32 @@ func apiKeyVerifier(keys []resolvedAPIKey, userStore store.UserStore, logger *sl
 
 // provisionLatch guards a named API key's one-time user auto-provisioning.
 // Unlike a sync.Once it only latches on DURABLE success: a failed attempt
-// leaves done unset so the next request retries. done is atomic so the hot
-// path (already provisioned) is a lock-free read; mu serializes the racing
-// first attempts so only one runs the create at a time.
+// leaves done unset so a later request retries. done is atomic so the hot path
+// (already provisioned) is a lock-free read. inflight admits a single attempt
+// at a time WITHOUT making anyone wait for it: a request that finds an attempt
+// already running skips provisioning and proceeds. No request ever blocks on
+// another's user-store I/O, so a slow or failing store cannot serialize every
+// request that carries the key.
 type provisionLatch struct {
-	mu   sync.Mutex
-	done atomic.Bool
+	done     atomic.Bool
+	inflight atomic.Bool
 }
 
 // provision runs autoProvisionAPIKeyUser until it reports durable success,
-// latching on the first success. Concurrent first-attempts serialize on mu (a
-// bounded cost — only until the first success), and after any failure the
+// latching on the first success. Only one attempt runs at a time; concurrent
+// callers return immediately instead of queueing behind it (provisioning is
+// best-effort bookkeeping, not a precondition for the request — a request that
+// skips it behaves exactly like one whose attempt failed). After a failure the
 // latch stays open so the next request retries. Once latched, the fast path is
 // a single atomic bool read.
 func (l *provisionLatch) provision(ctx context.Context, userStore store.UserStore, key config.APIKeyConf, logger *slog.Logger) {
 	if l.done.Load() {
 		return
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	if !l.inflight.CompareAndSwap(false, true) {
+		return // another request is provisioning this key; don't wait for it
+	}
+	defer l.inflight.Store(false)
 	if l.done.Load() {
 		return
 	}
@@ -474,8 +518,33 @@ func BuildRoleMap(keys []config.APIKeyConf) map[string]string {
 	return m
 }
 
+// staticKeyExtra is the mcpauth.TokenInfo.Extra key under which apiKeyVerifier
+// records that a request authenticated with a configured static API key.
+const staticKeyExtra = "vibed.staticAPIKey"
+
+// staticKeyAuth is the value stored under staticKeyExtra. It is an unexported
+// type on purpose: no other verifier (a built-in mode or an out-of-tree
+// provider) can construct one, so only a request that really presented a
+// static key can claim that key's configured role.
+type staticKeyAuth struct{ name string }
+
+// staticKeyUserID returns the canonical user ID of the static API key the
+// request authenticated with, or "" when it did not authenticate with one.
+func staticKeyUserID(ctx context.Context) string {
+	info := mcpauth.TokenInfoFromContext(ctx)
+	if info == nil {
+		return ""
+	}
+	if k, ok := info.Extra[staticKeyExtra].(staticKeyAuth); ok {
+		return apiKeyUserID(k.name)
+	}
+	return ""
+}
+
 // RoleMiddleware creates middleware that injects the authenticated user's role into the context.
-// It checks the roleMap first (for API key users), then the request-scoped
+// It checks the roleMap first — but only for a request that authenticated with
+// the matching static API key, never by matching a user-ID string another
+// provider (OIDC subject, proxy-forwarded user) supplied — then the request-scoped
 // identity the auth middleware resolved (for OIDC / runtime-key users), and
 // only falls back to a user-store lookup when no identity was resolved —
 // defensive for middleware orders that bypass Build's resolution, preserving
@@ -485,7 +554,10 @@ func RoleMiddleware(roleMap map[string]string, userStore store.UserStore) func(h
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			userID := UserIDFromContext(r.Context())
 			if userID != "" {
-				role := roleMap[userID]
+				var role string
+				if userID == staticKeyUserID(r.Context()) {
+					role = roleMap[userID]
+				}
 				if role == "" {
 					if ident := IdentityFromContext(r.Context()); ident != nil && ident.ID == userID {
 						role = ident.Role

@@ -359,13 +359,18 @@ controller:
   urlScheme: https             # http in dev
   urlPort: ""                  # optional port appended to app URLs; empty in dev (kind bridges host:80 → Caddy)
 
-router: { enabled: true }
+router:
+  enabled: true
+  resyncInterval: 30s          # re-assert all Caddy routes (and prune deleted apps') this often
 caddy:
   enabled: true
   tls:
     dns01: { enabled: false, provider: cloudflare, tokenSecret: "" }  # wildcard TLS in prod
 
-workerd: { enabled: false, replicas: 3 }   # fast-lane V8 isolates
+workerd:                       # fast-lane V8 isolates
+  enabled: false
+  replicas: 3
+  resyncInterval: 60s          # controller re-checks Ready workers and redeploys lost ones this often
 
 warmPools:                     # one SandboxTemplate + SandboxWarmPool per template
   node-24:      { enabled: true, lane: general, image: "...", replicas: 50 }
@@ -375,7 +380,7 @@ warmPools:                     # one SandboxTemplate + SandboxWarmPool per templ
   static-nginx: { enabled: true, lane: fast,    image: "...", replicas: 30 }
 ```
 
-See `deploy/helm/vibed/values.yaml` for the fully-documented defaults and `values-kind.yaml` for the dev overlay. The controller takes flags (`--vibed-domain`, `--app-url-scheme`, `--app-url-port`, `--pool-namespace`) which the chart wires from the values above.
+See `deploy/helm/vibed/values.yaml` for the fully-documented defaults and `values-kind.yaml` for the dev overlay. The controller takes flags (`--vibed-domain`, `--app-url-scheme`, `--app-url-port`, `--pool-namespace`, `--workerd-resync-interval`) and the router takes `--resync-interval`, which the chart wires from the values above. See [Self-healing](../concepts/control-plane.md#self-healing) for what the two resync intervals do.
 
 ## Extending the config
 

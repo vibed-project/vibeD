@@ -58,7 +58,7 @@ func (f *fakeCaddy) handler() http.Handler {
 		}
 	})
 
-	// GET lists route @ids; POST appends a single route object to the array
+	// GET returns the stored route objects; POST appends a single route object to the array
 	// (Caddy's append-to-array idiom — what EnsureRoute falls back to when
 	// PATCH /id/ 404s).
 	mux.HandleFunc("/config/apps/http/servers/srv0/routes", func(w http.ResponseWriter, r *http.Request) {
@@ -66,12 +66,16 @@ func (f *fakeCaddy) handler() http.Handler {
 		defer f.mu.Unlock()
 		switch r.Method {
 		case http.MethodGet:
-			ids := make([]map[string]string, 0, len(f.routes))
+			ids := make([]string, 0, len(f.routes))
 			for id := range f.routes {
-				ids = append(ids, map[string]string{"@id": id})
+				ids = append(ids, id)
 			}
-			sort.Slice(ids, func(i, j int) bool { return ids[i]["@id"] < ids[j]["@id"] })
-			_ = json.NewEncoder(w).Encode(ids)
+			sort.Strings(ids)
+			bodies := make([]json.RawMessage, 0, len(ids))
+			for _, id := range ids {
+				bodies = append(bodies, f.routes[id])
+			}
+			_ = json.NewEncoder(w).Encode(bodies)
 		case http.MethodPost:
 			f.postHits++
 			body, _ := io.ReadAll(r.Body)

@@ -150,6 +150,7 @@ spec:
             - --workerd-service={{ $fullName }}-workerd
             - --workerd-namespace={{ .Release.Namespace }}
             - --workerd-auth={{ include "vibed.workerdAuthMode" . }}
+            - --workerd-resync-interval={{ .Values.workerd.resyncInterval | default "60s" }}
             {{- end }}
           {{- with .Values.config.storage.tarball }}
           {{- if and (eq (.backend | default "served") "s3") .s3.credentialsSecret }}
