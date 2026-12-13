@@ -232,7 +232,7 @@ function VibedSpotlight() {
             <h3>Two lanes, picked for you</h3>
             <p>
               A deterministic classifier sends each upload to the fast lane (workerd V8 isolates or
-              static nginx) or the general lane (Kata + Firecracker microVM) for hardware-grade
+              a Caddy static-file sandbox) or the general lane (Kata + Firecracker microVM) for hardware-grade
               isolation.
             </p>
           </div>

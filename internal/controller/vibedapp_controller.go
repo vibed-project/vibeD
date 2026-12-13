@@ -515,7 +515,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		// fix the image or the operator the slot config. A slot whose
 		// validity isn't known yet (pool not Ready, awaiting re-validation)
 		// holds the app in Claiming and retries; it must never fail the app.
-		switch decision, reason := r.Gate.Check(ctx, app.Spec.Runtime.Template); decision {
+		// The gate keys on the pool name, so check the canonical template
+		// (an app may still say the deprecated static-nginx).
+		switch decision, reason := r.Gate.Check(ctx, vibedv1.CanonicalTemplate(app.Spec.Runtime.Template)); decision {
 		case GateDeny:
 			logger.Info("blocking claim: template image invalid", "template", app.Spec.Runtime.Template, "reason", reason)
 			return r.fail(ctx, &app, before, backend, ReasonTemplateInvalid,
@@ -812,7 +814,7 @@ func (r *Reconciler) fail(ctx context.Context, app *vibedv1.VibedApp, before *vi
 const WorkerdTemplate = "workerd"
 
 // isWorkerdFastLane reports whether the app takes the workerd fast lane
-// (not the static-nginx fast lane, which still runs on a Sandbox pod).
+// (not the static fast lane, which still runs on a Sandbox pod).
 func isWorkerdFastLane(app *vibedv1.VibedApp) bool {
 	return app.Spec.Runtime.Lane == vibedv1.LaneFast && app.Spec.Runtime.Template == WorkerdTemplate
 }

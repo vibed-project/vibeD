@@ -118,10 +118,13 @@ config:
       name: "vibed-artifacts"
       namespace: ""
 
-# -- Ingress for external access. Configure with your domain and TLS.
+# -- Ingress for external access. Configure with your domain and TLS. Set
+#    className to your controller's IngressClass; the community
+#    ingress-nginx controller was retired in March 2026, so prefer the
+#    Gateway API routes below or another maintained controller.
 ingress:
   enabled: false
-  className: "nginx"
+  className: ""
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
   hosts:
@@ -133,6 +136,26 @@ ingress:
     - secretName: vibed-ingress-tls
       hosts:
         - vibed.example.com
+
+# -- Gateway API routes (any conformant implementation; docs use Envoy
+#    Gateway). Can be on together with ingress while you migrate.
+gateway:
+  enabled: false
+  parentRefs:
+    - name: eg
+      namespace: envoy-gateway-system
+      sectionName: https
+  hostnames: [vibed.example.com]
+  timeouts:
+    request: 0s
+  apps:
+    # Route *.{controller.domain} to Caddy. With caddy.tls.dns01.enabled this
+    # is a TLSRoute to Caddy :443 and the listener must be TLS Passthrough
+    # (e.g. sectionName: apps-tls); otherwise an HTTPRoute to Caddy :80
+    # behind an HTTPS listener with a wildcard cert. Empty parentRefs reuse
+    # gateway.parentRefs.
+    enabled: false
+    parentRefs: []
 
 # -- Enable Prometheus Operator integration for production monitoring.
 metrics:

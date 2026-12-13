@@ -83,6 +83,57 @@ func TestEnsureClaimCreatesWhenMissing(t *testing.T) {
 	}
 }
 
+// TestEnsureClaimResolvesDeprecatedTemplate: an app that still names the
+// deprecated static-nginx template claims from the "static" pool, the only
+// one the chart renders since the rename.
+func TestEnsureClaimResolvesDeprecatedTemplate(t *testing.T) {
+	app := validApp("old-name")
+	app.Spec.Runtime = vibedv1.Runtime{Lane: vibedv1.LaneFast, Template: "static-nginx"}
+	c := newFakeClient(t, app, sandboxTemplateObj("static", "default"))
+	cl := newSandboxClaimer(c)
+
+	if _, _, _, err := cl.EnsureClaim(context.Background(), app); err != nil {
+		t.Fatalf("EnsureClaim: %v", err)
+	}
+	got := newClaim()
+	if err := c.Get(context.Background(), types.NamespacedName{Name: app.Name, Namespace: app.Namespace}, got); err != nil {
+		t.Fatalf("get created claim: %v", err)
+	}
+	if wp, _, _ := unstructured.NestedString(got.Object, "spec", "warmPoolRef", "name"); wp != "static" {
+		t.Errorf("spec.warmPoolRef.name = %q want static", wp)
+	}
+	if l := got.GetLabels()["vibed.dev/template"]; l != "static" {
+		t.Errorf("template label = %q want static", l)
+	}
+}
+
+// TestEnsureClaimKeepsClaimFromRenamedPool: an app claimed from the
+// static-nginx pool before an upgrade keeps its bound claim once only the
+// renamed "static" pool exists, so a Ready app is not failed or restarted.
+func TestEnsureClaimKeepsClaimFromRenamedPool(t *testing.T) {
+	app := validApp("upgraded")
+	app.Spec.Runtime = vibedv1.Runtime{Lane: vibedv1.LaneFast, Template: "static-nginx"}
+	preBound := &unstructured.Unstructured{}
+	preBound.SetGroupVersionKind(SandboxClaimGVK)
+	preBound.SetName(app.Name)
+	preBound.SetNamespace(app.Namespace)
+	_ = unstructured.SetNestedMap(preBound.Object, map[string]any{
+		"warmPoolRef": map[string]any{"name": "static-nginx"},
+	}, "spec")
+	_ = unstructured.SetNestedMap(preBound.Object, map[string]any{
+		"sandbox": map[string]any{"name": "static-nginx-abcde", "podIPs": []any{"10.0.0.7"}},
+	}, "status")
+	c := newFakeClient(t, app, preBound, sandboxTemplateObj("static", "default"))
+
+	bound, ref, ip, err := newSandboxClaimer(c).EnsureClaim(context.Background(), app)
+	if err != nil {
+		t.Fatalf("EnsureClaim: %v", err)
+	}
+	if !bound || ref != "static-nginx-abcde" || ip != "10.0.0.7" {
+		t.Errorf("got bound=%v ref=%q ip=%q, want the existing claim's sandbox", bound, ref, ip)
+	}
+}
+
 // TestEnsureClaimIsIdempotent makes sure a second EnsureClaim doesn't
 // create a duplicate and doesn't fall over when the claim already exists.
 func TestEnsureClaimIsIdempotent(t *testing.T) {

@@ -154,7 +154,7 @@ func TestMCPToolsListAdvertisesDeploy(t *testing.T) {
 
 // TestMCPDeployStaticSite drives the static-site flow through MCP end-to-end:
 // deploy_artifact → poll get_artifact_status → HTTP-GET the URL and confirm
-// the page renders. The deploy uses the static-nginx slot the e2e overlay
+// the page renders. The deploy uses the static slot the e2e overlay
 // configures, which is the only general-purpose slot built into the kind
 // cluster. A regression in MCP tool dispatch, deploy classification, or the
 // router/Caddy URL hand-off would fail this test.
@@ -228,7 +228,7 @@ if __name__ == "__main__":
 		URL        string `json:"url"`
 	}
 	// Don't fail-out on the deploy call itself: if the slot isn't provisioned
-	// (default e2e overlay only enables node-24 + static-nginx), the server
+	// (default e2e overlay only enables node-24 + static), the server
 	// returns an error we should translate to a skip — there's nothing
 	// MCP-specific to test in that case.
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

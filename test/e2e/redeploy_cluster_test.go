@@ -28,7 +28,7 @@ func TestClusterRedeployServesNewVersion(t *testing.T) {
 	base := requireServer(t)
 	const name = "e2e-redeploy"
 	c := k8sClient(t)
-	waitTemplateValid(t, c, "static-nginx", 3*time.Minute)
+	waitTemplateValid(t, c, "static", 3*time.Minute)
 	t.Cleanup(func() { deleteApp(base, name) })
 
 	deployApp(t, base, name, map[string]string{"index.html": "<!doctype html><h1>redeploy-v1</h1>"})

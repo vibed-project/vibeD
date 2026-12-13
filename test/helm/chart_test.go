@@ -286,3 +286,89 @@ func TestCaddyReplicaCountGuard(t *testing.T) {
 	helmTemplate(t, "caddy.replicaCount=1")
 	helmTemplate(t, "caddy.enabled=false", "caddy.replicaCount=2")
 }
+
+// TestGatewayAPIOffByDefault pins that a default install renders no Gateway
+// API objects (the CRDs may not exist) and keeps the Ingress path unchanged.
+func TestGatewayAPIOffByDefault(t *testing.T) {
+	if r := helmTemplate(t); strings.Contains(r, "gateway.networking.k8s.io") {
+		t.Error("default render contains Gateway API objects; gateway.enabled must default to false")
+	}
+	containsAll(t, "ingress still renders", helmTemplate(t, "ingress.enabled=true"),
+		"kind: Ingress",
+	)
+}
+
+// TestGatewayAPIRoutes pins the HTTPRoute for the vibeD Service (API, UI,
+// MCP) when gateway.enabled is set with parentRefs, and that no Gateway is
+// created unless asked for.
+func TestGatewayAPIRoutes(t *testing.T) {
+	sets := []string{
+		"gateway.enabled=true",
+		"gateway.parentRefs[0].name=eg",
+		"gateway.parentRefs[0].namespace=envoy-gateway-system",
+		"gateway.hostnames[0]=vibed.example.com",
+	}
+	r := helmTemplate(t, sets...)
+	containsAll(t, "api route", r,
+		"apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: release-name-vibed\n",
+		"    - name: eg\n      namespace: envoy-gateway-system\n",
+		`- "vibed.example.com"`,
+		"path: { type: PathPrefix, value: / }",
+		"        - name: release-name-vibed\n          port: 8080\n",
+	)
+	if strings.Contains(r, "kind: Gateway\n") || strings.Contains(r, "release-name-vibed-apps") {
+		t.Error("render contains a Gateway or the app route although neither was enabled")
+	}
+
+	// Ingress and Gateway may be on together during a migration.
+	containsAll(t, "with ingress", helmTemplate(t, append(sets, "ingress.enabled=true")...),
+		"kind: Ingress", "kind: HTTPRoute",
+	)
+
+	// App wildcard hosts: HTTPRoute to Caddy :80 while the Gateway terminates TLS.
+	containsAll(t, "apps http", helmTemplate(t, append(sets, "gateway.apps.enabled=true", "controller.domain=apps.example.com")...),
+		"kind: HTTPRoute\nmetadata:\n  name: release-name-vibed-apps\n",
+		`- "*.apps.example.com"`,
+		"        - name: release-name-vibed-caddy\n          port: 80\n",
+	)
+	// With Caddy's own DNS-01 TLS: TLSRoute (passthrough) to Caddy :443.
+	containsAll(t, "apps tls", helmTemplate(t, append(sets, "gateway.apps.enabled=true", "caddy.tls.dns01.enabled=true")...),
+		"kind: TLSRoute\nmetadata:\n  name: release-name-vibed-apps\n",
+		"        - name: release-name-vibed-caddy\n          port: 443\n",
+	)
+}
+
+// TestGatewayAPIGuards pins the render failures for a route with nowhere to
+// attach, a Gateway without a class, and an app route without Caddy.
+func TestGatewayAPIGuards(t *testing.T) {
+	cases := []struct {
+		sets []string
+		want string
+	}{
+		{[]string{"gateway.enabled=true"}, "gateway.parentRefs is empty"},
+		{[]string{"gateway.enabled=true", "gateway.create.enabled=true"}, "gateway.create.gatewayClassName is empty"},
+		{[]string{"gateway.enabled=true", "gateway.parentRefs[0].name=eg", "gateway.apps.enabled=true", "caddy.enabled=false"}, "caddy.enabled is false"},
+	}
+	for _, c := range cases {
+		_, stderr, err := helmRender(t, c.sets...)
+		if err == nil {
+			t.Errorf("%v: render succeeded, want a failure", c.sets)
+			continue
+		}
+		if !strings.Contains(stderr, c.want) {
+			t.Errorf("%v: render failed without %q:\n%s", c.sets, c.want, stderr)
+		}
+	}
+}
+
+// TestGatewayAPICreate pins the optional Gateway: routes attach to it when
+// parentRefs is empty, and it carries the class and listeners.
+func TestGatewayAPICreate(t *testing.T) {
+	r := helmTemplate(t, "gateway.enabled=true", "gateway.create.enabled=true", "gateway.create.gatewayClassName=eg")
+	containsAll(t, "create", r,
+		"kind: Gateway\nmetadata:\n  name: release-name-vibed\n",
+		"gatewayClassName: eg",
+		"    - name: http\n      port: 80\n      protocol: HTTP\n",
+		"  parentRefs:\n    - name: release-name-vibed\n",
+	)
+}

@@ -31,13 +31,13 @@ import (
 // Template names. The v1 set per refactor.md §6.1 (subset; node-22, bun-1,
 // deno-2 are added in later milestones when their templates land).
 const (
-	TemplateStaticNginx = "static-nginx"
-	TemplateNode24      = "node-24"
-	TemplatePython313   = "python-313"
-	TemplateGo123       = "go-123"
-	TemplateBaseAL2023  = "base-al2023"
-	TemplateWorkerd     = "workerd" // fast lane; runs on the workerd loader, not a Sandbox
-	TemplateSpin        = "spin"    // SpinKube SpinApp
+	TemplateStatic     = vibedv1.TemplateStatic // Caddy file server; was "static-nginx"
+	TemplateNode24     = "node-24"
+	TemplatePython313  = "python-313"
+	TemplateGo123      = "go-123"
+	TemplateBaseAL2023 = "base-al2023"
+	TemplateWorkerd    = "workerd" // fast lane; runs on the workerd loader, not a Sandbox
+	TemplateSpin       = "spin"    // SpinKube SpinApp
 )
 
 // Rule identifiers — kept in sync with refactor.md §5.2 decision tree.
@@ -73,7 +73,7 @@ type Decision struct {
 	Rule int
 
 	// BuildAsync is true for rule 2 (browser-bundle SPA): the long-term
-	// destination is static-nginx, but the bundle hasn't been built yet,
+	// destination is the static template, but the bundle hasn't been built yet,
 	// so the orchestrator must schedule an async build alongside the
 	// short-term fast-lane stub. Other rules leave this false.
 	BuildAsync bool
@@ -275,7 +275,7 @@ func decide(s *scan) Decision {
 		if build := s.pkg.Scripts["build"]; build != "" && bundlerLooksLikeSPA(s.pkg, build) {
 			return Decision{
 				Lane:       vibedv1.LaneFast,
-				Template:   TemplateStaticNginx,
+				Template:   TemplateStatic,
 				Rule:       RuleBrowserBundle,
 				BuildAsync: true,
 			}
@@ -307,7 +307,7 @@ func decide(s *scan) Decision {
 	// Rule 1: pure-static. Checked last among "specific" rules so a
 	// package.json + index.html still routes as Node, not static.
 	if !s.anyServerSignal && hasOnlyStaticExts(s.hasExt) && s.hasExt[".html"] {
-		return Decision{Lane: vibedv1.LaneFast, Template: TemplateStaticNginx, Rule: RuleStaticOnly}
+		return Decision{Lane: vibedv1.LaneFast, Template: TemplateStatic, Rule: RuleStaticOnly}
 	}
 
 	// Rule 9: fallback. Unknown shape → kitchen-sink template + agent

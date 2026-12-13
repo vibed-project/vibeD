@@ -93,12 +93,12 @@ The rules, in the priority order they are evaluated:
 | --- | --- | --- | --- | --- |
 | 4 | Spin | `spin.toml` | `fast` | `spin` |
 | 3 | workerd | `wrangler.toml`, `worker.js`, or `worker.ts` | `fast` | `workerd` |
-| 2 | Browser bundle | `package.json` with a `build` script that looks like an SPA bundler (output `dist/`/`build/`, or vite/parcel/webpack/rollup/esbuild/`@angular/cli` dep) | `fast` | `static-nginx` |
+| 2 | Browser bundle | `package.json` with a `build` script that looks like an SPA bundler (output `dist/`/`build/`, or vite/parcel/webpack/rollup/esbuild/`@angular/cli` dep) | `fast` | `static` |
 | 5 | Node with deps | any other root `package.json` | `general` | `node-24` |
 | 6 | Python | `requirements.txt` or `pyproject.toml` | `general` | `python-313` |
 | 7 | Go | `go.mod` | `general` | `go-123` |
 | 8 | Dockerfile | `Dockerfile` (used as a runtime hint, **not built**) | `general` | `base-al2023` |
-| 1 | Static only | only static asset extensions anywhere, at least one `.html`, and no server-signal marker | `fast` | `static-nginx` |
+| 1 | Static only | only static asset extensions anywhere, at least one `.html`, and no server-signal marker | `fast` | `static` |
 | 9 | Fallback | unknown shape | `general` | `base-al2023` |
 
 A few things worth calling out:
@@ -112,7 +112,7 @@ A few things worth calling out:
 - **Rule 8 does not build the Dockerfile.** It is only a signal that the app is
   container-shaped; `base-al2023` carries a kitchen-sink toolchain so the agent can
   find and run the start command.
-- **Rule 2 sets `BuildAsync`.** A browser SPA's long-term home is `static-nginx`,
+- **Rule 2 sets `BuildAsync`.** A browser SPA's long-term home is `static`,
   but the bundle is not built yet, so an async build is scheduled alongside a
   short-term fast-lane stub.
 - Server-signal markers (`Dockerfile`, `go.mod`, `requirements.txt`,

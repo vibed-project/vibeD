@@ -17,7 +17,7 @@ The v1 set (refactor.md §6.1):
 
 | Template       | Lane    | Pool size | Status        |
 |----------------|---------|-----------|---------------|
-| `static-nginx` | fast    | 30        | landed (C2.2) |
+| `static`       | fast    | 30        | landed (C2.2); Caddy, formerly `static-nginx` |
 | `node-24`      | general | 50        | landed (C2.3) |
 | `python-313`   | general | 50        | landed (C2.4) |
 | `go-123`       | general | 20        | landed (C2.5) |

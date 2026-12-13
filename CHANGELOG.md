@@ -16,6 +16,31 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   `--prebuilt routed,mindd,hived` (a comma list, as documented) works; it
   used to fail with "unknown project". New docs page: Getting started, Try
   the whole stack.
+- Static sites are served by Caddy instead of nginx, and the template is
+  renamed from `static-nginx` to `static` (image
+  `ghcr.io/vibed-project/vibed-template-static`, Caddy pinned to a release).
+  vibeD already runs Caddy as its router, so this drops nginx from the
+  stack; it is a simplification, not a security fix. Serving is the same
+  (port 8080, `index.html` index, single-page-app fallback to `/index.html`),
+  plus gzip. Directory redirects are now `308` with a relative `Location`
+  (nginx sent `301` with an absolute URL carrying the pod's port).
+  **Migration:** move Helm overrides from `warmPools.static-nginx` to
+  `warmPools.static`; the chart refuses to render the old key. Apps and
+  deploy requests that name `static-nginx` keep working: it is a deprecated
+  alias for `static`, and running apps keep their sandboxes across the
+  upgrade. `vibed-template-static-nginx` gets no new tags. Metrics labelled
+  by template report new static deploys as `static`. See "Lanes & Templates".
+
+- Helm: optional Gateway API routes (`gateway.enabled`, off by default).
+  An `HTTPRoute` sends the vibeD UI, API and MCP endpoint to the vibeD
+  Service; with `gateway.apps.enabled` the app hosts `*.<controller.domain>`
+  go to Caddy (a `TLSRoute` passthrough when Caddy terminates DNS-01 TLS,
+  otherwise an `HTTPRoute` to Caddy :80). `gateway.create` can create a
+  Gateway for small installs. Works with any conformant implementation; the
+  docs recommend Envoy Gateway and replace the ingress-nginx examples, since
+  that controller was retired in March 2026. The `Ingress` is unchanged and
+  can run next to the routes during a migration.
+
 - `oauth` auth mode now rejects a forwarded user ID that starts with
   `apikey-` (401). That prefix is reserved for static API keys; a forwarded
   `apikey-<name>` used to pick up the role of a stored API-key user record

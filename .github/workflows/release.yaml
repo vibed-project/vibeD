@@ -81,7 +81,7 @@ jobs:
           - { image: vibed-runner-python,         dockerfile: templates/python-313/Dockerfile }
           - { image: vibed-template-go-123,       dockerfile: templates/go-123/Dockerfile }
           - { image: vibed-template-base-al2023,  dockerfile: templates/base-al2023/Dockerfile }
-          - { image: vibed-template-static-nginx, dockerfile: templates/static-nginx/Dockerfile }
+          - { image: vibed-template-static,       dockerfile: templates/static/Dockerfile }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -276,7 +276,7 @@ jobs:
             Container images (pushed to `${{ env.REGISTRY }}/${{ env.ORG }}/*:${{ steps.ver.outputs.version }}`):
             vibed, vibed-controller, vibed-router, vibed-workerd-loader, and the
             template images (vibed-runner-node, vibed-runner-python,
-            vibed-template-go-123, vibed-template-base-al2023, vibed-template-static-nginx).
+            vibed-template-go-123, vibed-template-base-al2023, vibed-template-static).
 
             ### Verify
 

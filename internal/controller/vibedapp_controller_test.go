@@ -251,6 +251,29 @@ type waitGate struct{ reason string }
 
 func (g waitGate) Check(context.Context, string) (GateDecision, string) { return GateWait, g.reason }
 
+// recordingGate allows every template and records the names it was asked about.
+type recordingGate struct{ got *[]string }
+
+func (g recordingGate) Check(_ context.Context, template string) (GateDecision, string) {
+	*g.got = append(*g.got, template)
+	return GateAllow, ""
+}
+
+// TestClaimingGatesCanonicalTemplate: validation results are keyed by pool
+// name, so an app that still says static-nginx is checked as "static".
+func TestClaimingGatesCanonicalTemplate(t *testing.T) {
+	app := validApp("legacy-static")
+	app.Spec.Runtime = vibedv1.Runtime{Lane: vibedv1.LaneFast, Template: "static-nginx"}
+	app.Status.Phase = vibedv1.PhaseClaiming
+	var asked []string
+	r := newReconciler(t, app, func(r *Reconciler) { r.Gate = recordingGate{got: &asked} })
+
+	runOnce(t, r, app)
+	if len(asked) != 1 || asked[0] != "static" {
+		t.Errorf("gate asked about %v, want [static]", asked)
+	}
+}
+
 // TestClaimingWaitsWhileTemplateValidationPending: a slot whose validity
 // isn't known yet (fresh install, pool not Ready) must hold the app in
 // Claiming and requeue — never fail it (#189).

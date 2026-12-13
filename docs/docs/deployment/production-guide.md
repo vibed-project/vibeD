@@ -73,7 +73,7 @@ kubectl get sandboxwarmpool -n vibed-apps
 
 ## 5. Expose Caddy
 
-Front the `vibed-caddy` Service with a LoadBalancer or Ingress, and point your wildcard DNS record `*.apps.example.com` at it. Caddy obtains the wildcard cert via DNS-01 and routes `<id>.apps.example.com` to each app's per-app Service.
+Front the `vibed-caddy` Service with a LoadBalancer or a Gateway API `TLSRoute` (TLS passthrough), and point your wildcard DNS record `*.apps.example.com` at it. Caddy obtains the wildcard cert via DNS-01 and routes `<id>.apps.example.com` to each app's per-app Service. The chart can render the routes for you, for the app hosts and for the vibeD UI, API and MCP endpoint: see [Gateway API](gateway-api.md). Don't put a new install behind the community ingress-nginx controller: it was retired in March 2026 and gets no more security patches.
 
 Run **one** Caddy replica: `caddy.replicaCount` must be `1`, and the chart refuses to render with a higher value. vibed-router programs routes through Caddy's admin API behind the load-balanced Service, and each replica keeps its own in-memory config, so extra replicas would each hold only some of the routes and apps would 404 intermittently. For ingress HA, rely on the external load balancer in front of the single Caddy and on Kubernetes restarting the pod.
 

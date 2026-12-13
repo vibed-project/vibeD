@@ -1,25 +1,26 @@
-# static-nginx — fast-lane warm pool serving rule-1 (pure static HTML)
-# deploys from the classifier. Pinned to extensions.agents.x-k8s.io/v1beta1
-# (kubernetes-sigs/agent-sandbox v0.5.0+). See refactor.md §6.1.
+# static — fast-lane warm pool serving rule-1 (pure static HTML) deploys
+# from the classifier with Caddy (formerly static-nginx). Pinned to
+# extensions.agents.x-k8s.io/v1beta1 (kubernetes-sigs/agent-sandbox v0.5.0+).
+# See refactor.md §6.1.
 #
 # The image tag is intentionally a placeholder. The Helm chart in
-# deploy/helm/vibed templates the {{ .Values.templates.staticNginx.image }}
+# deploy/helm/vibed templates the {{ .Values.warmPools.static.image }}
 # reference; CI publishes a real digest-pinned tag and Helm substitutes.
 ---
 apiVersion: extensions.agents.x-k8s.io/v1beta1
 kind: SandboxTemplate
 metadata:
-  name: static-nginx
+  name: static
   namespace: vibed-pools
   labels:
-    vibed.dev/template: static-nginx
+    vibed.dev/template: static
     vibed.dev/lane: fast
 spec:
   envVarsInjectionPolicy: Allowed   # SandboxClaim can pass per-app env to the user process
   podTemplate:
     metadata:
       labels:
-        vibed.dev/template: static-nginx
+        vibed.dev/template: static
     spec:
       runtimeClassName: kata-qemu   # default per refactor-v031-decisions; switch to kata-fc on KVM nodes
       automountServiceAccountToken: false
@@ -30,7 +31,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: runtime
-          image: localhost/vibed-template-static-nginx:dev
+          image: localhost/vibed-template-static:dev
           imagePullPolicy: IfNotPresent
           ports:
             - { name: control, containerPort: 9000 }
@@ -45,27 +46,23 @@ spec:
           volumeMounts:
             - { name: workspace, mountPath: /workspace }
             - { name: tmp,       mountPath: /tmp }
-            - { name: nginx-run, mountPath: /var/run }
-            - { name: nginx-cache, mountPath: /var/cache/nginx }
       volumes:
-        - { name: workspace,   emptyDir: { sizeLimit: 50Mi } }
-        - { name: tmp,         emptyDir: { sizeLimit: 16Mi } }
-        - { name: nginx-run,   emptyDir: { sizeLimit:  4Mi } }
-        - { name: nginx-cache, emptyDir: { sizeLimit: 16Mi } }
+        - { name: workspace, emptyDir: { sizeLimit: 50Mi } }
+        - { name: tmp,       emptyDir: { sizeLimit: 16Mi } }
 ---
 # Warm pool — 30 idle replicas, refactor.md §6.1 default. Helm overrides via
-# .Values.templates.staticNginx.warmPool.
+# .Values.warmPools.static.
 apiVersion: extensions.agents.x-k8s.io/v1beta1
 kind: SandboxWarmPool
 metadata:
-  name: static-nginx
+  name: static
   namespace: vibed-pools
   labels:
-    vibed.dev/template: static-nginx
+    vibed.dev/template: static
     vibed.dev/lane: fast
 spec:
   replicas: 5
   sandboxTemplateRef:
-    name: static-nginx
+    name: static
   updateStrategy:
     type: OnReplenish   # roll new pods only when older ones get claimed

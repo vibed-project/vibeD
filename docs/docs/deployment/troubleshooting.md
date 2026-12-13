@@ -26,7 +26,7 @@ kubectl get crd vibedapps.vibed.dev -o jsonpath='{.spec.versions[0].schema.openA
 kubectl get vibedapp <name> -n vibed-apps -o jsonpath='{range .status.conditions[*]}{.type}={.reason}: {.message}{"\n"}{end}'
 ```
 
-- **`TemplateMissing: no SandboxTemplate for template "<slot>"`**: the classifier picked a slot (e.g. `go-123`, `base-al2023`) that has no warm pool in this install. The dev overlay ships `static-nginx`, `node-24` and `python-313`; the heavier slots are opt-in. Enable the one you need:
+- **`TemplateMissing: no SandboxTemplate for template "<slot>"`**: the classifier picked a slot (e.g. `go-123`, `base-al2023`) that has no warm pool in this install. The dev overlay ships `static`, `node-24` and `python-313`; the heavier slots are opt-in. Enable the one you need:
 
   ```bash
   make enable-go-pool   # or enable-base-pool

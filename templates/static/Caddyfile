@@ -1,0 +1,28 @@
+# Caddy config for the static template. Behaviour matches the nginx config
+# the template used while it was called static-nginx: one plain HTTP server on
+# :8080 serving /workspace, index.html as the directory index, and a
+# single-page-app fallback to /index.html. The one addition is gzip.
+{
+	# No admin API: nothing reconfigures this server at runtime, and an open
+	# :2019 would let anything that can reach the pod reconfigure it.
+	admin off
+	# Don't autosave the config; the root filesystem is read-only.
+	persist_config off
+	# Plain HTTP only: TLS terminates at vibeD's router in front of the pod.
+	auto_https off
+}
+
+:8080 {
+	root * /workspace
+
+	# Single-page-app fallback: anything that doesn't resolve to a real file
+	# or directory serves /index.html, so client-side routing works for
+	# things like react-router and svelte-router.
+	try_files {path} {path}/ /index.html
+
+	encode gzip
+
+	file_server {
+		index index.html
+	}
+}

@@ -12,7 +12,7 @@ vibeD bridges AI coding tools (Claude, Gemini, ChatGPT) with your own Kubernetes
 
 - **MCP Server** — 18 tools for deploying, updating, listing, rolling back, sharing, and deleting artifacts, plus user/department management
 - **No build on the deploy path** — source is injected into a pre-booted, warm sandbox; template images are built by CI on template changes, never per deploy
-- **Two lanes, auto-selected** — a deterministic classifier inspects file names and routes each upload to the **fast lane** (workerd V8 isolates or static nginx) or the **general lane** (Kata + Firecracker microVM for arbitrary Node/Python/Go/any-image code)
+- **Two lanes, auto-selected** — a deterministic classifier inspects file names and routes each upload to the **fast lane** (workerd V8 isolates or a Caddy static-file sandbox) or the **general lane** (Kata + Firecracker microVM for arbitrary Node/Python/Go/any-image code)
 - **Built on agent-sandbox** — reuses [kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) (`Sandbox`, `SandboxTemplate`, `SandboxClaim`, `SandboxWarmPool`); vibeD adds one CRD, `VibedApp`
 - **Warm pools** — pre-booted idle sandboxes per template, so a deploy never waits on a cold boot or an image build
 - **Caddy routing** — vibed-router programs Caddy routes per app; wildcard DNS-01 TLS in production, plain HTTP in dev
@@ -59,12 +59,12 @@ make build
 
 ```bash
 # Stands up a Kind cluster, installs agent-sandbox + the testbed,
-# builds and loads the vibed/controller/router/static-nginx images,
+# builds and loads the vibed/controller/router/static images,
 # and helm-installs vibeD with the dev overlay.
 make dev
 ```
 
-When it finishes, the dashboard is at `http://localhost:8080/` and deployed apps are reachable at `http://<id>.localhost/` — no `kubectl port-forward` needed (Kind's `extraPortMappings` bridge the host ports). The dev install runs the `static-nginx`, `node-24` and `python-313` warm pools, so static, JS and Python apps deploy out of the box; the heavier Go and base-image slots are opt-in via `make enable-go-pool` / `make enable-base-pool`. See [Local development](docs/docs/getting-started/local-dev.md) for details.
+When it finishes, the dashboard is at `http://localhost:8080/` and deployed apps are reachable at `http://<id>.localhost/` — no `kubectl port-forward` needed (Kind's `extraPortMappings` bridge the host ports). The dev install runs the `static`, `node-24` and `python-313` warm pools, so static, JS and Python apps deploy out of the box; the heavier Go and base-image slots are opt-in via `make enable-go-pool` / `make enable-base-pool`. See [Local development](docs/docs/getting-started/local-dev.md) for details.
 
 ## Connect to Claude Desktop
 
@@ -141,7 +141,7 @@ AI Tool (Claude, Gemini, ChatGPT)
 ┌────────────────────────────┬──────────────────────────────────┐
 │  fast lane                 │  general lane                     │
 │  workerd V8 isolates       │  Kata + Firecracker microVM       │
-│  or static-nginx           │  (Node, Python, Go, any image)    │
+│  or static (Caddy)         │  (Node, Python, Go, any image)    │
 └────────────────────────────┴──────────────────────────────────┘
        │
        ▼  per-app Service (follows the pod, so the route never goes stale)
@@ -154,7 +154,7 @@ AI Tool (Claude, Gemini, ChatGPT)
 
 **The deploy path never builds an image.** A deterministic [classifier](docs/docs/concepts/lanes-and-templates.md) reads only file *names* + `package.json` keys (well under 50 ms) and picks a `(lane, template)`. The controller claims a warm, pre-booted sandbox, and `vibed-agent` injects the source into `/workspace` and starts the process. If everything is warm this completes in seconds.
 
-**Fast lane** — static sites (HTML/CSS/JS, served by an nginx sandbox) and small trusted-language workers (workerd V8 isolates). Sub-second cold start.
+**Fast lane** — static sites (HTML/CSS/JS, served by a Caddy sandbox) and small trusted-language workers (workerd V8 isolates). Sub-second cold start.
 
 **General lane** — arbitrary code (Node.js, Python, Go, or any base image) runs in a Kata + Firecracker microVM for hardware-grade isolation. New runtime/dependency combinations are handled by an async template builder that refreshes the warm pool out of band — never on the deploy path.
 

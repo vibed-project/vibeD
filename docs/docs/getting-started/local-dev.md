@@ -12,7 +12,7 @@ vibeD develops on **Podman + Kind**. The dev install runs the full stack (contro
 make dev
 ```
 
-That target stands up a kind cluster, installs the testbed (local registry, Keycloak, agent-sandbox, observability stack), builds and loads the vibed/controller/router/static-nginx images, and helm-installs vibeD with the dev overlay. It takes ~5–10 minutes on a first run; subsequent runs are much faster thanks to layer caching.
+That target stands up a kind cluster, installs the testbed (local registry, Keycloak, agent-sandbox, observability stack), builds and loads the vibed/controller/router/static images, and helm-installs vibeD with the dev overlay. It takes ~5–10 minutes on a first run; subsequent runs are much faster thanks to layer caching.
 
 When it finishes:
 
@@ -36,11 +36,11 @@ No `kubectl port-forward` is required; kind's `extraPortMappings` bridge host po
 - **`controller.urlScheme: http`, `urlPort: ""`.** Plain HTTP, port 80 implicit. Production uses `https` and Caddy's DNS-01 wildcard cert.
 - **`:dev` images with `pullPolicy: Never`.** Built locally, loaded into the kind node via `kind load`. Production pulls from GHCR.
 - **Caddy is `NodePort: 31080`.** Matches kind-config's `extraPortMappings` host:80 → container:31080. Production keeps it `ClusterIP` behind an external LB.
-- **Only the `static-nginx` warm pool is enabled.** Static-site deploys work out of the box. Python/Node/Go/base require an opt-in (see below).
+- **Only the `static` warm pool is enabled.** Static-site deploys work out of the box. Python/Node/Go/base require an opt-in (see below).
 
 ## Warm pools
 
-`make dev` runs the three common app shapes, `static-nginx` (fast lane) plus
+`make dev` runs the three common app shapes, `static` (fast lane) plus
 `node-24` and `python-313` (general lane), so static, JS and Python sources
 deploy with no extra step. The general lane needs no Kata or nested virt here:
 `runtime.defaultClass` is empty on Kind, so its pods schedule normally.

@@ -64,7 +64,7 @@ Pass Tilt arguments through `stack.sh`, or run Tilt directly:
 
 ```sh
 testbed/stack/stack.sh up -- --prebuilt routed,mindd,hived   # released images, skip those builds
-testbed/stack/stack.sh up -- --pools static-nginx            # fewer warm pools, faster start
+testbed/stack/stack.sh up -- --pools static                  # fewer warm pools, faster start
 testbed/stack/stack.sh up -- --parallel 2                    # two builds at once (needs a roomy podman machine)
 tilt args -- --prebuilt mindd                                # switch a running Tilt, no restart
 tilt up -f testbed/stack/Tiltfile vibed routed               # only some services (deps come along)

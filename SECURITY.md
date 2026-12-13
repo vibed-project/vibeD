@@ -38,7 +38,7 @@ vibeD's threat model assumes that **the code being deployed is untrusted**. The 
 
 A deterministic classifier routes each deploy to one of two lanes based on its files:
 
-- **Fast lane** — static sites (served by an nginx sandbox) and small workers (workerd V8 isolates). Sub-second start.
+- **Fast lane** — static sites (served by a Caddy sandbox) and small workers (workerd V8 isolates). Sub-second start.
 - **General lane** — arbitrary Node.js, Python, Go, or any base image runs inside a **Kata + Firecracker microVM**, giving each app hardware-grade (VM-level) isolation from the host kernel and from other tenants. This is the isolation boundary for arbitrary untrusted code.
 
 The control plane itself is stateless; all persistent state lives in a pluggable store, so the components that face untrusted workloads hold no long-lived secrets of their own.

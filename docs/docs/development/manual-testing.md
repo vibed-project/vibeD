@@ -34,7 +34,7 @@ deploy() {  # deploy <name> <dir>
 A `200` response means the app reached `Ready` within the latency budget and its `url` is live. A `202` with a `status_url` took a slow path; poll `GET /v1/apps/{app_id}` until `phase: Ready`.
 
 :::note App port contract
-General-lane apps (Node/Python/Go/base) **must listen on `0.0.0.0:8080`**: that's the template's `http` port the router probes and routes to (the control API owns `:9000`). Fast-lane apps don't listen: `static-nginx` serves `/workspace`, and `workerd` runs your `fetch` handler.
+General-lane apps (Node/Python/Go/base) **must listen on `0.0.0.0:8080`**: that's the template's `http` port the router probes and routes to (the control API owns `:9000`). Fast-lane apps don't listen: `static` serves `/workspace` with Caddy, and `workerd` runs your `fetch` handler.
 :::
 
 ## 1. Runtime matrix
@@ -43,8 +43,8 @@ The classifier reads only file *names* and `package.json` top-level keys, first 
 
 | Source at root | Template | Lane | Warm pool | Boots by running |
 | --- | --- | --- | --- | --- |
-| only `.html`/`.css`/`.js`/images | `static-nginx` | fast | on by default | nginx serves `/workspace` |
-| `package.json` + browser deps + `build` script | `static-nginx` | fast | on by default | builds async, serves output |
+| only `.html`/`.css`/`.js`/images | `static` | fast | on by default | Caddy serves `/workspace` |
+| `package.json` + browser deps + `build` script | `static` | fast | on by default | builds async, serves output |
 | `worker.js` / `worker.ts` / `wrangler.toml` | `workerd` | fast | `workerd.enabled=true` | your `export default { fetch }` |
 | `package.json` (any other) | `node-24` | general | on by default | `npm start`, else `index/server/app/main.js` |
 | `requirements.txt` / `pyproject.toml` | `python-313` | general | on by default | `app.py` / `main.py` / `server.py` / `run.py` |
@@ -53,7 +53,7 @@ The classifier reads only file *names* and `package.json` top-level keys, first 
 | anything else | `base-al2023` | general | `make enable-base-pool` | kitchen-sink autodetect |
 
 :::tip Static, JS and Python work out of the box
-`make install-vibed` (and `make dev`) bring up the `static-nginx`, `node-24` and
+`make install-vibed` (and `make dev`) bring up the `static`, `node-24` and
 `python-313` pools, so those deploy with no extra step. The general lane runs as
 normal pods on Kind: `runtime.defaultClass` is empty, so no Kata/nested virt is
 needed.
@@ -65,7 +65,7 @@ diagnosis, because an app that never gets a pod has no logs**. Enable the pool
 (below), wait ~10s for the controller to re-validate, then redeploy.
 :::
 
-### 1a. static-nginx (fast, always on)
+### 1a. static (fast, always on)
 
 ```bash
 mkdir -p static && printf '<!doctype html><h1>hello static</h1>' > static/index.html
@@ -269,7 +269,7 @@ Copy into a release ticket and tick as you go:
 
 ```
 Runtimes
-[ ] static-nginx  deploy Ready · URL serves · delete
+[ ] static        deploy Ready · URL serves · delete
 [ ] node-24       pool on · deploy Ready · URL serves · delete
 [ ] python-313    pool on · deploy Ready · URL serves · delete
 [ ] go-123        pool on · deploy Ready · URL serves · delete

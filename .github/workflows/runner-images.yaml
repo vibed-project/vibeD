@@ -70,9 +70,9 @@ jobs:
           - name: base
             image: vibed-project/vibed-template-base-al2023
             dockerfile: templates/base-al2023/Dockerfile
-          - name: static-nginx
-            image: vibed-project/vibed-template-static-nginx
-            dockerfile: templates/static-nginx/Dockerfile
+          - name: static
+            image: vibed-project/vibed-template-static
+            dockerfile: templates/static/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -148,9 +148,9 @@ jobs:
           - name: base
             image: vibed-project/vibed-template-base-al2023
             dockerfile: templates/base-al2023/Dockerfile
-          - name: static-nginx
-            image: vibed-project/vibed-template-static-nginx
-            dockerfile: templates/static-nginx/Dockerfile
+          - name: static
+            image: vibed-project/vibed-template-static
+            dockerfile: templates/static/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
