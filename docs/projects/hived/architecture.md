@@ -22,7 +22,8 @@ An operator drives the Keeper with the `hived` CLI and an operator token:
 `events` and `logs --follow` stream back. When a Run is created and an
 [executor is configured](./quickstart.md#running-cells), the Scheduler asks the Executor for a Cell. Today that is `local-docker`, a
 container on Docker or Podman; a vibeD Executor is designed in ADR-0003 and
-not built, which is why that edge is dashed. The Executor puts a short-lived
+not built, because it needs features vibeD does not have yet, which is why
+that edge is dashed. The Executor puts a short-lived
 bootstrap token into the Cell. The Drone trades it at `DroneService` for the
 Run's manifest, its run token and a scoped mindD token, then runs the agent
 loop: model calls go to the Model Gateway, tool calls to the Tool Broker, and
@@ -386,11 +387,15 @@ system in three directories.
 - **vibeD** provisions Cells. It is the default Executor and the best-supported
   one, but it reaches hiveD only through the `Executor` interface
   (`Capabilities`, `Provision`, `Status`, `Signal`, `Logs`, `Destroy`).
-  ADR-0003 fixes the contract: artifact layout (`/drone`, `/app`,
-  `/run.json`), the `HIVED_*` environment variables the Drone bootstraps
-  from, secrets injected by reference and never in the clear, deny-by-default
-  egress enforced by the Executor and never by the Drone, and the lane hint
-  being a hint the Keeper or Executor may override.
+  ADR-0003 fixes the Cell contract every Executor meets: one Cell per Run
+  attempt, an image that carries the Drone, five `HIVED_*` environment
+  variables the Drone bootstraps from, success reported by the Drone and not
+  by the exit code, logs kept until the Cell is destroyed, and
+  deny-by-default egress enforced by the Executor and never by the Drone. It
+  also lists what hiveD needs from vibeD before a vibeD Executor can be
+  built, such as a run-to-completion workload that reports its exit, deploys
+  from an image, and takes secrets by reference. vibeD v0.7.0 has none of
+  these yet.
 - **mindD** holds durable memory: `kv` for working state and checkpoints,
   `episodic` for the transcript and tool-call log, `semantic` for retrieval,
   `artifact` for large outputs, `lease` for coordination between sibling Runs.

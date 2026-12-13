@@ -173,7 +173,7 @@ most once; and every refusal and decision is an Event.
 
 | Planned | What it will do |
 |---|---|
-| The vibeD Executor and lane hints | Run Cells in vibeD, under the contract of ADR-0003. It needs vibeD to run a workload to completion and report its exit, which vibeD does not do yet, so it comes after the Policy engine. |
+| The vibeD Executor and lane hints | Run Cells in vibeD, under the contract of ADR-0003. ADR-0003 lists what it needs from vibeD (V1 to V12): among them a run-to-completion workload that reports its exit, deploying from an image, client labels, and secrets by reference. vibeD v0.7.0 has none of these, so it waits on vibeD. |
 
 ## Explicitly out of scope until a later milestone
 
