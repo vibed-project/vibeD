@@ -1,0 +1,25 @@
+# kind cluster for the local vibeD stack (testbed/stack/Tiltfile).
+#
+# Its own cluster name (vibed-stack) so it never collides with vibeD's
+# `make dev` cluster (vibed-dev) or routeD's e2e cluster (routed-e2e).
+#
+# Host ports:
+#   80   -> Caddy (NodePort 31080): deployed vibeD apps at http://<label>.localhost
+#   8800 -> vibeD API, dashboard and /mcp (NodePort 31808)
+# Everything else (routeD, hiveD, mindD) is reached through Tilt port-forwards
+# on 8801-8804, so it only exists while `tilt up` runs.
+#
+# If you change a host port here, change the matching value in Tiltfile
+# (VIBED_HOST_PORT / APPS_HOST_PORT) and recreate the cluster.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: vibed-stack
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 31080
+        hostPort: 80
+        protocol: TCP
+      - containerPort: 31808
+        hostPort: 8800
+        protocol: TCP

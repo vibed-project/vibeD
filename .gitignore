@@ -50,3 +50,6 @@ deploy/helm/vibed-observability/Chart.lock
 # Environment
 .env
 .env.local
+
+# Local stack (testbed/stack): dev keys and demo output
+testbed/stack/.local/
