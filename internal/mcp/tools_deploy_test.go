@@ -70,3 +70,32 @@ func TestDeployFilesDescriptionMatchesNoBuild(t *testing.T) {
 	}
 	t.Fatal("deploy_artifact not registered")
 }
+
+// TestVersionToolsDescribeSourceNotImage: rollback restores the stored source
+// of a version, not an image (apps run on shared runtime templates), so the
+// list_versions and rollback_artifact descriptions must not promise one.
+func TestVersionToolsDescribeSourceNotImage(t *testing.T) {
+	cs := newSession(t, liveService(t))
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	seen := 0
+	for _, tool := range res.Tools {
+		if tool.Name != "list_versions" && tool.Name != "rollback_artifact" {
+			continue
+		}
+		seen++
+		for _, stale := range []string{"image reference", "using the image"} {
+			if strings.Contains(tool.Description, stale) {
+				t.Errorf("%s description still mentions %q: %s", tool.Name, stale, tool.Description)
+			}
+		}
+		if !strings.Contains(tool.Description, "source") {
+			t.Errorf("%s description does not say it works on the stored source: %s", tool.Name, tool.Description)
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("found %d of the 2 version tools", seen)
+	}
+}

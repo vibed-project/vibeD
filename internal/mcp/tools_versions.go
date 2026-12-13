@@ -23,7 +23,7 @@ type listVersionsOutput struct {
 func registerListVersionsTool(server *mcp.Server, deploySvc *deploy.Service) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "list_versions",
-		Description: "List all version snapshots for a deployed artifact, ordered by version number. Each version includes the image reference, status, URL, and who created it.",
+		Description: "List all versions of a deployed artifact, newest first. Each version records the stored source it was deployed from (storage_ref), when, and who created it. image_ref is always empty: apps run on shared runtime templates, not per-app images.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input listVersionsInput) (*mcp.CallToolResult, *listVersionsOutput, error) {
 		if deploySvc == nil {
 			return nil, nil, errDeployServiceNotConfigured
@@ -71,7 +71,7 @@ type rollbackArtifactOutput struct {
 func registerRollbackTool(server *mcp.Server, deploySvc *deploy.Service) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "rollback_artifact",
-		Description: "Roll back a deployed artifact to a previous version. This redeploys the artifact using the image and configuration from the specified version snapshot. A new version entry is created for the rollback (history is not rewritten).",
+		Description: "Roll back a deployed artifact to a previous version: vibeD redeploys the source stored for that version (with its runtime template and lane). A new version entry is created for the rollback (history is not rewritten). image_ref in the result is always empty.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input rollbackArtifactInput) (*mcp.CallToolResult, *rollbackArtifactOutput, error) {
 		if deploySvc == nil {
 			return nil, nil, errDeployServiceNotConfigured

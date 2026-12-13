@@ -23,7 +23,6 @@ The v1 set (refactor.md §6.1):
 | `go-123`       | general | 20        | landed (C2.5) |
 | `base-al2023`  | general | 30        | landed (C2.6) |
 | `workerd`      | fast    | n/a       | landed (E1) — not a SandboxTemplate; see below |
-| `spin`         | fast    | n/a       | pending (milestone E2) |
 
 **`workerd` is not a Sandbox template.** The classifier emits template
 `workerd` for fast-lane worker scripts (rule 3), but it does not map to a

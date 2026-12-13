@@ -71,7 +71,7 @@ func (c *SandboxClaimer) EnsureClaim(ctx context.Context, app *vibedv1.VibedApp)
 	}
 
 	// Fail fast when no warm pool backs this slot. The classifier can pick a
-	// destination that isn't deployed (e.g. "spin"), or an operator can typo a
+	// destination that isn't deployed (e.g. a template whose pool is disabled), or an operator can typo a
 	// custom template; without this the SandboxClaim would never bind and the
 	// app would sit in Claiming forever. The SandboxTemplate is resolved in the
 	// claim's (= app's) namespace.

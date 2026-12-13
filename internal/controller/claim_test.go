@@ -204,7 +204,7 @@ func TestEnsureClaimReportsBoundOnceStatusPopulated(t *testing.T) {
 }
 
 // TestEnsureClaimFailsWhenTemplateMissing: a slot with no SandboxTemplate
-// (e.g. a classifier destination like "spin" that isn't deployed) fails fast
+// (e.g. a classifier destination that isn't deployed) fails fast
 // with ErrTemplateNotFound instead of creating a claim that never binds.
 func TestEnsureClaimFailsWhenTemplateMissing(t *testing.T) {
 	app := validApp("no-pool") // template node-24, but none seeded

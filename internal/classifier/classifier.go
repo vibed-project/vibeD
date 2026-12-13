@@ -37,7 +37,6 @@ const (
 	TemplateGo123      = "go-123"
 	TemplateBaseAL2023 = "base-al2023"
 	TemplateWorkerd    = "workerd" // fast lane; runs on the workerd loader, not a Sandbox
-	TemplateSpin       = "spin"    // SpinKube SpinApp
 )
 
 // Rule identifiers — kept in sync with refactor.md §5.2 decision tree.
@@ -45,10 +44,13 @@ const (
 // template, which is the single most useful piece of debug context for
 // "vibeD deployed my Node app on python-313" support questions.
 const (
-	RuleStaticOnly      = 1
-	RuleBrowserBundle   = 2
-	RuleWorkerd         = 3
-	RuleSpin            = 4
+	RuleStaticOnly    = 1
+	RuleBrowserBundle = 2
+	RuleWorkerd       = 3
+	// Rule 4 (spin.toml → a SpinKube template) is retired: no Spin template
+	// ever shipped, so such apps were routed to a destination that doesn't
+	// exist. Classify now rejects them with ErrUnsupportedSource. The ID stays
+	// reserved so the other rule numbers don't move.
 	RuleNodeWithDeps    = 5
 	RulePython          = 6
 	RuleGo              = 7
@@ -83,6 +85,11 @@ type Decision struct {
 // use; a single zero-value Classifier{} works.
 type Classifier struct{}
 
+// ErrUnsupportedSource marks an upload whose shape vibeD recognises but can't
+// run. The deploy API surfaces it as a 400 with the message, so the caller
+// learns why at deploy time instead of from a later failed claim.
+var ErrUnsupportedSource = errors.New("unsupported source")
+
 // Classify reads the gzipped tarball in r and returns the Decision.
 // Streaming — does not buffer the whole archive in memory. Stops scanning
 // once enough signal has been collected to decide, so a 50 MB tarball
@@ -91,6 +98,10 @@ func (c Classifier) Classify(ctx context.Context, r io.Reader) (Decision, error)
 	scan, err := scanTarball(ctx, r)
 	if err != nil {
 		return Decision{}, err
+	}
+	if _, ok := scan.rootFiles["spin.toml"]; ok {
+		return Decision{}, fmt.Errorf("%w: Spin apps (spin.toml) are not supported; "+
+			"deploy a Node, Python or Go server, a workerd worker or a static site instead", ErrUnsupportedSource)
 	}
 	return decide(scan), nil
 }
@@ -250,12 +261,10 @@ func parsePackageJSON(r io.Reader) (*packageJSON, error) {
 	return &pkg, nil
 }
 
-// decide applies the 9-rule decision tree. First match wins.
+// decide applies the decision tree (rules 1-3 and 5-9; rule 4 is retired).
+// First match wins.
 func decide(s *scan) Decision {
-	// Rule 4: spin.toml at root → SpinKube.
-	if _, ok := s.rootFiles["spin.toml"]; ok {
-		return Decision{Lane: vibedv1.LaneFast, Template: TemplateSpin, Rule: RuleSpin}
-	}
+	// Rule 4 (spin.toml) is retired; Classify rejects those uploads first.
 
 	// Rule 3: workerd signals at root.
 	if _, ok := s.rootFiles["wrangler.toml"]; ok {

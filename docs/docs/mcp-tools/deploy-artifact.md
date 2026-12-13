@@ -22,7 +22,7 @@ A `Dockerfile` does not customise anything. vibeD never builds an image per
 deploy, and it never reads the Dockerfile's contents (`FROM`, `RUN`, `CMD` are all
 ignored). A root `Dockerfile` only matters when the files carry no other runtime
 marker (`package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`,
-`worker.js`, `wrangler.toml`, `spin.toml`): then the app goes to the
+`worker.js`, `wrangler.toml`): then the app goes to the
 general-purpose `base-al2023` template, which works out the start command from the
 files themselves (a prebuilt `./app` binary, `npm start` or a Node entry file,
 `app.py`/`main.py`/`server.py`/`run.py`, or `go run .`). A `Dockerfile` also
