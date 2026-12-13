@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -27,6 +28,14 @@ import (
 // scriptFile is the fixed name each app's worker module is written under,
 // inside its own per-app directory. workerd's esModule embed references it.
 const scriptFile = "worker.js"
+
+// portFile records the socket port assigned to an app, next to its script.
+// New reads it back so a loader restart keeps every app on the port the
+// controller already published as the app's route target.
+const portFile = "port"
+
+// maxPorts bounds the port range restore accepts (portBase .. portBase+maxPorts-1).
+const maxPorts = 10000
 
 // Loader owns the on-disk scripts and the rendered workerd config for one
 // workerd replica. Safe for concurrent use.
@@ -84,12 +93,84 @@ func New(opts Options) (*Loader, error) {
 		apps:       map[string]int{},
 		ports:      map[int]string{},
 	}
-	// Render an initial (empty) config so `workerd serve` has a valid file to
-	// start from before any app is deployed. No reload — workerd isn't up yet.
+	// Rebuild the app set from disk before rendering. The loader is a sidecar
+	// sharing an emptyDir with `workerd serve --watch`: if only the loader
+	// container restarts, the scripts are still there and workerd is still
+	// serving them. Rendering an empty config here would make workerd drop
+	// every worker; restoring keeps them up and on the same ports.
+	if err := l.restoreLocked(); err != nil {
+		return nil, err
+	}
+	// Render the config so `workerd serve` has a valid file to start from
+	// (empty on a fresh pod). No reload — on a fresh pod workerd isn't up yet,
+	// and after a loader-only restart the restored config is what workerd
+	// already runs (--watch picks up the rewrite anyway).
 	if err := l.renderLocked(); err != nil {
 		return nil, err
 	}
 	return l, nil
+}
+
+// restoreLocked loads every app found under <baseDir>/scripts that has a
+// script and a valid recorded port. Anything else in scripts/ is an orphan
+// nothing can reach any more (a partial write from a crashed deploy, a dir
+// from a loader version that didn't record ports, two dirs claiming the same
+// port) and is deleted so it can't fill the shared emptyDir. Caller owns l
+// exclusively (New).
+func (l *Loader) restoreLocked() error {
+	scriptsDir := filepath.Join(l.baseDir, "scripts")
+	entries, err := os.ReadDir(scriptsDir)
+	if err != nil {
+		return fmt.Errorf("workerd: read scripts dir: %w", err)
+	}
+	found := map[string]int{} // id -> recorded port
+	claims := map[int]int{}   // port -> number of dirs recording it
+	var orphans []string
+	for _, e := range entries {
+		if port, ok := l.restorable(scriptsDir, e); ok {
+			found[e.Name()] = port
+			claims[port]++
+		} else {
+			orphans = append(orphans, e.Name())
+		}
+	}
+	for id, port := range found {
+		// A port recorded twice can't be trusted for either app: drop both
+		// and let the controller's resync redeploy whichever is still live.
+		if claims[port] > 1 {
+			orphans = append(orphans, id)
+			continue
+		}
+		l.apps[id] = port
+		l.ports[port] = id
+	}
+	for _, id := range orphans {
+		if err := os.RemoveAll(filepath.Join(scriptsDir, id)); err != nil {
+			return fmt.Errorf("workerd: remove orphaned script %s: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// restorable reports whether scripts dir entry e is a complete app and
+// returns its recorded port.
+func (l *Loader) restorable(scriptsDir string, e os.DirEntry) (int, bool) {
+	id := e.Name()
+	if !e.IsDir() || !validID(id) {
+		return 0, false
+	}
+	if fi, err := os.Stat(filepath.Join(scriptsDir, id, scriptFile)); err != nil || !fi.Mode().IsRegular() {
+		return 0, false
+	}
+	raw, err := os.ReadFile(filepath.Join(scriptsDir, id, portFile))
+	if err != nil {
+		return 0, false
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || port < l.portBase || port >= l.portBase+maxPorts {
+		return 0, false
+	}
+	return port, true
 }
 
 // Put writes (or replaces) the worker script for app id, re-renders the
@@ -117,6 +198,14 @@ func (l *Loader) Put(id, script string) (int, error) {
 	port, ok := l.apps[id]
 	if !ok {
 		port = l.assignPortLocked(id)
+		// Record the port so a loader restart restores the app on it (see
+		// restoreLocked). Written after the script so a crash in between
+		// leaves a dir restore treats as an orphan, never a half app.
+		if err := writeFileAtomic(filepath.Join(dir, portFile), []byte(strconv.Itoa(port)+"\n")); err != nil {
+			delete(l.apps, id)
+			delete(l.ports, port)
+			return 0, fmt.Errorf("workerd: record port: %w", err)
+		}
 	}
 
 	if err := l.renderLocked(); err != nil {
@@ -187,14 +276,20 @@ func (l *Loader) renderLocked() error {
 	sort.Strings(ids) // deterministic output
 
 	cfg := renderConfig(ids, l.apps, l.compatDate)
-	tmp := l.ConfigPath() + ".tmp"
-	if err := os.WriteFile(tmp, []byte(cfg), 0o644); err != nil {
+	if err := writeFileAtomic(l.ConfigPath(), []byte(cfg)); err != nil {
 		return fmt.Errorf("workerd: write config: %w", err)
 	}
-	if err := os.Rename(tmp, l.ConfigPath()); err != nil {
-		return fmt.Errorf("workerd: swap config: %w", err)
-	}
 	return nil
+}
+
+// writeFileAtomic writes data to path via a temp file and rename, so readers
+// (workerd --watch, a restarting loader) never see a partial file.
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // renderConfig produces the config.capnp text for the given apps. Each app is

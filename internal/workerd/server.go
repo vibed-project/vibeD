@@ -37,11 +37,12 @@ type fetcher interface {
 	Fetch(ctx context.Context, sourceURL, dir string) error
 }
 
-// Handler is the loader's HTTP control API (POST /deploy, DELETE /apps/{id},
-// GET /healthz). Token, when set, is required as a bearer credential.
-// Verifier, when set, replaces it with per-replica tokens (see
-// sandboxauth.WorkerdAudience): /deploy needs a "deploy" token, DELETE
-// /apps/{id} a "remove" token, and the shared Token is ignored.
+// Handler is the loader's HTTP control API (POST /deploy, GET and DELETE
+// /apps/{id}, GET /healthz). Token, when set, is required as a bearer
+// credential. Verifier, when set, replaces it with per-replica tokens (see
+// sandboxauth.WorkerdAudience): /deploy needs a "deploy" token, GET
+// /apps/{id} a "status" token, DELETE /apps/{id} a "remove" token, and the
+// shared Token is ignored.
 type Handler struct {
 	Loader   *Loader
 	Token    string
@@ -58,7 +59,7 @@ func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("/deploy", h.auth(sandboxauth.ActDeploy, h.handleDeploy))
-	mux.HandleFunc("/apps/", h.auth(sandboxauth.ActRemove, h.handleApp))
+	mux.HandleFunc("/apps/", h.handleApp)
 	return mux
 }
 
@@ -111,21 +112,44 @@ func (h *Handler) handleDeploy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, DeployResponse{Port: port})
 }
 
+// AppStatus is the body of GET /apps/{id} for a loaded app.
+type AppStatus struct {
+	Port int `json:"port"`
+}
+
 func (h *Handler) handleApp(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/apps/")
 	if id == "" {
 		http.NotFound(w, r)
 		return
 	}
-	if r.Method != http.MethodDelete {
-		http.Error(w, "use DELETE", http.StatusMethodNotAllowed)
-		return
+	switch r.Method {
+	case http.MethodGet:
+		// Lets the controller check that a Ready app is still loaded here (it
+		// isn't after the pod, and with it the shared emptyDir, was replaced)
+		// and redeploy it if not.
+		h.auth(sandboxauth.ActStatus, func(w http.ResponseWriter, _ *http.Request) {
+			port := h.Loader.Port(id)
+			if port == 0 {
+				http.NotFound(w, r)
+				return
+			}
+			writeJSON(w, http.StatusOK, AppStatus{Port: port})
+		})(w, r)
+	case http.MethodDelete:
+		h.auth(sandboxauth.ActRemove, func(w http.ResponseWriter, _ *http.Request) {
+			if err := h.Loader.Remove(id); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})(w, r)
+	default:
+		// Authenticate before revealing anything about the endpoint.
+		h.auth(sandboxauth.ActRemove, func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "use GET or DELETE", http.StatusMethodNotAllowed)
+		})(w, r)
 	}
-	if err := h.Loader.Remove(id); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // fetchScript downloads + extracts the tarball to a temp dir and returns the

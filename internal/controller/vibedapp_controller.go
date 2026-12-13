@@ -125,6 +125,20 @@ type FastLaneDeployer interface {
 	Remove(ctx context.Context, app *vibedv1.VibedApp) error
 }
 
+// FastLaneChecker is optionally implemented by a FastLaneDeployer whose
+// workers can vanish underneath a Ready app (the workerd loader keeps them on
+// a pod-local volume, so a replaced pod starts empty). Loaded reports whether
+// the app's worker is currently loaded and the target it is reachable at.
+// When the deployer implements it, Ready fast-lane apps are re-checked every
+// FastLaneResync and redeployed if the worker is gone or moved.
+type FastLaneChecker interface {
+	Loaded(ctx context.Context, app *vibedv1.VibedApp) (target string, loaded bool, err error)
+}
+
+// DefaultFastLaneResync is how often a Ready fast-lane app is checked
+// against its loader when Reconciler.FastLaneResync is unset.
+const DefaultFastLaneResync = 60 * time.Second
+
 // Router returns the externally resolvable URL for a Ready app. The
 // default DeterministicRouter computes it from a stable hash of
 // namespace/name with no side effects — vibed-router is the separate
@@ -146,6 +160,10 @@ type Reconciler struct {
 	Services ServiceManager
 	Router   Router
 	FastLane FastLaneDeployer
+	// FastLaneResync is how often Ready fast-lane apps are re-checked against
+	// the loader (only when FastLane implements FastLaneChecker). Defaults to
+	// DefaultFastLaneResync.
+	FastLaneResync time.Duration
 
 	// Gate hard-gates claims on bring-your-own base-image validation; the
 	// default allows everything (no validation wired).
@@ -270,6 +288,9 @@ func (r *Reconciler) applyDefaults() {
 	}
 	if r.RequeueDelay == 0 {
 		r.RequeueDelay = 2 * time.Second
+	}
+	if r.FastLaneResync <= 0 {
+		r.FastLaneResync = DefaultFastLaneResync
 	}
 	if r.InjectGrace == 0 {
 		r.InjectGrace = defaultInjectGrace
@@ -811,13 +832,15 @@ func (r *Reconciler) finalizeBackend(ctx context.Context, app *vibedv1.VibedApp)
 func (r *Reconciler) reconcileFastLane(ctx context.Context, app *vibedv1.VibedApp, before *vibedv1.VibedAppStatus) (reconcile.Result, error) {
 	requeueAfter := r.transitionalRequeueAfter(app)
 	// Steady state: nothing to do once Ready unless the spec moved on (a
-	// redeploy or rollback). The loader Deploy below is idempotent and
-	// replaces the running worker, so a redeploy just re-runs it.
+	// redeploy or rollback) or the worker is no longer loaded. The loader
+	// Deploy below is idempotent and replaces the running worker, so a
+	// redeploy just re-runs it.
 	if app.Status.Phase == vibedv1.PhaseReady {
-		if !redeployed(app) {
-			return r.finish(ctx, app, before, false)
+		if redeployed(app) {
+			log.FromContext(ctx).Info("spec changed; redeploying worker", "observedGeneration", app.Status.ObservedGeneration, "generation", app.Generation)
+		} else if gone, res, err := r.fastLaneWorkerGone(ctx, app, before); !gone {
+			return res, err
 		}
-		log.FromContext(ctx).Info("spec changed; redeploying worker", "observedGeneration", app.Status.ObservedGeneration, "generation", app.Generation)
 	}
 
 	target, err := r.FastLane.Deploy(ctx, app)
@@ -849,7 +872,49 @@ func (r *Reconciler) reconcileFastLane(ctx context.Context, app *vibedv1.VibedAp
 	app.Status.LastDeployedAt = &now
 	app.Status.ObservedGeneration = app.Generation
 	setCondition(app, ConditionReady, metav1.ConditionTrue, ReasonRunning, "worker deployed")
-	return r.finish(ctx, app, before, false)
+	return r.fastLaneSteady(ctx, app, before)
+}
+
+// fastLaneWorkerGone checks a Ready fast-lane app against its loader. The
+// worker lives outside Kubernetes on a pod-local volume: when the loader's
+// pod is replaced (eviction, node drain, chart upgrade) it comes back empty
+// while the VibedApp still says Ready, and no watch event fires. gone=true
+// means the worker is missing or reachable elsewhere and the caller should
+// redeploy; otherwise res/err are the reconcile result to return. A failed
+// check (loader unreachable) is not treated as gone: the next resync retries,
+// rather than flapping the app on a transient error.
+func (r *Reconciler) fastLaneWorkerGone(ctx context.Context, app *vibedv1.VibedApp, before *vibedv1.VibedAppStatus) (gone bool, res reconcile.Result, err error) {
+	checker, ok := r.FastLane.(FastLaneChecker)
+	if !ok {
+		res, err = r.finish(ctx, app, before, false)
+		return false, res, err
+	}
+	target, loaded, cerr := checker.Loaded(ctx, app)
+	switch {
+	case cerr != nil:
+		log.FromContext(ctx).Error(cerr, "fast-lane worker check failed; retrying at next resync")
+	case !loaded:
+		log.FromContext(ctx).Info("fast-lane worker no longer loaded (loader restarted?); redeploying")
+		return true, reconcile.Result{}, nil
+	case target != app.Status.RouteTarget:
+		log.FromContext(ctx).Info("fast-lane worker moved; redeploying to refresh route target", "was", app.Status.RouteTarget, "now", target)
+		return true, reconcile.Result{}, nil
+	}
+	res, err = r.fastLaneSteady(ctx, app, before)
+	return false, res, err
+}
+
+// fastLaneSteady persists a Ready fast-lane app's status and, when the
+// deployer can be checked (FastLaneChecker), schedules the next check.
+func (r *Reconciler) fastLaneSteady(ctx context.Context, app *vibedv1.VibedApp, before *vibedv1.VibedAppStatus) (reconcile.Result, error) {
+	res, err := r.finish(ctx, app, before, false)
+	if err != nil {
+		return res, err
+	}
+	if _, ok := r.FastLane.(FastLaneChecker); ok {
+		res.RequeueAfter = r.FastLaneResync
+	}
+	return res, nil
 }
 
 // finish patches the status if anything changed and decides whether to

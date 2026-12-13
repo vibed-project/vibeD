@@ -116,6 +116,39 @@ func (c *Client) Remove(ctx context.Context, appID string) error {
 	return fmt.Errorf("workerd remove (replica %d): status %d", idx, resp.StatusCode)
 }
 
+// Status reports whether appID is currently loaded on its replica and, if
+// so, where it is reachable. loaded=false (with a nil error) means the loader
+// answered and doesn't have the app — e.g. its pod was replaced and the
+// shared scripts volume started empty — so the caller should redeploy it.
+func (c *Client) Status(ctx context.Context, appID string) (target Target, loaded bool, err error) {
+	idx := c.shard(appID)
+	host := c.ReplicaHost(idx)
+	base := fmt.Sprintf("http://%s:%d", host, c.ControlPort)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/apps/"+appID, nil)
+	if err != nil {
+		return Target{}, false, err
+	}
+	if err := c.setAuth(req, idx, sandboxauth.ActStatus); err != nil {
+		return Target{}, false, err
+	}
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return Target{}, false, fmt.Errorf("workerd status (replica %d): %w", idx, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return Target{}, false, nil
+	}
+	if resp.StatusCode/100 != 2 {
+		return Target{}, false, fmt.Errorf("workerd status (replica %d): status %d", idx, resp.StatusCode)
+	}
+	var st AppStatus
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		return Target{}, false, fmt.Errorf("workerd status decode: %w", err)
+	}
+	return Target{Host: host, Port: st.Port}, true, nil
+}
+
 func (c *Client) setAuth(req *http.Request, idx int, act string) error {
 	if c.Creds != nil {
 		tok, err := c.Creds(idx, act)

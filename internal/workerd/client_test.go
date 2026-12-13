@@ -119,3 +119,34 @@ func portOf(t *testing.T, hostport string) int {
 	}
 	return p
 }
+
+func TestClientStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/apps/loaded":
+			_ = json.NewEncoder(w).Encode(AppStatus{Port: 9142})
+		case "/apps/broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := clientAgainst(t, srv)
+	ctx := context.Background()
+
+	target, loaded, err := c.Status(ctx, "loaded")
+	if err != nil || !loaded || target.Port != 9142 {
+		t.Errorf("Status(loaded) = %+v, %v, %v; want port 9142, true, nil", target, loaded, err)
+	}
+	if _, loaded, err := c.Status(ctx, "gone"); err != nil || loaded {
+		t.Errorf("Status(gone) = %v, %v; want false, nil", loaded, err)
+	}
+	if _, _, err := c.Status(ctx, "broken"); err == nil {
+		t.Error("Status(broken): want an error on 500, not a verdict")
+	}
+}
