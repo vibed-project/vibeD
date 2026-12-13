@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -37,30 +38,41 @@ func TestRoleMap_AppliesToStaticKeyRequest(t *testing.T) {
 
 func TestRoleMap_NotAppliedToOAuthForwardedUser(t *testing.T) {
 	// The proxy secret is configured as an API key whose name/role would map
-	// "apikey-ops" -> admin if the role map were keyed by user ID alone.
+	// "apikey-ops" -> admin if the role map were keyed by user ID alone, and
+	// the store still holds the "apikey-ops" admin record an earlier
+	// apikey-mode run provisioned. A forwarded "apikey-ops" must get neither:
+	// the reserved namespace is refused outright, as OIDC refuses a subject
+	// that collides with a non-OIDC account.
 	cfg := config.AuthConfig{
 		Enabled: true, Mode: "oauth",
 		APIKeys:        []config.APIKeyConf{{Key: "proxy-secret", Name: "ops", Role: "admin"}},
 		TrustedProxies: []string{"127.0.0.0/8", "::1/128"},
 	}
-	srv := newIdentityTestServer(t, cfg, newCountingUserStore())
+	st := newCountingUserStore()
+	st.users["apikey-ops"] = &api.User{ID: "apikey-ops", Name: "ops", Role: "admin", Status: "active", Provider: "local"}
+	st.users["alice"] = &api.User{ID: "alice", Name: "alice", Role: "admin", Status: "active"}
+	srv := newIdentityTestServer(t, cfg, st)
 	defer srv.Close()
 
-	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/apps", nil)
-	req.Header.Set("Authorization", "Bearer proxy-secret")
-	req.Header.Set("X-Forwarded-User", "apikey-ops")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("request: %v", err)
+	forward := func(user string) (int, string) {
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/apps", nil)
+		req.Header.Set("Authorization", "Bearer proxy-secret")
+		req.Header.Set("X-Forwarded-User", user)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("request: %v", err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
 	}
-	defer resp.Body.Close()
-	var buf [64]byte
-	n, _ := resp.Body.Read(buf[:])
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
+
+	if code, role := forward("apikey-ops"); code != http.StatusUnauthorized || role == "admin" {
+		t.Errorf("oauth identity apikey-ops: got %d %q, want 401 (reserved API-key namespace)", code, role)
 	}
-	if role := string(buf[:n]); role != "user" {
-		t.Errorf("oauth identity apikey-ops got role %q, want user (static key role must not apply)", role)
+	// Control: an ordinary forwarded user still resolves to its stored role.
+	if code, role := forward("alice"); code != http.StatusOK || role != "admin" {
+		t.Errorf("oauth identity alice: got %d %q, want 200 admin", code, role)
 	}
 }
 

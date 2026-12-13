@@ -11,12 +11,24 @@ The primary tool for deploying web artifacts to the cluster.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `name` | string | Yes | Unique DNS-safe name (lowercase, hyphens OK) |
-| `files` | object | Yes | Map of relative file paths to file content. **Tip:** Provide a `Dockerfile` at the root to completely customize the build. |
+| `files` | object | Yes | Map of relative file paths to file content. No container image is built: the files select a pre-built runtime template, and the source runs in a warm sandbox of it. A root `Dockerfile` is **not built or read**; see below. |
 | `env_vars` | object | No | Environment variables for the artifact |
 
 The runtime, template and port are detected from the source (see
 [lanes and templates](../concepts/lanes-and-templates.md)); there is no
 per-call override.
+
+A `Dockerfile` does not customise anything. vibeD never builds an image per
+deploy, and it never reads the Dockerfile's contents (`FROM`, `RUN`, `CMD` are all
+ignored). A root `Dockerfile` only matters when the files carry no other runtime
+marker (`package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`,
+`worker.js`, `wrangler.toml`, `spin.toml`): then the app goes to the
+general-purpose `base-al2023` template, which works out the start command from the
+files themselves (a prebuilt `./app` binary, `npm start` or a Node entry file,
+`app.py`/`main.py`/`server.py`/`run.py`, or `go run .`). A `Dockerfile` also
+keeps otherwise static files off the static web server. To change the image a
+template runs on, an operator can swap in a
+[custom base image](../configuration/custom-base-images.md).
 
 :::caution Removed inputs
 Earlier versions listed `language`, `target`, `port` and `secret_refs` here, but
