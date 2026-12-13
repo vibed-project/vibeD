@@ -19,6 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	vibedauth "github.com/vibed-project/vibeD/internal/auth"
+	"github.com/vibed-project/vibeD/internal/authz"
 	"github.com/vibed-project/vibeD/internal/config"
 	"github.com/vibed-project/vibeD/internal/deploy"
 	"github.com/vibed-project/vibeD/internal/events"
@@ -48,7 +49,10 @@ func writeError(w http.ResponseWriter, err error, fallbackStatus int) {
 }
 
 // NewHandler creates an HTTP handler that serves the frontend and REST API.
-func NewHandler(deploySvc *deploy.Service, cfg *config.Config, bus *events.EventBus, m *metrics.Metrics, userStore store.UserStore, k8sClients *k8s.Clients) http.Handler {
+// authorizer is the process per-action Authorizer (nil when none is
+// registered); it decides user/department management, falling back to
+// admin-only.
+func NewHandler(deploySvc *deploy.Service, cfg *config.Config, bus *events.EventBus, m *metrics.Metrics, userStore store.UserStore, k8sClients *k8s.Clients, authorizer authz.Authorizer) http.Handler {
 	mux := http.NewServeMux()
 
 	// API documentation (Swagger UI)
@@ -69,10 +73,10 @@ func NewHandler(deploySvc *deploy.Service, cfg *config.Config, bus *events.Event
 	vibedauth.RegisterPublicPrefix("/api/auth")
 	mux.HandleFunc("/api/auth", handleAuthInfo(cfg))
 	mux.HandleFunc("/api/organization", handleOrganization(cfg))
-	mux.HandleFunc("/api/users", handleUsers(userStore))
-	mux.HandleFunc("/api/users/", handleUserDetail(userStore))
-	mux.HandleFunc("/api/departments", handleDepartments(userStore, k8sClients))
-	mux.HandleFunc("/api/departments/", handleDepartmentDetail(userStore, k8sClients))
+	mux.HandleFunc("/api/users", handleUsers(userStore, authorizer))
+	mux.HandleFunc("/api/users/", handleUserDetail(userStore, authorizer))
+	mux.HandleFunc("/api/departments", handleDepartments(userStore, k8sClients, authorizer))
+	mux.HandleFunc("/api/departments/", handleDepartmentDetail(userStore, k8sClients, authorizer))
 	// Share link routes (public — auth bypassed in SkipAuthPaths)
 	mux.HandleFunc("/api/share/", handlePublicShareLink(deploySvc))
 	mux.HandleFunc("/api/share-links/", handleShareLinkRevoke(deploySvc))
@@ -169,9 +173,21 @@ func handleOrganization(cfg *config.Config) http.HandlerFunc {
 	}
 }
 
-func handleUsers(userStore store.UserStore) http.HandlerFunc {
+// authorizeUserManage decides ActionUserManage on the given resource for the
+// caller: the registered Authorizer when there is one, otherwise admin-only.
+func authorizeUserManage(r *http.Request, a authz.Authorizer, kind, id string) error {
+	ctx := r.Context()
+	return authz.AuthorizeAdmin(ctx, a, authz.Request{
+		Subject:  vibedauth.UserIDFromContext(ctx),
+		Role:     vibedauth.RoleFromContext(ctx),
+		Action:   authz.ActionUserManage,
+		Resource: authz.Resource{Kind: kind, ID: id},
+	})
+}
+
+func handleUsers(userStore store.UserStore, authorizer authz.Authorizer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !vibedauth.IsAdmin(r.Context()) {
+		if authorizeUserManage(r, authorizer, "user", "") != nil {
 			http.Error(w, "admin access required", http.StatusForbidden)
 			return
 		}
@@ -250,7 +266,7 @@ func handleUsers(userStore store.UserStore) http.HandlerFunc {
 	}
 }
 
-func handleUserDetail(userStore store.UserStore) http.HandlerFunc {
+func handleUserDetail(userStore store.UserStore, authorizer authz.Authorizer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if userStore == nil {
 			http.Error(w, "user store not available", http.StatusServiceUnavailable)
@@ -264,11 +280,13 @@ func handleUserDetail(userStore store.UserStore) http.HandlerFunc {
 		}
 
 		callerID := vibedauth.UserIDFromContext(r.Context())
-		isAdmin := vibedauth.IsAdmin(r.Context())
+		canManage := authorizeUserManage(r, authorizer, "user", userID) == nil
 
 		switch r.Method {
 		case http.MethodGet:
-			if !isAdmin && callerID != userID {
+			// Anyone may read their own record; reading another user's is
+			// user management.
+			if !canManage && callerID != userID {
 				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
@@ -281,7 +299,7 @@ func handleUserDetail(userStore store.UserStore) http.HandlerFunc {
 			json.NewEncoder(w).Encode(user)
 
 		case http.MethodPatch:
-			if !isAdmin {
+			if !canManage {
 				http.Error(w, "admin access required", http.StatusForbidden)
 				return
 			}
@@ -317,7 +335,7 @@ func handleUserDetail(userStore store.UserStore) http.HandlerFunc {
 			json.NewEncoder(w).Encode(user)
 
 		case http.MethodDelete:
-			if !isAdmin {
+			if !canManage {
 				http.Error(w, "admin access required", http.StatusForbidden)
 				return
 			}
@@ -343,13 +361,13 @@ func handleUserDetail(userStore store.UserStore) http.HandlerFunc {
 
 // --- Department handlers ---
 
-func handleDepartments(userStore store.UserStore, k8sClients *k8s.Clients) http.HandlerFunc {
+func handleDepartments(userStore store.UserStore, k8sClients *k8s.Clients, authorizer authz.Authorizer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if userStore == nil {
 			http.Error(w, "user management not available", http.StatusServiceUnavailable)
 			return
 		}
-		if !vibedauth.IsAdmin(r.Context()) {
+		if authorizeUserManage(r, authorizer, "department", "") != nil {
 			http.Error(w, "admin access required", http.StatusForbidden)
 			return
 		}
@@ -424,18 +442,18 @@ func handleDepartments(userStore store.UserStore, k8sClients *k8s.Clients) http.
 	}
 }
 
-func handleDepartmentDetail(userStore store.UserStore, k8sClients *k8s.Clients) http.HandlerFunc {
+func handleDepartmentDetail(userStore store.UserStore, k8sClients *k8s.Clients, authorizer authz.Authorizer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if userStore == nil {
 			http.Error(w, "user management not available", http.StatusServiceUnavailable)
 			return
 		}
-		if !vibedauth.IsAdmin(r.Context()) {
+
+		deptID := strings.TrimPrefix(r.URL.Path, "/api/departments/")
+		if authorizeUserManage(r, authorizer, "department", deptID) != nil {
 			http.Error(w, "admin access required", http.StatusForbidden)
 			return
 		}
-
-		deptID := strings.TrimPrefix(r.URL.Path, "/api/departments/")
 		if deptID == "" {
 			http.Error(w, "department ID required", http.StatusBadRequest)
 			return

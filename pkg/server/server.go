@@ -310,7 +310,7 @@ func Run(cfg *config.Config, logger *slog.Logger) {
 	}
 
 	// Create MCP server
-	mcpServer := mcppkg.NewServer(deploySvc, cfg.Limits, userStore)
+	mcpServer := mcppkg.NewServer(deploySvc, cfg.Limits, userStore, authorizer)
 
 	// Initialize authentication middleware and any public login routes the
 	// selected provider contributes (e.g. a SAML SP's /saml/metadata + /saml/acs).
@@ -351,9 +351,9 @@ func Run(cfg *config.Config, logger *slog.Logger) {
 		}
 
 	case "http":
-		runHTTPServer(ctx, cfg, mcpServer, deploySvc, auditRec, m, checker, bus, authMiddleware, authRoutes, tlsConfig, userStore, k8sClients, logger)
+		runHTTPServer(ctx, cfg, mcpServer, deploySvc, auditRec, m, checker, bus, authMiddleware, authRoutes, tlsConfig, userStore, k8sClients, authorizer, logger)
 	case "both":
-		go runHTTPServer(ctx, cfg, mcpServer, deploySvc, auditRec, m, checker, bus, authMiddleware, authRoutes, tlsConfig, userStore, k8sClients, logger)
+		go runHTTPServer(ctx, cfg, mcpServer, deploySvc, auditRec, m, checker, bus, authMiddleware, authRoutes, tlsConfig, userStore, k8sClients, authorizer, logger)
 		logger.Info("starting MCP server on stdio")
 		if err := mcpServer.Run(ctx, &mcp.StdioTransport{}); err != nil {
 			logger.Error("stdio server error", "error", err)
@@ -366,7 +366,7 @@ func Run(cfg *config.Config, logger *slog.Logger) {
 	}
 }
 
-func runHTTPServer(ctx context.Context, cfg *config.Config, mcpServer *mcp.Server, deploySvc *deploy.Service, auditRec *audit.Recorder, m *metrics.Metrics, checker *health.Checker, bus *events.EventBus, authMiddleware func(http.Handler) http.Handler, authRoutes []vibedauth.Route, tlsConfig *tls.Config, userStore store.UserStore, k8sClients *k8s.Clients, logger *slog.Logger) {
+func runHTTPServer(ctx context.Context, cfg *config.Config, mcpServer *mcp.Server, deploySvc *deploy.Service, auditRec *audit.Recorder, m *metrics.Metrics, checker *health.Checker, bus *events.EventBus, authMiddleware func(http.Handler) http.Handler, authRoutes []vibedauth.Route, tlsConfig *tls.Config, userStore store.UserStore, k8sClients *k8s.Clients, authorizer authz.Authorizer, logger *slog.Logger) {
 	mux := http.NewServeMux()
 
 	// Mount the auth provider's public login routes (e.g. a SAML SP's
@@ -408,7 +408,7 @@ func runHTTPServer(ctx context.Context, cfg *config.Config, mcpServer *mcp.Serve
 	// Governance audit trail (admin-only). Not part of the generated OpenAPI
 	// surface, so it's mounted directly; SkipAuthPaths still authenticates
 	// /v1/* and the handler enforces the admin role.
-	mux.HandleFunc("GET /v1/audit", auditHandler(auditRec, logger))
+	mux.HandleFunc("GET /v1/audit", auditHandler(auditRec, authorizer, logger))
 
 	// Additional routes contributed by out-of-tree modules (e.g. an enterprise
 	// role-management API). Mounted on the mux, so they run behind the auth+role
@@ -450,7 +450,7 @@ func runHTTPServer(ctx context.Context, cfg *config.Config, mcpServer *mcp.Serve
 	// app, so there's no longer a per-process proxy living here.)
 
 	// Frontend + API
-	frontendHandler := frontend.NewHandler(deploySvc, cfg, bus, m, userStore, k8sClients)
+	frontendHandler := frontend.NewHandler(deploySvc, cfg, bus, m, userStore, k8sClients, authorizer)
 	mux.Handle("/", frontendHandler)
 
 	// Build handler chain: role → auth (selective) → metrics → mux
@@ -665,11 +665,18 @@ func NewLogger(cfg config.ServerConfig) *slog.Logger {
 	return slog.New(handler)
 }
 
-// auditHandler serves GET /v1/audit (admin only): the governance audit trail,
-// newest first, filterable by actor/action/app and capped by limit.
-func auditHandler(rec *audit.Recorder, logger *slog.Logger) http.HandlerFunc {
+// auditHandler serves GET /v1/audit: the governance audit trail, newest first,
+// filterable by actor/action/app and capped by limit. Access is ActionAuditRead,
+// decided by the registered Authorizer, or admin-only when there is none.
+func auditHandler(rec *audit.Recorder, authorizer authz.Authorizer, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !vibedauth.IsAdmin(r.Context()) {
+		ctx := r.Context()
+		if authz.AuthorizeAdmin(ctx, authorizer, authz.Request{
+			Subject:  vibedauth.UserIDFromContext(ctx),
+			Role:     vibedauth.RoleFromContext(ctx),
+			Action:   authz.ActionAuditRead,
+			Resource: authz.Resource{Kind: "audit"},
+		}) != nil {
 			http.Error(w, "admin role required", http.StatusForbidden)
 			return
 		}

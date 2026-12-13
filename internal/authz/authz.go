@@ -9,7 +9,8 @@
 // An Authorizer, when registered, REPLACES the inline owner/admin decision at
 // the artifact chokepoints: it is consulted for each action on each resource and
 // may allow access the inline check would deny (e.g. a teammate) or deny access
-// it would allow. The core installs no Authorizer, so behavior is unchanged
+// it would allow. It likewise decides the admin actions (ActionUserManage,
+// ActionAuditRead) via AuthorizeAdmin, which falls back to admin-only. The core installs no Authorizer, so behavior is unchanged
 // until an out-of-tree module (e.g. vibeD Enterprise's RBAC) registers one.
 package authz
 
@@ -37,8 +38,8 @@ const (
 // Resource describes the object an action targets. For app actions it is the
 // artifact/VibedApp; ID is empty for collection actions such as list.
 type Resource struct {
-	Kind       string   // "app" (the only kind today)
-	ID         string   // artifact/app id ("" for list)
+	Kind       string   // "app", or for admin actions "user" | "department" | "audit"
+	ID         string   // artifact/app/user/department id ("" for list)
 	Owner      string   // owning user id
 	Namespace  string   // tenant/team namespace the resource lives in
 	Department string   // department label, when known (deploy path)
@@ -59,6 +60,21 @@ type Request struct {
 // error whose Forbidden() reports true) so the API maps the denial to 403.
 type Authorizer interface {
 	Authorize(ctx context.Context, req Request) error
+}
+
+// AuthorizeAdmin decides an administrative action (ActionUserManage,
+// ActionAuditRead). When an Authorizer is registered it decides, exactly as it
+// replaces the inline owner/admin check for app actions; with none registered
+// the built-in rule applies: only the admin role is allowed. A denial is a
+// *DeniedError (IsDenied reports true).
+func AuthorizeAdmin(ctx context.Context, a Authorizer, req Request) error {
+	if a != nil {
+		return a.Authorize(ctx, req)
+	}
+	if req.Role == "admin" {
+		return nil
+	}
+	return &DeniedError{Action: req.Action, Reason: "admin role required"}
 }
 
 // DeniedError marks an authorization denial. The API detects it via Forbidden()

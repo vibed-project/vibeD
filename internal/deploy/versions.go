@@ -44,12 +44,13 @@ type VersionRecord struct {
 // are DNS labels (no dots), so ".vN" can't collide with another app's name.
 //
 // The key is a CAPABILITY, not just a name. The served blob backend publishes
-// it at /internal/sources/<key>.tar.gz; that endpoint authenticates callers but
-// cannot authorize them per app, because the in-sandbox agent fetches with one
-// shared token and so carries no per-user identity to check. While the key was
-// derived purely from name and version ("shop.v1"), any authenticated client
-// could guess another user's key and read their source. The random suffix makes
-// the reference unguessable, so holding it *is* the authorization.
+// it at /internal/sources/<key>.tar.gz, and the in-sandbox agent that pulls it
+// carries no vibeD credential, so there is no identity to authorize per app.
+// While the key was derived purely from name and version ("shop.v1"), anyone
+// who could reach the endpoint could guess another user's key and read their
+// source. The random suffix makes the reference unguessable, so holding it
+// *is* the authorization: auth.IsCapabilitySourcePath recognizes this exact
+// shape and serves it without user authentication (like an S3 pre-signed URL).
 //
 // Randomness is free at lookup time: the key is always persisted (in the
 // version history and spec.source.tarballRef) and never re-derived.

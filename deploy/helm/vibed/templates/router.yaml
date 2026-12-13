@@ -73,6 +73,7 @@ spec:
           imagePullPolicy: {{ .Values.router.image.pullPolicy }}
           args:
             - --caddy-admin={{ $caddyAdmin }}
+            - --resync-interval={{ .Values.router.resyncInterval | default "30s" }}
           ports:
             - { name: metrics, containerPort: 8083 }
             - { name: probes, containerPort: 8084 }

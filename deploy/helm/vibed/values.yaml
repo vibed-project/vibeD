@@ -297,6 +297,10 @@ router:
     repository: ghcr.io/vibed-project/vibed-router
     tag: ""              # empty -> chart appVersion
     pullPolicy: IfNotPresent
+  # -- How often the router re-asserts every route in Caddy and prunes routes
+  #    of deleted apps (Go duration). Caddy boots with an empty route list, so
+  #    this bounds how long apps 404 after a Caddy restart.
+  resyncInterval: 30s
   resources:
     requests: { cpu: 25m, memory: 32Mi }
     limits:   { cpu: 200m, memory: 128Mi }
@@ -362,6 +366,11 @@ workerd:
   #    Switching rolls the StatefulSet; deploys to a replica that hasn't rolled
   #    yet fail with 401 and are retried by the controller.
   agentAuth: ""
+  # -- How often the controller checks each Ready fast-lane app against its
+  #    loader and redeploys it if the worker is gone (Go duration). A replaced
+  #    workerd pod starts with an empty scripts volume; this bounds how long
+  #    its apps stay down.
+  resyncInterval: 60s
 
 # -- Master switch for rendering the SandboxTemplate + SandboxWarmPool objects,
 #    which require the agent-sandbox *extensions* CRDs

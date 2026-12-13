@@ -3,6 +3,7 @@ package mcp
 import (
 	"errors"
 
+	"github.com/vibed-project/vibeD/internal/authz"
 	"github.com/vibed-project/vibeD/internal/config"
 	"github.com/vibed-project/vibeD/internal/deploy"
 	"github.com/vibed-project/vibeD/internal/store"
@@ -25,7 +26,10 @@ var errDeployServiceNotConfigured = errors.New("deploy service not configured")
 // rather than panicking. The legacy orchestrator fallback — and the
 // orchestrator-only tools (deployment-target discovery, per-user
 // share/unshare) — were removed with the orchestrator itself.
-func RegisterTools(server *mcp.Server, deploySvc *deploy.Service, limits config.LimitsConfig, userStore store.UserStore) {
+//
+// The user/department tools are ActionUserManage, decided by authorizer when
+// one is registered and admin-only otherwise (authorizer may be nil).
+func RegisterTools(server *mcp.Server, deploySvc *deploy.Service, limits config.LimitsConfig, userStore store.UserStore, authorizer authz.Authorizer) {
 	registerDeployTool(server, deploySvc, limits)
 	registerListTool(server, deploySvc)
 	registerStatusTool(server, deploySvc)
@@ -38,9 +42,9 @@ func RegisterTools(server *mcp.Server, deploySvc *deploy.Service, limits config.
 	registerListShareLinksTool(server, deploySvc)
 	registerRevokeShareLinkTool(server, deploySvc)
 	if userStore != nil {
-		registerListUsersTool(server, userStore)
-		registerGetUserTool(server, userStore)
-		registerListDepartmentsTool(server, userStore)
-		registerCreateDepartmentTool(server, userStore)
+		registerListUsersTool(server, userStore, authorizer)
+		registerGetUserTool(server, userStore, authorizer)
+		registerListDepartmentsTool(server, userStore, authorizer)
+		registerCreateDepartmentTool(server, userStore, authorizer)
 	}
 }
