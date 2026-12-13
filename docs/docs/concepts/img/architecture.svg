@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1040" width="1000" height="1040" role="img" aria-labelledby="vibed-arch-title vibed-arch-desc">
+<title id="vibed-arch-title">vibeD architecture</title>
+<desc id="vibed-arch-desc">AI coding tools reach vibed over MCP, browsers and scripts over the dashboard and REST API. vibed authenticates the caller, stores the source tarball, classifies the app into a lane and template and creates a VibedApp. vibed-controller claims a pre-booted sandbox from a warm pool and, with a short-lived JWT, tells the vibed-agent inside it to pull and start the source; for workerd it hands the source to the workerd loader. It then creates a Service per app, vibed-router programs a Caddy route, and visitors reach the app at its own URL. With egress control on, sandboxes reach only the hosts their app allows, through Squid or Envoy. Runtime backends, storage, auth, tenancy, policy and metering are pluggable through pkg/plugin.</desc>
+<style>
+.bx { fill: var(--ifm-background-surface-color, #ffffff); stroke: var(--stack-vibed, #d0580a); stroke-width: 2px; }
+.bxd { fill: var(--ifm-color-emphasis-100, #f5f6f7); stroke: var(--ifm-color-emphasis-300, #dadde1); stroke-width: 1.5px; }
+.ct { fill: var(--stack-vibed-wash, rgba(232,98,10,0.06)); stroke: var(--stack-vibed, #d0580a); stroke-width: 2px; }
+.sub { fill: var(--stack-vibed-wash, rgba(232,98,10,0.06)); stroke: var(--stack-vibed, #d0580a); stroke-width: 1.5px; stroke-dasharray: 6 4; }
+.t { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); font-size: 17px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+.tv { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); font-size: 17px; font-weight: 700; fill: var(--stack-vibed, #d0580a); }
+.l { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); font-size: 12.5px; fill: var(--ifm-color-emphasis-800, #444950); }
+.c { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); font-size: 12px; font-style: italic; fill: var(--ifm-color-emphasis-700, #606770); }
+.el { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); font-size: 11.5px; font-weight: 600; fill: var(--ifm-color-emphasis-800, #444950); paint-order: stroke; stroke: var(--ifm-background-color, #ffffff); stroke-width: 4px; stroke-linejoin: round; }
+.e { fill: none; stroke: var(--ifm-color-emphasis-700, #606770); stroke-width: 1.8px; }
+.ah { fill: var(--ifm-color-emphasis-700, #606770); }
+</style>
+<rect class="bxd" x="40" y="20" width="260" height="64" rx="10"/>
+<text class="t" x="54" y="52">AI coding tools</text>
+<text class="l" x="54" y="72">Claude, Cursor, Goose, any MCP client</text>
+<rect class="bxd" x="340" y="20" width="260" height="64" rx="10"/>
+<text class="t" x="354" y="52">Browsers and scripts</text>
+<text class="l" x="354" y="72">dashboard, REST API, CI jobs</text>
+<rect class="bxd" x="700" y="20" width="260" height="64" rx="10"/>
+<text class="t" x="714" y="52">App visitors</text>
+<text class="l" x="714" y="72">anyone with an app URL</text>
+<rect class="ct" x="20" y="120" width="960" height="830" rx="14"/>
+<text class="tv" x="480" y="146">your Kubernetes cluster</text>
+<rect class="bx" x="50" y="170" width="260" height="175" rx="10"/>
+<text class="t" x="64" y="202">vibed</text>
+<text class="l" x="64" y="230">API server, MCP server, dashboard</text>
+<text class="l" x="64" y="248">MCP: Streamable HTTP or stdio</text>
+<text class="l" x="64" y="266">auth: API key, OIDC or proxy</text>
+<text class="l" x="64" y="284">classifier picks lane + template</text>
+<text class="l" x="64" y="302">quotas, audit log, metrics</text>
+<rect class="bx" x="380" y="170" width="260" height="175" rx="10"/>
+<text class="t" x="394" y="202">vibed-controller</text>
+<text class="l" x="394" y="230">reconciles each VibedApp</text>
+<text class="l" x="394" y="248">claims a warm sandbox</text>
+<text class="l" x="394" y="266">signs a 60 s JWT per call</text>
+<text class="l" x="394" y="284">injects source, adds a Service</text>
+<text class="l" x="394" y="302">runtime-backend registry</text>
+<rect class="bx" x="700" y="170" width="220" height="70" rx="10"/>
+<text class="t" x="714" y="202">vibed-router</text>
+<text class="l" x="714" y="226">watches VibedApp status</text>
+<rect class="bx" x="700" y="275" width="260" height="70" rx="10"/>
+<text class="t" x="714" y="307">Caddy</text>
+<text class="l" x="714" y="331">TLS, one route per app</text>
+<rect class="bx" x="50" y="385" width="260" height="110" rx="10"/>
+<text class="t" x="64" y="417">Storage</text>
+<text class="l" x="64" y="445">metadata: ConfigMap or SQLite</text>
+<text class="l" x="64" y="463">source tarballs: PVC or S3</text>
+<text class="l" x="64" y="481">audit log and users: SQLite</text>
+<rect class="bx" x="700" y="385" width="260" height="90" rx="10"/>
+<text class="t" x="714" y="417">Service per app</text>
+<text class="l" x="714" y="445">vibed-app-&lt;label&gt;, follows</text>
+<text class="l" x="714" y="463">the claimed sandbox pod</text>
+<rect class="sub" x="50" y="545" width="390" height="250" rx="12"/>
+<text class="tv" x="64" y="571">Fast lane</text>
+<text class="c" x="64" y="784">for trusted code: starts in under a second</text>
+<rect class="bx" x="64" y="595" width="175" height="165" rx="10"/>
+<text class="t" x="78" y="627">static-nginx</text>
+<text class="l" x="78" y="655">warm-pool sandbox</text>
+<text class="l" x="78" y="673">for static sites</text>
+<text class="l" x="78" y="691">and SPAs</text>
+<rect class="bx" x="252" y="595" width="175" height="165" rx="10"/>
+<text class="t" x="266" y="627">workerd</text>
+<text class="l" x="266" y="655">V8 isolates in a</text>
+<text class="l" x="266" y="673">StatefulSet, with</text>
+<text class="l" x="266" y="691">vibed-workerd-loader</text>
+<text class="l" x="266" y="709">off by default</text>
+<rect class="sub" x="460" y="545" width="500" height="250" rx="12"/>
+<text class="tv" x="474" y="571">General lane</text>
+<text class="c" x="474" y="784">Kata microVMs: kata-qemu by default, kata-fc for Firecracker</text>
+<rect class="bx" x="474" y="595" width="200" height="165" rx="10"/>
+<text class="t" x="488" y="627">Warm pool</text>
+<text class="l" x="488" y="655">SandboxWarmPool and</text>
+<text class="l" x="488" y="673">SandboxTemplate per</text>
+<text class="l" x="488" y="691">template: node-24,</text>
+<text class="l" x="488" y="709">python-313, go-123,</text>
+<text class="l" x="488" y="727">base-al2023</text>
+<rect class="bx" x="740" y="595" width="206" height="165" rx="10"/>
+<text class="t" x="754" y="627">App sandbox</text>
+<text class="l" x="754" y="655">vibed-agent (PID 1)</text>
+<text class="l" x="754" y="673">on :9000 pulls the</text>
+<text class="l" x="754" y="691">source and starts it,</text>
+<text class="l" x="754" y="709">your app on :8080,</text>
+<text class="l" x="754" y="727">no image build</text>
+<rect class="bxd" x="50" y="815" width="390" height="110" rx="10"/>
+<text class="t" x="64" y="847">Extension seams (pkg/plugin)</text>
+<text class="l" x="64" y="875">runtime backends per lane, store, auth,</text>
+<text class="l" x="64" y="893">tenancy, policy gate, metering: Go</text>
+<text class="l" x="64" y="911">modules built into your own binaries</text>
+<rect class="bx" x="460" y="815" width="500" height="110" rx="10"/>
+<text class="t" x="474" y="847">Egress control (optional)</text>
+<text class="l" x="474" y="875">vibed-egress-authz checks each connection against the</text>
+<text class="l" x="474" y="893">app's allow-list; netguard refuses private and metadata</text>
+<text class="l" x="474" y="911">IPs. Squid (default) or Envoy forwards it.</text>
+<rect class="bxd" x="700" y="976" width="260" height="56" rx="10"/>
+<text class="t" x="714" y="1008">Allowed external hosts</text>
+<path class="e" d="M200,84 L200,168"/>
+<path class="ah" d="M200.0,168.0 L196.0,158.0 L204.0,158.0 Z"/>
+<text class="el" x="208" y="108" text-anchor="start">MCP</text>
+<path class="e" d="M420,84 L420,140 L290,140 L290,168"/>
+<path class="ah" d="M290.0,168.0 L286.0,158.0 L294.0,158.0 Z"/>
+<text class="el" x="430" y="108" text-anchor="start">dashboard, REST /v1</text>
+<path class="e" d="M945,84 L945,273"/>
+<path class="ah" d="M945.0,273.0 L941.0,263.0 L949.0,263.0 Z"/>
+<text class="el" x="935" y="108" text-anchor="end">https://&lt;label&gt;.&lt;domain&gt;</text>
+<path class="e" d="M310,240 L378,240"/>
+<path class="ah" d="M378.0,240.0 L368.0,244.0 L368.0,236.0 Z"/>
+<text class="el" x="344" y="222" text-anchor="middle">VibedApp</text>
+<text class="el" x="344" y="236" text-anchor="middle">CR</text>
+<path class="e" d="M640,205 L698,205"/>
+<path class="ah" d="M698.0,205.0 L688.0,209.0 L688.0,201.0 Z"/>
+<text class="el" x="669" y="197" text-anchor="middle">status</text>
+<path class="e" d="M810,240 L810,273"/>
+<path class="ah" d="M810.0,273.0 L806.0,263.0 L814.0,263.0 Z"/>
+<text class="el" x="818" y="262" text-anchor="start">routes</text>
+<path class="e" d="M150,345 L150,383"/>
+<path class="ah" d="M150.0,383.0 L146.0,373.0 L154.0,373.0 Z"/>
+<text class="el" x="160" y="369" text-anchor="start">tarball, metadata, audit</text>
+<path class="e" d="M830,345 L830,383"/>
+<path class="ah" d="M830.0,383.0 L826.0,373.0 L834.0,373.0 Z"/>
+<text class="el" x="838" y="369" text-anchor="start">proxies</text>
+<path class="e" d="M843,475 L843,593"/>
+<path class="ah" d="M843.0,593.0 L839.0,583.0 L847.0,583.0 Z"/>
+<text class="el" x="851" y="520" text-anchor="start">to :8080</text>
+<path class="e" d="M620,345 L620,505 L780,505 L780,593"/>
+<path class="ah" d="M780.0,593.0 L776.0,583.0 L784.0,583.0 Z"/>
+<text class="el" x="612" y="420" text-anchor="end">claim, inject</text>
+<text class="el" x="612" y="434" text-anchor="end">(JWT per call)</text>
+<path class="e" d="M400,345 L400,593"/>
+<path class="ah" d="M400.0,593.0 L396.0,583.0 L404.0,583.0 Z"/>
+<text class="el" x="392" y="420" text-anchor="end">load</text>
+<text class="el" x="392" y="434" text-anchor="end">(JWT)</text>
+<path class="e" d="M674,678 L738,678"/>
+<path class="ah" d="M738.0,678.0 L728.0,682.0 L728.0,674.0 Z"/>
+<text class="el" x="706" y="670" text-anchor="middle">binds</text>
+<path class="e" d="M900,760 L900,813"/>
+<path class="ah" d="M900.0,813.0 L896.0,803.0 L904.0,803.0 Z"/>
+<text class="el" x="892" y="806" text-anchor="end">HTTP_PROXY</text>
+<path class="e" d="M830,925 L830,974"/>
+<path class="ah" d="M830.0,974.0 L826.0,964.0 L834.0,964.0 Z"/>
+<text class="el" x="840" y="964" text-anchor="start">allow-list only</text>
+</svg>

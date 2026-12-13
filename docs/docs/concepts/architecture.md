@@ -6,6 +6,18 @@ sidebar_position: 1
 
 vibeD splits into a **control plane** (stateless, runs in your system namespace) and a **data plane** (the warm pools and the sandboxes that serve user traffic). It is built on top of [kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox). vibeD adds one CRD (`VibedApp`) and reuses agent-sandbox's `Sandbox`, `SandboxTemplate`, `SandboxClaim`, and `SandboxWarmPool`.
 
+import Architecture from './img/architecture.svg';
+
+<div className="stack-diagram-scroll">
+  <Architecture
+    className="stack-diagram"
+    role="img"
+    aria-label="vibeD architecture: clients, control plane, lanes and warm pools, egress control"
+  />
+</div>
+
+AI coding tools reach `vibed` over MCP; browsers, scripts and CI use the dashboard and the REST API under `/v1`. `vibed` authenticates the caller (API key, OIDC or a trusted proxy, or no auth in dev), stores the source tarball, lets the classifier pick a lane and template, and writes a `VibedApp`. `vibed-controller` claims a pre-booted sandbox from that template's warm pool and tells the `vibed-agent` inside it to pull and start the source, so no image is built on the deploy path. Each call from the controller to a sandbox carries its own JWT: signed with the controller's Ed25519 key, valid for at most 60 seconds, for one action on one pod. Sandboxes hold only the public keys and never call back into vibeD. The controller then creates a `Service` per app, `vibed-router` programs a Caddy route once the app is `Ready`, and visitors reach it at `https://<label>.<domain>`. The workerd fast lane, off by default, skips the claim: the controller hands the source to `vibed-workerd-loader` instead. With egress control on, a sandbox reaches only the hosts its app allows, through Squid (default) or Envoy, and `vibed-egress-authz` decides each connection; its `netguard` check refuses private, loopback and metadata addresses. Runtime backends and the other seams in the bottom left are Go interfaces in `pkg/plugin`: an out-of-tree backend is compiled into your own build and mapped to a lane with `controller.laneBackends`. Everything runs in your cluster: the control plane and egress components in the release namespace, the apps, claims and warm pools in `vibed-apps`.
+
 ## Control plane
 
 | Component | Binary | Role |
@@ -32,7 +44,7 @@ The control plane is stateless. Durable state lives in the Kubernetes API (the `
 5. **Publish**: once the app is listening, the controller creates a per-app `Service`, sets `status.routeTarget` + `status.url`, and flips the app to `Ready`.
 6. **Route**: vibed-router observes `Ready` and programs a Caddy route matching `<id>.<domain>` → the per-app Service. On a redeploy the app goes back to `Starting`, but because it has served before, its route stays in place and the app remains reachable during the re-inject.
 
-If everything is warm this completes in seconds and `/v1/deploy` returns `200` with the URL. If the classifier picks a path that isn't warm yet (e.g. a runtime needing an async template build), the API returns `202` + a `status_url` to poll, an explicit degraded mode, not the default.
+If everything is warm this completes in seconds and `/v1/deploy` returns `200` with the URL. If the app is not `Ready` within the wait budget (10 seconds by default), the API returns `202` + a `status_url` to poll instead, an explicit degraded mode, not the default.
 
 ### Per-app Service routing
 
