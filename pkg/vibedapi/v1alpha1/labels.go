@@ -1,5 +1,7 @@
 package v1alpha1
 
+import "strings"
+
 // Label keys vibeD stamps on VibedApp objects for owner/department filtering
 // (quota counting, list scoping). The authoritative owner is always
 // spec.owner; these labels mirror it (sanitized) only so they're selectable.
@@ -12,15 +14,23 @@ const (
 	LabelTenant = "vibed.dev/tenant"
 )
 
-// SanitizeLabel makes an arbitrary identity safe as a Kubernetes label value
-// (≤63 chars, alnum/-/_/. only). Quota counting relies on the deploy path and
-// the enforcer producing the SAME sanitized value, so both call this.
+// SanitizeLabel makes an arbitrary identity safe as a Kubernetes label value:
+// at most 63 chars of [A-Za-z0-9-_.], starting and ending with an alphanumeric
+// (or empty). Invalid runes become '_', the result is cut to 63 chars, and any
+// leading/trailing '-', '_' or '.' left over is trimmed, so the API server
+// never rejects an object for its labels. Quota counting relies on the deploy
+// path and the enforcer producing the SAME sanitized value, so both call this.
+//
+// For any input whose earlier sanitized form ("_"-replace + 63-char cut) was
+// already a valid label value, the output is unchanged: the trim only touches
+// values the API server would have rejected, so labels already stored on
+// existing objects keep matching.
 func SanitizeLabel(s string) string {
-	out := make([]rune, 0, len(s))
+	out := make([]byte, 0, len(s))
 	for _, r := range s {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
-			out = append(out, r)
+			out = append(out, byte(r))
 		default:
 			out = append(out, '_')
 		}
@@ -28,5 +38,5 @@ func SanitizeLabel(s string) string {
 	if len(out) > 63 {
 		out = out[:63]
 	}
-	return string(out)
+	return strings.Trim(string(out), "-_.")
 }

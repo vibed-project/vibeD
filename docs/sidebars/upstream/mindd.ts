@@ -16,6 +16,7 @@ const sidebars: SidebarsConfig = {
         'concepts/architecture',
         'concepts/capabilities',
         'concepts/namespaces',
+        'concepts/lineage',
         'concepts/policy',
         'concepts/tenant-isolation',
         'concepts/encryption-at-rest',
@@ -50,6 +51,7 @@ const sidebars: SidebarsConfig = {
         'ops/tls',
         'ops/key-rotation',
         'ops/observability',
+        'ops/ingest',
       ],
     },
     {
@@ -58,6 +60,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'clients/python',
         'clients/typescript',
+        'clients/go',
         'clients/http-gateway',
         'clients/grpc',
         'clients/mcp',

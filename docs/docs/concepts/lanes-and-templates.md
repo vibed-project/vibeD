@@ -34,13 +34,15 @@ A template is a directory under `templates/` with a `Dockerfile`, an `entrypoint
 
 The shipped template set:
 
-| Template | Base | Lane | Default warm pool |
+| Template | Base image | Lane | Default warm pool |
 |---|---|---|---|
-| `node-24` | `node:24` | general | 5 |
-| `python-313` | `python:3.13` | general | 5 |
-| `go-123` | `golang:1.23` | general | 5 |
+| `node-24` | `node:26-bookworm-slim` | general | 5 |
+| `python-313` | `python:3.15-slim` | general | 5 |
+| `go-123` | `golang:1.27-bookworm` | general | 5 |
 | `base-al2023` | `amazonlinux:2023` | general | 5 |
-| `static-nginx` | `nginx:alpine` | fast | 5 |
+| `static-nginx` | `nginxinc/nginx-unprivileged:alpine` | fast | 5 |
+
+The template names are stable slot identifiers, not version pins: the base images are kept current, so the `node-24` slot runs Node.js 26, `python-313` runs Python 3.15 and `go-123` runs Go 1.27. Check `templates/<name>/Dockerfile` for the exact base of the release you run.
 
 :::note
 `refactor.md` lists additional templates (`node-22`, `bun-1`, `deno-2`) as design targets. The five above are what currently ship; the others are not yet built. Every pool defaults to **5** warm replicas in `values.yaml`; size each one to your expected concurrent-deploy burst per runtime (see [Warm pools](sandbox-isolation.md#warm-pools-how-vibed-hides-microvm-boot-latency) in the isolation deep-dive).

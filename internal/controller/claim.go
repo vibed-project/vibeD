@@ -94,6 +94,13 @@ func (c *SandboxClaimer) EnsureClaim(ctx context.Context, app *vibedv1.VibedApp)
 		// the rest async.
 		desired := c.buildClaim(app, template)
 		if err := c.Client.Create(ctx, desired); err != nil && !apierrors.IsAlreadyExists(err) {
+			if apierrors.IsInvalid(err) {
+				// The API server refused the claim as built from this
+				// spec; resending the same object can never succeed, so
+				// fail the app (until its spec changes) instead of
+				// retrying in Claiming forever.
+				return false, "", "", fmt.Errorf("create SandboxClaim %s/%s: %w: %w", app.Namespace, app.Name, ErrClaimRejected, err)
+			}
 			return false, "", "", fmt.Errorf("create SandboxClaim %s/%s: %w", app.Namespace, app.Name, err)
 		}
 		// On a fresh create the status is necessarily empty — return
@@ -125,10 +132,17 @@ func (c *SandboxClaimer) buildClaim(app *vibedv1.VibedApp, template string) *uns
 	// appLabelKey keeps the claim inside the scoped informer cache (see
 	// ManagerCacheOptions) — the Get in EnsureClaim, the boundPodSelector read
 	// in service.go, and the SandboxClaim watch all depend on it.
+	//
+	// Every value goes through SanitizeLabel: spec.owner is an identity (an
+	// email, an OIDC "provider|id" subject) and a CR name can exceed 63
+	// chars, and one invalid label value makes the API server reject the
+	// whole claim. For an app name that already is a valid label value (every
+	// name the deploy API accepts) the app label is the name itself, which
+	// is what the GC's live-set join (internal/gc) expects.
 	u.SetLabels(map[string]string{
-		appLabelKey:          app.Name,
-		"vibed.dev/owner":    app.Spec.Owner,
-		"vibed.dev/template": template,
+		appLabelKey:          vibedv1.SanitizeLabel(app.Name),
+		vibedv1.LabelOwner:   vibedv1.SanitizeLabel(app.Spec.Owner),
+		"vibed.dev/template": vibedv1.SanitizeLabel(template),
 	})
 	// Owner reference: when the VibedApp is deleted, K8s reaps the claim
 	// (which agent-sandbox interprets as a release back to the pool).

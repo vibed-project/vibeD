@@ -36,7 +36,11 @@ kubectl get vibedapp <name> -n vibed-apps -o jsonpath='{range .status.conditions
 
   See [Local development → warm pools](../getting-started/local-dev.md#warm-pools).
 
-- **`TemplateInvalid: template "<slot>" image failed validation`**: the BYO validator marked the warm pool's image as not meeting the agent contract. Two common dev causes: (1) the warm pod hasn't reached `Ready` yet and the validator recorded "no Ready pod"; restart the controller (`kubectl rollout restart -n vibed-system deploy/vibed-controller`) to force an immediate re-check rather than waiting for the next 2-minute cycle; (2) the template image is genuinely broken; see the [BYO base-image guide](../configuration/custom-base-images.md) for the contract.
+- **`TemplateInvalid: template "<slot>" image failed validation`**: the BYO validator checked the warm pool's image and it does not meet the agent contract (wrong language, missing runtime, no agent). Fix the image; see the [BYO base-image guide](../configuration/custom-base-images.md) for the contract. A pool with no `Ready` pod yet (for example right after install) is not a failure: `vibed validate-images` lists the slot as `pending`, and the controller re-checks it as soon as a pool pod becomes `Ready`. If a slot stays `pending`, the pool pods are not starting; check them with `kubectl get pods -n vibed-apps`.
+
+## App stuck in `Claiming` (`TemplateValidationPending`)
+
+Only with strict validation (`templateValidation.strict: true`). The app waits until its template's image has a valid recorded result, and, in strict mode, until the live warm-pool pod still runs the image that was validated. It is never failed for this. Check the slot with `vibed validate-images`: `pending` means no pool pod is `Ready` yet, so look at the pool pods. The controller re-validates when a pool pod becomes `Ready` and every 2 minutes as a backstop.
 
 ## App stuck in `Starting`
 

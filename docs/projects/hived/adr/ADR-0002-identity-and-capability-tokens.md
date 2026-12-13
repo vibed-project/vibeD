@@ -1,8 +1,10 @@
 # ADR-0002: Identity and capability tokens
 
 ## Status
-Draft. Wire format frozen here for M1's issuer and mindD client to agree
-on; no issuance ships in M0 (`internal/identity` is a no-op stub).
+Draft. Issuance, verification and API authorization are implemented in
+`internal/identity` and `internal/api` (M1). The Scheduler issues bootstrap
+tokens, and `DroneService` issues Run tokens and, when mindD is configured,
+mindD tokens (ADR-0004).
 
 ## Context
 
@@ -26,41 +28,62 @@ build in M1.
   story: mindD already verifies PASETO v4 tokens against a configured
   public key (see ADR-0004), so no new verification machinery is needed
   on that side.
-- **The Keeper is the sole issuer** of both token kinds. Neither the
-  Drone nor any Executor mints tokens.
-- **Claim set** (beyond the standard `iss`, `iat`, `jti`, `exp`):
-  `hive`, `colony`, `agent`, `agentVersion`, `run`, `session`,
-  `parentRun`. `iss` is always `"hived-keeper"`. `exp` is mandatory and
-  short (target: single-digit minutes to low hours depending on Run
-  wall-clock limits, tuned in M1; not decided here).
-- **Key rotation**: each signing key is identified by a `kid` carried in
-  the PASETO footer. The Keeper publishes the current key set (a
-  JWKS-equivalent list of active public keys by `kid`) so verifiers can
-  fetch it without a Keeper code change. Rotation keeps the old key
-  active for at least the maximum token TTL after a new key becomes
-  primary, so no in-flight token is invalidated mid-Run. Rotation is a
-  Keeper-side operation; verifiers never need to restart to pick up a new
-  key, only to refresh their cached key set.
-- **M0 boundary**: `internal/identity/` ships only an interface and a
-  `NotImplemented` stub. No signing key is generated, no token is
-  issued, and the API's stub auth interceptor (see `internal/api`)
-  accepts any bearer value in M0. This ADR fixes the shape so that when
-  M1 implements real issuance, nothing downstream (Drone, mindD client)
-  needs to change its expectations.
+- **The Keeper is the sole issuer** of every token. Neither the Drone nor
+  any Executor mints tokens.
+- **Two issuers, two keys.** Tokens the Keeper itself verifies carry
+  `iss: hived-keeper`. mindD capability tokens carry `iss: mindd`, because
+  mindD requires that value, and are signed with a separate key. The Keeper
+  therefore never accepts a mindD token as its own.
+- **Keeper token claims**: the standard `iss`, `sub`, `iat`, `nbf`, `exp` and
+  `jti`; `use` (`operator`, `bootstrap` or `run`); `hive`; and, as the kind
+  requires, `colony`, `allColonies`, `agent`, `agentVersion`, `run`,
+  `session`, `parentRun` and `attempt`. A verifier refuses a token whose
+  claims are incoherent for its `use`, or whose `hive` is not its own.
+- **Operator tokens** manage resources and cannot act as a Drone. Each is
+  confined to one Colony unless issued explicitly for all of them. The
+  default lifetime is 8 hours and the longest is 7 days, which verification
+  enforces as well as issuance. `hived-keeper token issue` signs them with the
+  signing key itself, so access to that key is full authority over the hive.
+- **Bootstrap tokens** (at most 15 minutes) may only call
+  `DroneService/Bootstrap`. Single use per attempt is enforced by that
+  handler, not by the token.
+- **Run tokens** (at most 24 hours, refreshed for longer Runs) may call
+  `DroneService/Heartbeat` and `Finish`, the Tool Broker, the Model Gateway,
+  and `EventService/Append` with the Drone-emitted types of ADR-0005.
+- **Authorization is default deny.** Every procedure needs an explicit rule.
+  The interceptor confines bootstrap and run tokens to their own Colony, Run
+  and attempt, and refuses them every streaming RPC. Checking that the
+  attempt is still the Run's current one needs the stored Run, so it belongs
+  to the handlers: `DroneService`, `EventService/Append` and the Model Gateway
+  (ADR-0006) do it, and the Tool Broker must when it is built.
+- **Cell token lifetimes.** A bootstrap token outlives the bootstrap timeout
+  (2 minutes) by one minute. A Run token lasts one hour, and `Heartbeat`
+  returns a new one once less than half of that is left. Replacing an attempt
+  does not revoke its tokens: the attempt check is what stops them.
+- **mindD capability tokens** list exact `block/name` namespaces and exact
+  `block.verb` operations. Wildcards, bare verbs and `admin.*` are refused at
+  issuance, so a token never covers a namespace or operation nobody listed.
+- **Key rotation**: each signing key has a `kid`, derived from its public key
+  and carried in the PASETO footer. The Keeper serves the public keys it
+  trusts at `/.well-known/hived-keys.json`. To rotate, start the Keeper with
+  the new signing key and list the previous public key in
+  `HIVED_TRUSTED_KEYS_FILE` until the old tokens have expired. The Keeper
+  reads keys at startup, so changing them needs a restart. External verifiers
+  can follow by fetching the key set.
+- **No per-token revocation in M1.** To cut access early, remove the signing
+  key from the trusted set, which invalidates every token it signed.
+- **Insecure dev auth** (`HIVED_INSECURE_DEV_AUTH=true`) accepts every
+  request. It is off by default, cannot be combined with keys, and without
+  either it or a signing key the Keeper does not start.
 
 ## Consequences
 
-- The M0 proto's `Run.status.identity` field exists and is typed as an
-  opaque string (the eventual token), even though nothing populates it
-  meaningfully yet. This avoids a breaking proto change when M1 wires up
-  real issuance.
-- Because verification only needs a public key, the Tool Broker and
-  future mindD client can verify tokens locally without calling back into
-  the Keeper on every request, which is important for latency once the
-  general lane is in play.
-- An M0 Keeper is **not safe to expose on an untrusted network**: the
-  stub auth interceptor accepts anything. This is called out in
-  `SECURITY.md` and must not be missed when M1 lands real issuance.
+- The proto's `Run.status.identity` field stays an opaque string. Nothing
+  populates it: Run tokens are bearer secrets and are not stored.
+- Because verification only needs a public key, the Tool Broker and mindD can
+  verify tokens without calling the Keeper on every request.
+- Bearer tokens are only as safe as the transport. The Keeper does not
+  terminate TLS, so any deployment beyond one host needs TLS in front of it.
 
 ## Alternatives considered
 

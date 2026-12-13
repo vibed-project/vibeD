@@ -117,6 +117,32 @@ jobs:
       - name: go vet (all build tags)
         run: go vet -tags=integration,e2ecluster ./...
 
+  # Generated code must match its generators: DeepCopy methods and CRD YAML
+  # (controller-gen) and the OpenAPI types/server (oapi-codegen), each at the
+  # version pinned in the Makefile. Fails on any diff or new file.
+  generated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+
+      - name: Regenerate
+        run: make generate manifests openapi-gen
+
+      - name: Check for drift
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::generated code is out of date; run 'make generate manifests openapi-gen' and commit the result"
+            git status --short
+            git diff
+            exit 1
+          fi
+
   # Known vulnerabilities that our code actually reaches, in dependencies or
   # in the Go standard library (so this also catches a stale toolchain).
   vuln:

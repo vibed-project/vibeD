@@ -142,9 +142,10 @@ spec:
             # Dump every raw stdin line Squid sends the external_acl helper
             # to stderr — invaluable when an external_acl_type format token
             # produces an unexpected value ("-") and we're guessing what
-            # arrived. Toggle off (egressControl.debug=false) once the
-            # config is verified working in CI.
-            {{- if .Values.egressControl.debug | default true }}
+            # arrived. Off by default: it logs the source IP and destination
+            # host of every sandbox connection. Enable with
+            # egressControl.debug=true while debugging only.
+            {{- if .Values.egressControl.debug }}
             - { name: VIBED_SQUID_HELPER_DEBUG, value: "1" }
             {{- end }}
           ports:

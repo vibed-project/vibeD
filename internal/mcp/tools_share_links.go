@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"time"
 
 	"github.com/vibed-project/vibeD/internal/deploy"
 	"github.com/vibed-project/vibeD/pkg/api"
@@ -13,7 +12,7 @@ import (
 type createShareLinkInput struct {
 	ArtifactID string `json:"artifact_id" jsonschema:"ID of the artifact to create a share link for"`
 	Password   string `json:"password,omitempty" jsonschema:"Optional password to protect the share link"`
-	ExpiresIn  string `json:"expires_in,omitempty" jsonschema:"Optional expiration duration (e.g. '24h', '7d'). Empty means no expiration."`
+	ExpiresIn  string `json:"expires_in,omitempty" jsonschema:"Optional expiration duration (e.g. '24h', '7d'). Empty means no expiration; any other value that is not a positive duration is rejected."`
 }
 
 func registerCreateShareLinkTool(server *mcp.Server, deploySvc *deploy.Service) {
@@ -24,17 +23,12 @@ func registerCreateShareLinkTool(server *mcp.Server, deploySvc *deploy.Service) 
 		if deploySvc == nil {
 			return nil, nil, errDeployServiceNotConfigured
 		}
-		var expiresIn time.Duration
-		if input.ExpiresIn != "" {
-			s := input.ExpiresIn
-			// Support "7d" shorthand
-			if len(s) > 1 && s[len(s)-1] == 'd' {
-				if d, err := time.ParseDuration(s[:len(s)-1] + "h"); err == nil {
-					expiresIn = d * 24
-				}
-			} else {
-				expiresIn, _ = time.ParseDuration(s)
-			}
+		// Same parser as the /v1 HTTP surface: an unparsable, zero or
+		// negative expires_in fails the call instead of minting a link that
+		// never expires.
+		expiresIn, err := deploy.ParseShareLinkExpiry(input.ExpiresIn)
+		if err != nil {
+			return nil, nil, err
 		}
 
 		link, err := deploySvc.CreateShareLink(ctx, ownerFromContext(ctx), input.ArtifactID, input.Password, expiresIn)

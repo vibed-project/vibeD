@@ -225,14 +225,19 @@ func TestCreateShareLinkRejectsBadExpiry(t *testing.T) {
 
 	// A non-empty but unparseable expires_in must be a 400, never a silent
 	// permanent link (fail-open on a security control).
-	rec := createLink(t, h, "myapp", `{"expires_in":"soon"}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad expires_in = %d, want 400; body=%s", rec.Code, rec.Body.String())
-	}
-	var e Error
-	_ = json.Unmarshal(rec.Body.Bytes(), &e)
-	if e.Code != "bad_expires_in" {
-		t.Errorf("code = %q, want bad_expires_in", e.Code)
+	// Zero and negative lifetimes are rejected too: CreateShareLink only sets
+	// an expiry for a positive lifetime, so they would otherwise mint a
+	// permanent link.
+	for _, v := range []string{"soon", "-1h", "-7d", "0s", "0d", "d", "9999999999d"} {
+		rec := createLink(t, h, "myapp", `{"expires_in":"`+v+`"}`)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expires_in %q = %d, want 400; body=%s", v, rec.Code, rec.Body.String())
+		}
+		var e Error
+		_ = json.Unmarshal(rec.Body.Bytes(), &e)
+		if e.Code != "bad_expires_in" {
+			t.Errorf("expires_in %q: code = %q, want bad_expires_in", v, e.Code)
+		}
 	}
 }
 
@@ -309,6 +314,48 @@ func TestListShareLinksPagination(t *testing.T) {
 	// Negative offset clamps to 0.
 	if items, _ := list("?limit=2&offset=-5"); len(items) != 2 || items[0].Token != p1[0].Token {
 		t.Fatalf("negative offset page = %+v, want page 1", items)
+	}
+}
+
+// TestListShareLinksPaginationOverflow guards the page-end computation against
+// integer overflow: offset+limit used to wrap negative for huge values and
+// panic the slice expression.
+func TestListShareLinksPaginationOverflow(t *testing.T) {
+	srv, c := newShareServer(t)
+	h := shareHandler(srv, "alice@example.com")
+	seedApp(t, c, "myapp", "alice@example.com")
+	for i := 0; i < 3; i++ {
+		if rec := createLink(t, h, "myapp", ""); rec.Code != http.StatusOK {
+			t.Fatalf("seed link %d = %d; body=%s", i, rec.Code, rec.Body.String())
+		}
+	}
+
+	const maxInt = "9223372036854775807"
+	for _, tc := range []struct {
+		query string
+		items int
+	}{
+		{"?limit=" + maxInt, 3},
+		{"?limit=" + maxInt + "&offset=1", 2},
+		{"?limit=" + maxInt + "&offset=" + maxInt, 0},
+		{"?limit=1&offset=" + maxInt, 0},
+		{"?limit=-" + maxInt + "&offset=-" + maxInt, 3},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/apps/myapp/share-links"+tc.query, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("list%s = %d; body=%s", tc.query, rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Items []ShareLink `json:"items"`
+			Total int         `json:"total"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode list%s: %v", tc.query, err)
+		}
+		if len(body.Items) != tc.items || body.Total != 3 {
+			t.Errorf("list%s = %d items total=%d, want %d/3", tc.query, len(body.Items), body.Total, tc.items)
+		}
 	}
 }
 

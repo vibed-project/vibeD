@@ -41,3 +41,5 @@ implementation details do not get an ADR.
 | [0020](0020-decision-api-authentication-seam.md) | Decision API authentication seam | Accepted |
 | [0021](0021-snapshot-distribution-mtls.md) | Mutual TLS for snapshot distribution | Accepted |
 | [0022](0022-cosign-artifact-verification.md) | Cosign signature verification for model artifacts | Accepted |
+| [0023](0023-oci-registry-credentials.md) | Registry credentials for oci:// artifacts | Accepted |
+| [0024](0024-every-applicable-data-class-is-enforced.md) | Every applicable data class is enforced | Accepted |
