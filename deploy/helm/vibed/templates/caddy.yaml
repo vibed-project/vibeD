@@ -1,4 +1,7 @@
 {{- if .Values.caddy.enabled }}
+{{- if gt (int .Values.caddy.replicaCount) 1 }}
+{{- fail (printf "caddy.replicaCount must be 1, got %v: vibed-router programs routes through Caddy's admin API behind a load-balanced Service and each replica keeps its own config, so replicas would each serve only some apps. For HA, put an external load balancer in front of a single Caddy." .Values.caddy.replicaCount) }}
+{{- end }}
 {{- $fullName := include "vibed.fullname" . }}
 {{- $name := printf "%s-caddy" $fullName }}
 ---

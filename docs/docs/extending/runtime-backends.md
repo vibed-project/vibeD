@@ -145,4 +145,4 @@ kubectl get vibedapps -A -o custom-columns=NAME:.metadata.name,BACKEND:.status.b
 ## Limits
 
 - Plugin backends don't get event-driven wakeups yet. The built-in backend watches SandboxClaims, while plugin backends rely on the controller's requeue backoff (2 s, doubling up to 60 s) while an app is claiming or starting.
-- Base-image validation (`templateValidation`) checks agent-sandbox warm-pool slots. With `templateValidation.strict: true`, a plugin backend's templates need a recorded validation result too, or claims are denied.
+- Base-image validation (`templateValidation`) checks agent-sandbox warm-pool slots. With `templateValidation.strict: true`, a plugin backend's templates need a valid recorded result too; until they have one, its apps wait in `Claiming` with `TemplateValidationPending`.

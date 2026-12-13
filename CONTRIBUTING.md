@@ -92,6 +92,11 @@ make manifests      # CRD YAML
 make openapi-gen    # HTTP types + server stubs
 ```
 
+CI runs all three and fails if the result differs from what is committed, so
+commit the regenerated files together with the change. Generators are pinned in
+the `Makefile` (`CONTROLLER_GEN_VERSION`, `OAPI_CODEGEN_VERSION`); bump the pin
+and regenerate in the same commit.
+
 ## Local development loop
 
 `make dev` stands up a complete local environment: it bootstraps a Kind

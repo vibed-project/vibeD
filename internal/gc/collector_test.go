@@ -4,17 +4,21 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -322,4 +326,80 @@ func TestGC_StopsOnContextCancel(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("GC Run() did not return after context cancellation")
 	}
+}
+
+// TestGC_NotFoundOnLaterPageWaitsForScheduledDeletes: when a later List page
+// returns NotFound (the CRD went away mid-sweep), the sweep must still join
+// the deletes it already scheduled from earlier pages before returning, and
+// report only the ones that finished.
+func TestGC_NotFoundOnLaterPageWaitsForScheduledDeletes(t *testing.T) {
+	ctx := context.Background()
+	const n = 3
+	claims := make([]*unstructured.Unstructured, 0, n)
+	for i := 0; i < n; i++ {
+		claims = append(claims, sandboxClaim(fmt.Sprintf("claim-%d", i), fmt.Sprintf("gone-%d", i), testNow.Add(-2*time.Hour)))
+	}
+	dyn := dynClientWithClaims(claims...)
+
+	page1 := &unstructured.UnstructuredList{}
+	for _, c := range claims {
+		page1.Items = append(page1.Items, *c.DeepCopy())
+	}
+	page1.SetContinue("page-2")
+	dyn.PrependReactor("list", "sandboxclaims", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.(k8stesting.ListActionImpl).GetListOptions().Continue == "" {
+			return true, page1, nil
+		}
+		return true, nil, k8serrors.NewNotFound(sandboxClaimGVR.GroupResource(), "")
+	})
+	var deleted atomic.Int64
+	dyn.PrependReactor("delete", "sandboxclaims", func(k8stesting.Action) (bool, runtime.Object, error) {
+		time.Sleep(20 * time.Millisecond) // a slow API call still in flight at the NotFound
+		deleted.Add(1)
+		return false, nil, nil // fall through to the tracker's delete
+	})
+
+	gc := newTestGC(t, dyn, ctrlClientWithApps(t), false)
+	reaped := gc.cleanOrphanedClaims(ctx, map[string]bool{})
+
+	assert.Equal(t, int64(n), deleted.Load(), "sweep returned before its scheduled deletes finished")
+	assert.Equal(t, n, reaped)
+}
+
+// TestGC_CountsOnlySuccessfulDeletes: the reaped count reflects deletes that
+// succeeded, not deletes that were merely scheduled.
+func TestGC_CountsOnlySuccessfulDeletes(t *testing.T) {
+	ctx := context.Background()
+	dyn := dynClientWithClaims(
+		sandboxClaim("claim-ok", "gone-ok", testNow.Add(-2*time.Hour)),
+		sandboxClaim("claim-fail", "gone-fail", testNow.Add(-2*time.Hour)),
+	)
+	dyn.PrependReactor("delete", "sandboxclaims", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.(k8stesting.DeleteActionImpl).GetName() == "claim-fail" {
+			return true, nil, fmt.Errorf("apiserver unavailable")
+		}
+		return false, nil, nil
+	})
+
+	gc := newTestGC(t, dyn, ctrlClientWithApps(t), false)
+	reaped := gc.cleanOrphanedClaims(ctx, map[string]bool{})
+
+	assert.Equal(t, 1, reaped, "a failed delete must not be counted as reaped")
+	assert.Equal(t, []string{"claim-fail"}, listClaims(t, ctx, dyn))
+}
+
+// TestGC_LongAppNameJoinsOnSanitizedLabel: the controller stamps
+// SanitizeLabel(app name) on a claim, which for a CR name over 63 chars is a
+// cut-down value. The live set is keyed the same way, so such an app's claim
+// is still recognised as live and never reaped.
+func TestGC_LongAppNameJoinsOnSanitizedLabel(t *testing.T) {
+	ctx := context.Background()
+	long := strings.Repeat("a", 70)
+	dyn := dynClientWithClaims(
+		sandboxClaim(long, vibedv1.SanitizeLabel(long), testNow.Add(-2*time.Hour)),
+	)
+	gc := newTestGC(t, dyn, ctrlClientWithApps(t, long), false)
+	gc.collect(ctx)
+
+	assert.Equal(t, []string{long}, listClaims(t, ctx, dyn), "a live app's claim must never be reaped")
 }

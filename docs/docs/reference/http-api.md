@@ -73,7 +73,7 @@ curl -X POST http://localhost:8080/v1/deploy \
 | `400`  | Bad multipart, invalid metadata JSON, or missing `name`/`source`.              |
 | `401`  | Missing or invalid bearer token.                                               |
 | `403`  | A deploy-time policy gate denied the request.                                  |
-| `413`  | Tarball exceeds the 50 MB limit.                                               |
+| `413`  | Tarball exceeds the 50 MB limit (code `payload_too_large`).                    |
 | `429`  | A per-owner or per-department quota was exceeded.                              |
 | `500`  | Internal error.                                                                |
 
@@ -246,7 +246,7 @@ curl -X POST -H "Authorization: Bearer $VIBED_TOKEN" \
   http://localhost:8080/v1/apps/my-tool/share-links
 ```
 
-`password` and `expires_in` are optional; an empty `expires_in` means no expiry, and a non-empty value that isn't a valid Go duration is rejected with `400`. The response is a `ShareLink` (`token`, `has_password`, `expires_at`, `url`, …). Responses: `200`, `400`, `401`, `404`.
+`password` and `expires_in` are optional; an empty `expires_in` means no expiry. A non-empty value must be a positive Go duration (e.g. `24h`) or a whole/fractional number of days (e.g. `7d`); anything else, including a zero or negative lifetime, is rejected with `400`. The response is a `ShareLink` (`token`, `has_password`, `expires_at`, `url`, …). Responses: `200`, `400`, `401`, `404`.
 
 ### `GET /v1/apps/{id}/share-links`
 
@@ -317,7 +317,7 @@ These `/api` routes remain; they have no `/v1` equivalent:
 | ----------------------------- | ------------------------------------------------------------- |
 | `GET`/`POST` `/api/share/{token}` | Public [share-link](#share-links) resolution (unauthenticated) |
 | `DELETE /api/share-links/{token}` | Revoke a [share link](#share-links)                       |
-| `/api/events`                 | Dashboard SSE stream of app lifecycle events                  |
+| `/api/events`                 | Dashboard SSE stream of app lifecycle events (max 10 concurrent streams per user, 100 overall; extra connections get `429`/`503`) |
 | `/api/auth`                   | Public: active auth mode + browser login URL (see below)      |
 | `/api/whoami`                 | Authenticated caller's identity                              |
 | `/api/users`, `/api/departments` | Admin user/department management                          |

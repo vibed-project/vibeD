@@ -301,7 +301,7 @@ type ListShareLinksParams struct {
 
 // CreateShareLinkJSONBody defines body for CreateShareLink for application/json ContentType.
 type CreateShareLinkJSONBody struct {
-	// ExpiresIn Optional lifetime as a Go duration (e.g. "24h"). A "d" suffix is accepted as days (e.g. "7d"). Omitted or empty mints a link that never expires.
+	// ExpiresIn Optional lifetime as a Go duration (e.g. "24h"). A "d" suffix is accepted as days (e.g. "7d"). Omitted or empty mints a link that never expires; any other value that is not a positive duration is rejected with 400.
 	ExpiresIn *string `json:"expires_in,omitempty"`
 
 	// Password Optional password gate. Omitted or empty mints a link that requires no password.

@@ -186,8 +186,14 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DeployResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '413':
+          description: Tarball too large (limit 50 MB).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /v1/apps/{app_id}/suspend:
     parameters:
@@ -328,7 +334,8 @@ paths:
                   description: >-
                     Optional lifetime as a Go duration (e.g. "24h"). A "d"
                     suffix is accepted as days (e.g. "7d"). Omitted or empty
-                    mints a link that never expires.
+                    mints a link that never expires; any other value that is
+                    not a positive duration is rejected with 400.
       responses:
         '200':
           description: Share link created.

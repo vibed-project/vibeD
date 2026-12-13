@@ -40,3 +40,6 @@ just plain markdown files, one decision per file.
 | [0003](ADR-0003-vibed-executor-contract.md) | vibeD executor contract | Draft |
 | [0004](ADR-0004-mind-memory-usage.md) | mindD memory usage | Draft |
 | [0005](ADR-0005-event-schema.md) | Event schema | Draft |
+| [0006](ADR-0006-model-gateway.md) | Model Gateway | Draft |
+| [0007](ADR-0007-tool-broker.md) | Tool Broker | Draft |
+| [0008](ADR-0008-drone-loop.md) | Drone loop, checkpoint and resume | Draft |

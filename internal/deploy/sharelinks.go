@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -15,11 +17,48 @@ import (
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
 
+// ParseShareLinkExpiry parses a share-link lifetime as accepted by every
+// surface that mints links (the /v1 HTTP API and the MCP tool). It accepts any
+// Go duration (e.g. "24h") plus the "d"-suffixed day shorthand (e.g. "7d"),
+// which time.ParseDuration itself does not understand. An empty string means
+// "never expires" and returns 0. Anything else that does not parse to a
+// positive duration is an error: silently minting a permanent link when the
+// caller asked for a time-limited one would be a fail-open on a security
+// control.
+func ParseShareLinkExpiry(s string) (time.Duration, error) {
+	if s == "" {
+		return 0, nil
+	}
+	invalid := fmt.Errorf("invalid expires_in %q (use a positive duration, e.g. \"24h\" or \"7d\")", s)
+	var d time.Duration
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		h, err := time.ParseDuration(days + "h")
+		if err != nil || h > math.MaxInt64/24 || h < math.MinInt64/24 {
+			return 0, invalid
+		}
+		d = h * 24
+	} else {
+		var err error
+		if d, err = time.ParseDuration(s); err != nil {
+			return 0, invalid
+		}
+	}
+	if d <= 0 {
+		return 0, invalid
+	}
+	return d, nil
+}
+
 // CreateShareLink mints a public, optionally password-protected link to an app
 // the owner owns. The token is the credential; a link resolves to the app's URL.
 func (s *Service) CreateShareLink(ctx context.Context, owner, appID, password string, expiresIn time.Duration) (*api.ShareLink, error) {
 	if s.ShareLinks == nil {
 		return nil, fmt.Errorf("share links require the sqlite store backend")
+	}
+	// 0 means "never expires"; a negative lifetime is a caller bug that must
+	// not be read as "never expires" (expiresIn > 0 gates ExpiresAt below).
+	if expiresIn < 0 {
+		return nil, fmt.Errorf("share link lifetime must not be negative")
 	}
 	app, err := s.Get(ctx, owner, appID) // ownership-checked
 	if err != nil {

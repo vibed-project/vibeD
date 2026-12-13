@@ -52,6 +52,10 @@ service Episodic {
   live event (`deleted_at = now()`) in the same transaction (self-references and
   already-tombstoned ids are ignored; no inference). `source` is an opaque
   provenance handle, stored and returned verbatim.
+- **`derived_from`** names what an event was derived from (up to 16
+  [lineage](../concepts/lineage.md) references). It is stored and returned as
+  given, never followed, and fixed once the event is appended. Postgres keeps it
+  in a `derived_from jsonb` column.
 - A tombstoned event is **retained** (the log stays append-only) and hidden from
   `Range` unless `include_deleted=true`.
 - **`Expire`** is the retention/compaction path: it tombstones or physically
