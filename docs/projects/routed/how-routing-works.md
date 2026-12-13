@@ -23,7 +23,7 @@ findings always produce the same decision, on any machine.
 | 2 | Select exactly one `RoutingPolicy` by priority, then name; if none matches the request scope, return `PASS_THROUGH` | No |
 | 3 | If the requested model is not one of the winning policy's `modelAliases`, return `PASS_THROUGH` | No |
 | 4 | Run classifiers in parallel under per-classifier timeouts | No |
-| 5 | Resolve the effective data class as the maximum of the header class and the inferred class | No |
+| 5 | Resolve the data classes from the header and the findings; the highest-ranked is reported, all are enforced | No |
 | 6 | Build the candidate set from `spec.candidates` | No |
 | 7 | Apply hard constraints in a fixed order, recording every elimination | No |
 | 8 | If nothing survives, apply `fallbackDecision` only if it satisfies the data class, else `BLOCK` | No |
@@ -103,10 +103,13 @@ For `type: http`, the request and response shapes are documented in the
 
 Two things can set a data class: the `X-Routed-Data-Class` header (matched
 against each `DataClass.spec.detection.headerValues`) and inference from
-detected PII entities (subject to `detection.minConfidence`). The effective
-class is the one with the **highest** `spec.rank` among them. A header can
-therefore raise the class but never lower it. Downgrade attempts appear in the
-decision's `notes`. See [ADR-0007](./adr/0007-header-trust-model.md).
+detected PII entities (subject to `detection.minConfidence`). Every class
+they name applies to the request. The decision reports the one with the
+**highest** `spec.rank` as its `dataClass`, but a tier must satisfy all of
+them: each class's constraints and `allowedDataClasses`. A header can
+therefore add constraints but never remove one. See
+[ADR-0007](./adr/0007-header-trust-model.md) and
+[ADR-0024](./adr/0024-every-applicable-data-class-is-enforced.md).
 
 ## Step 7: hard constraints, in order
 

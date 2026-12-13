@@ -11,7 +11,7 @@ tag.
 ## Pull the published image
 
 ```bash
-docker pull ghcr.io/vibed-project/mindd:v0.1.0
+docker pull ghcr.io/vibed-project/mindd:v0.3.0
 docker pull ghcr.io/vibed-project/mindd:latest
 ```
 
@@ -23,21 +23,21 @@ semver tag and `:latest`. Images carry `org.opencontainers.image.*` labels
 ## Build it yourself
 
 ```bash
-make docker DOCKER_TAG=v0.1.0
-# -> mindd:v0.1.0
+make docker DOCKER_TAG=v0.3.0
+# -> mindd:v0.3.0
 ```
 
 Or directly:
 
 ```bash
 docker build \
-  --build-arg VERSION=v0.1.0 \
+  --build-arg VERSION=v0.3.0 \
   --build-arg COMMIT=$(git rev-parse --short HEAD) \
   --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
-  -t mindd:v0.1.0 .
+  -t mindd:v0.3.0 .
 ```
 
-The build stage is `golang:1.26-alpine` with `CGO_ENABLED=0` and `-trimpath`.
+The build stage is `golang:1.27-alpine` with `CGO_ENABLED=0` and `-trimpath`.
 The runtime stage is `gcr.io/distroless/static:nonroot`, which runs as UID/GID
 65532 with no shell.
 
@@ -75,7 +75,7 @@ TCP listener always binds: leaving `server.grpc.tcp` empty falls back to
 docker run --rm \
   -p 7777:7777 -p 8080:8080 -p 9090:9090 \
   -v "$(pwd)/configs/compose.yaml:/etc/mindd/config.yaml:ro" \
-  ghcr.io/vibed-project/mindd:v0.1.0
+  ghcr.io/vibed-project/mindd:v0.3.0
 ```
 
 `configs/compose.yaml` binds `0.0.0.0` but expects the compose stack's Postgres
@@ -98,7 +98,7 @@ per-platform values are not shadowed, which means one `docker buildx`
 invocation can target multiple architectures correctly:
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 -t my-registry/mindd:v0.1.0 --push .
+docker buildx build --platform linux/amd64,linux/arm64 -t my-registry/mindd:v0.3.0 --push .
 ```
 
 `make docker-multiarch` wraps the same thing (`DOCKER_PLATFORMS` defaults to

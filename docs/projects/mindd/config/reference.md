@@ -243,7 +243,7 @@ The whole `policy` block is reloaded on `SIGHUP`. See
 :::warning Namespace rules and streaming RPCs on v0.1.0
 On v0.1.0, `match.namespace` and `cap` rules did not apply to `KV/Scan`,
 `Episodic/Range`, `Episodic/Tail`, `Artifact/Put`, `Artifact/Get` or
-`Artifact/List`. Fixed after v0.1.0. See [Security](../security.md).
+`Artifact/List`. Fixed in v0.2.0. See [Security](../security.md).
 :::
 
 ## backends

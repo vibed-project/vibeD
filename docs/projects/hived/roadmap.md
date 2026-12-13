@@ -6,11 +6,11 @@ title: Roadmap and known limitations
 # Roadmap and known limitations
 
 hiveD is pre-1.0 and pre-alpha. The API surface under `proto/hived/v1alpha1`
-may still change between minor versions, and all five ADRs are Draft.
+may still change between minor versions, and all ADRs are Draft.
 
 Work is organized into milestones. M0 (foundations) is complete and shipped as
 v0.1.0. M1 (first colony) is in progress: its job is to make a Run actually
-execute.
+execute. v0.2.0 ships the M1 work packages that have landed so far.
 
 ## M0: shipped in v0.1.0
 
@@ -21,13 +21,13 @@ execute.
 | Store | Postgres-backed resource store: shared `resources` and `events` tables, optimistic concurrency via `resourceVersion`, `generation` bumped only on spec change, AgentVersion immutability enforced, plus an in-memory implementation for tests. Watch is polling. |
 | Keeper | `hived-keeper` with `serve`, `migrate` and `version`; the resource API for all five kinds |
 | CLI | `hived` with `apply -f`, `get`, `watch`, `events`, `run` and `version` |
-| Dev loop | `deploy/compose` Keeper plus Postgres; a mindD placeholder behind the `mind` profile, not required for a clean `up` |
+| Dev loop | `deploy/compose` Keeper plus Postgres; v0.1.0 had only a mindD placeholder behind the `mind` profile |
 | CI | build, race, import boundary, proto drift, lint, store integration, and main-only container jobs |
 | Release | Tag-triggered releases: multi-arch image, cross-platform binaries, `checksums.txt` |
 
-## M1: landed so far
+## M1 contracts: shipped in v0.1.0
 
-These also shipped in v0.1.0, ahead of the implementations that will use them.
+These shipped in v0.1.0, ahead of the implementations that will use them.
 All are additive proto changes, so building the rest does not require a
 breaking API change.
 
@@ -48,36 +48,58 @@ breaking API change.
 - **ADR-0005** (Draft): the Event `type` vocabulary and the Keeper/Drone
   emitter split.
 
-## Unreleased on `main`
+## M1: shipped in v0.2.0
 
-Landed on `main` since v0.1.0, not yet in a tagged release. See the
-`[Unreleased]` section of `CHANGELOG.md`.
+See the `[0.2.0]` section of `CHANGELOG.md`, including what to change when
+upgrading from v0.1.0.
 
+- **Executor interface and `local-docker`.** Each Cell is a hardened
+  container on its own internal network. Podman and Docker older than 28 are
+  refused unless you allow Cells to reach the engine host.
+- **Scheduler and `DroneService`.** Off unless an executor is configured.
+  Cells are created, lost ones replaced up to a limit, and cancel and time
+  limits enforced. See
+  [How a Run is scheduled](./architecture.md#how-a-run-is-scheduled).
+- **Real authentication.** PASETO v4.public tokens, default-deny
+  authorization and operator token issuance. The Keeper no longer starts
+  without a signing key unless insecure dev auth is switched on. Operator
+  tokens last at most 7 days, and requests are limited to 4 MiB (1 MiB for
+  Drones).
+- **Model Gateway.** An OpenAI-compatible endpoint for Drones that keeps
+  provider keys in the Keeper, allows only the AgentVersion's model and
+  enforces `limits.maxTokens`, with a `fake` provider. `limits.maxCost` is now
+  refused.
+- **Tool Broker.** Drones list and call the MCP tools their AgentVersion
+  allows, through the Keeper, which contacts only servers listed in
+  `HIVED_TOOL_ENDPOINTS`. A call is never sent twice. `spawn_run`, `wait_run`
+  and `AGENT` Tools are not served yet.
+- **mindD access for Drones.** A client generated from mindD's vendored `kv`
+  and `episodic` API, per-Colony tokens handed out at `Bootstrap`, and a
+  pinned mindD service in the compose `mind` profile. Runs of one Colony are
+  not isolated from each other.
 - **Colony scoping is enforced.** `List` and `Watch` no longer return every
   Colony's resources when no colony is given. A colony-bound principal is
   confined to its own Colony (`PermissionDenied` otherwise); an unscoped
-  principal, such as today's stub, must name a colony (`InvalidArgument`
+  principal, such as a hive-wide operator, must name a colony (`InvalidArgument`
   otherwise). `hived get <colony-scoped kind>` now requires `--colony`.
 - **Writes validate their references.** A missing Colony, Agent or Run is
   `FailedPrecondition`.
 - **Names are validated.** Colony names and `metadata.name` must be DNS-1123
   subdomains, or the write is `InvalidArgument`.
+- **A Run's spec is frozen** once it is created, except `spec.cancel`, which
+  cannot be cleared once set.
 
 ## M1: in scope, not built yet
 
 This is the honest gap. Every item below is planned for the current milestone
-and does not exist in v0.1.0.
+and does not exist in v0.2.0.
 
 | Not built | What it will do |
 |---|---|
-| Scheduler | Reconcile Run objects: resolve the AgentVersion, evaluate policy, mint tokens, build the Cell artifact, select an Executor, track lifecycle, handle resume. Without it a Run stays `PENDING`. |
-| Executor interface and `local-docker` | Provision a Cell. `local-docker` speaks the raw Engine API over a unix socket and works on podman and docker. |
-| `hived-drone` binary | The per-Cell runtime: the default agent loop, checkpoint and resume, and the Drone side of `DroneService`. |
-| Model Gateway | OpenAI-compatible in, OpenAI-compatible out, plus a `fake` provider for tests. |
-| Tool Broker implementation | The proto contract exists; the broker, one MCP server and the built-in `spawn_run` do not. |
-| Real PASETO tokens | ADR-0002's v4.public issuance and verification. `internal/identity` is a no-op stub today. |
-| Real mindD integration | kv and episodic through a vendored proto and a hand-written connect client, per ADR-0004. |
-| `hived logs --follow` | The flag parses; the command fails. |
+| Scheduler and `local-docker` follow-ups | Shipped in v0.2.0. Not yet part of them: policy evaluation and a compose setup that runs Cells. |
+| Tool Broker: built-in `spawn_run` | The Broker serves MCP Tools since v0.2.0; `spawn_run` is not served yet. |
+| Using memory | The client, tokens and compose service shipped in v0.2.0. Nothing uses them until the Drone exists. |
+| `hived logs --follow` | On `main` after v0.2.0: every attempt's Cell output, kept until the Run is finished. |
 | `examples/hello-agent` | No examples directory exists. |
 
 **Definition of done for M1:** kill the Cell mid-run and the Run resumes from
@@ -103,23 +125,12 @@ seems to require one of them should be flagged rather than built.
 | The run inspector UI | |
 | OpenAPI publication | |
 
-## Known limitations in v0.1.0
+## Known limitations in v0.2.0
 
-Read these before running anything that matters against a v0.1.0 Keeper.
-
-**`List` is not tenant-scoped when `options.colony` is empty.** It returns
-every Colony's resources. Authentication is a deliberate no-op stub in this
-milestone (`internal/identity`), so there is no privilege boundary to cross
-today, but `Principal.Colony` is not read anywhere: enabling real auth will
-not close this by itself. Do not expose a v0.1.0 Keeper to untrusted callers.
-Treat it as single-tenant. See `SECURITY.md`. Fixed on `main` (unreleased),
-see [above](#unreleased-on-main).
-
-**No Scheduler or Executor exists**, so a Run is created and stays `PENDING`.
+**No agent runs end to end.** The Drone is not built, so a Cell has nothing
+to run the agent with, and without an executor configured a Run stays
+`PENDING`.
 `hived logs` and `hived approve` exit non-zero by design.
-
-**Writes do not check that the referenced Colony or Agent exists**, so a typo
-creates an orphaned resource. Fixed on `main` (unreleased).
 
 **`Watch` ignores `labelSelector`** (`List` honours it), holds a pool
 connection while delivering, and swallows query errors while continuing to
@@ -128,18 +139,38 @@ emit bookmarks. A watcher cannot distinguish "idle" from "database down".
 **`hived watch` ignores `--output`** and does not reconnect after a Keeper
 restart.
 
-**All five ADRs are Draft.** The contracts they describe may still change.
+**All ADRs are Draft.** The contracts they describe may still change.
+
+## Known limitations in v0.1.0
+
+Read these before running anything that matters against a v0.1.0 Keeper. The
+limitations above also apply to it.
+
+**`List` is not tenant-scoped when `options.colony` is empty.** It returns
+every Colony's resources. Authentication is a deliberate no-op stub in this
+milestone (`internal/identity`), so there is no privilege boundary to cross
+today, but `Principal.Colony` is not read anywhere: enabling real auth will
+not close this by itself. Do not expose a v0.1.0 Keeper to untrusted callers.
+Treat it as single-tenant. See `SECURITY.md`. Fixed in v0.2.0, see
+[above](#m1-shipped-in-v020).
+
+**v0.1.0 has no Scheduler or Executor**, so a Run is created and stays `PENDING`.
+
+**Writes do not check that the referenced Colony or Agent exists**, so a typo
+creates an orphaned resource. Fixed in v0.2.0.
 
 ## Security posture
 
 A v0.1.0 Keeper accepts any bearer token, including none, and returns a fixed
-dev principal. `main` still does: Colony scoping is now enforced, but the
-stub principal is unscoped and can name any colony, so it only becomes a
-tenant boundary once real tokens carry a colony claim. hiveD does not sandbox anything itself; that is the Executor's
-job, and no Executor ships. ADR-0004 records a further accepted gap for when
-mindD integration lands: mindD scopes tokens by a flat tenant claim plus
-admin-predeclared namespace globs, so under the interim mapping a compromised
-Run token could reach sibling Runs' memory within the same colony. The
+dev principal. v0.2.0 verifies tokens and denies by default, but does not
+terminate TLS and has no per-token revocation. With
+`HIVED_INSECURE_DEV_AUTH=true`, which the compose dev stack sets, it accepts
+every request. hiveD does not sandbox anything itself; that is the Executor's
+job. v0.1.0 ships no Executor; v0.2.0 can run Cells with `local-docker`.
+ADR-0004 records a further accepted gap in the mindD integration in v0.2.0:
+mindD scopes tokens by a flat tenant claim plus admin-predeclared namespace
+globs, so a compromised Run token can reach sibling Runs' memory within the
+same Colony. The
 `run/<runID>/` key prefix organizes data; it is not a boundary.
 
 Report vulnerabilities privately through GitHub's security advisory form on

@@ -109,3 +109,8 @@ full restart. See [Hot reload](../config/hot-reload.md).
 - **No retrieval orchestration.** "Semantic-search then graph-expand" hybrid
   recall is composed by the agent (sharing ids across blocks), not by the
   sidecar.
+
+These limits apply to the `mindd` sidecar. Data intake and context serving are
+planned as a separate, optional **context plane**: clients of the public API
+that run outside the sidecar and are not built yet. See
+[ADR-0004](https://github.com/vibed-project/mindD/blob/main/docs/adr/0004-context-plane.md).

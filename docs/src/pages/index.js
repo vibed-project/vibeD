@@ -2,6 +2,7 @@ import React from 'react';
 import Layout from '@theme/Layout';
 import Link from '@docusaurus/Link';
 import useBaseUrl from '@docusaurus/useBaseUrl';
+import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import useBrokenLinks from '@docusaurus/useBrokenLinks';
 import StackDiagram from '@site/src/components/StackDiagram';
 import styles from './index.module.css';
@@ -52,6 +53,16 @@ const PROJECTS = [
     repo: 'routeD',
     body: 'A Kubernetes-native semantic router that decides which model serves a request. Data sovereignty and cost come first, and every decision is explained. Works in front of any OpenAI-compatible gateway.',
   },
+  {
+    id: 'steward',
+    name: 'StewarD',
+    role: 'Profile and consent',
+    accent: 'var(--stack-steward)',
+    status: 'pre-alpha',
+    docs: '/steward/',
+    repo: 'StewarD',
+    body: 'A user-owned profile and consent layer for AI agents. You state once how agents should work with you and what they must never do; every agent read is approved and recorded in a hash-chained ledger.',
+  },
 ];
 
 function Hero() {
@@ -61,7 +72,7 @@ function Hero() {
         <img src={useBaseUrl('/img/vibed-logo.webp')} alt="vibeD logo" className={styles.heroLogo} />
         <h1 className={styles.heroTitle}>The vibeD project</h1>
         <p className={styles.heroTagline}>
-          Four open-source projects for running AI agents and the apps they build on infrastructure
+          Five open-source projects for running AI agents and the apps they build on infrastructure
           you control. Use one on its own, or run them together.
         </p>
         <div className={styles.buttons}>
@@ -78,10 +89,14 @@ function Hero() {
 }
 
 function ProjectCard({p}) {
+  // Vendored projects link to their landing page as computed in
+  // docusaurus.config.js (customFields.stackHome).
+  const home = useDocusaurusContext().siteConfig.customFields.stackHome[p.id];
+  const logo = useBaseUrl(p.logo || '');
   return (
     <div className={styles.card} style={{'--card-accent': p.accent}}>
       <div className={styles.cardHead}>
-        <img src={useBaseUrl(p.logo)} alt="" className={styles.cardLogo} />
+        {p.logo && <img src={logo} alt="" className={styles.cardLogo} />}
         <h3 className={styles.cardName}>{p.name}</h3>
       </div>
       <div className={styles.cardRole}>{p.role}</div>
@@ -90,7 +105,7 @@ function ProjectCard({p}) {
         <span className={styles.status}>{p.status}</span>
       </div>
       <div className={styles.cardLinks}>
-        <Link to={p.docs}>Docs</Link>
+        <Link to={home || p.docs}>Docs</Link>
         <Link href={`https://github.com/vibed-project/${p.repo}`}>GitHub</Link>
       </div>
     </div>
@@ -108,7 +123,8 @@ function Stack() {
           vibeD runs untrusted code in isolated sandboxes. hiveD decides which agents run, where,
           and under which policy. mindD gives those agents durable memory. routeD picks the model
           for each call. Every project works on its own and talks to the others only through
-          documented APIs, so you can swap any of them out.
+          documented APIs, so you can swap any of them out. StewarD, the user's profile and consent
+          layer, is not in the diagram yet: today it works on its own with any MCP client.
         </p>
         <StackDiagram />
       </div>
@@ -228,7 +244,7 @@ export default function Home() {
   return (
     <Layout
       title="Sandboxes, agents, memory and model routing"
-      description="vibeD, hiveD, mindD and routeD: an open, self-hosted stack for running AI agents and the apps they build.">
+      description="vibeD, hiveD, mindD, routeD and StewarD: an open, self-hosted stack for running AI agents and the apps they build.">
       <Hero />
       <main>
         <Stack />

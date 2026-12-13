@@ -58,7 +58,7 @@ with `--ops inspect` for the lease block **also** satisfies `admin.inspect`, and
 therefore gains cross-namespace introspection of every namespace this server
 serves.
 
-Mint `lease.inspect`, not `inspect`. Tracked as a known limitation for v0.1.0;
+Mint `lease.inspect`, not `inspect`. Tracked as a known limitation for v0.3.0;
 see [Security](../security.md).
 :::
 

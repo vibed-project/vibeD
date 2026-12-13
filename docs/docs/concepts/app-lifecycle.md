@@ -82,8 +82,8 @@ Pending → Claiming → Starting → Ready ⇄ Suspended
 |---|---|
 | **Pending** | The CR exists; the controller hasn't started work. |
 | **Claiming** | A `SandboxClaim` was created; waiting for agent-sandbox to bind an idle warm sandbox. |
-| **Starting** | A sandbox is bound. The controller probes `vibed-agent` (`:9000`), then POSTs the source URL to inject + start the user process. |
-| **Ready** | The user process is listening. A per-app `Service` exists, `routeTarget` + `url` are set, and vibed-router has programmed the Caddy route. |
+| **Starting** | A sandbox is bound. The controller probes `vibed-agent` (`:9000`), then POSTs the source URL to inject + start the user process. An app that has served before (a redeploy, or a replaced sandbox) keeps its route in this phase, so it stays reachable. |
+| **Ready** | The user process is listening: `vibed-agent` answers the inject only once the process accepts connections on its port (or after 30 seconds, if it never does). A per-app `Service` exists, `routeTarget` + `url` are set, and vibed-router has programmed the Caddy route. |
 | **Suspended** | Compute released. The `SandboxClaim` is deleted, `podIP`/`routeTarget` are cleared, and the pod is returned to the warm pool. |
 | **Failed** | Validation failed, or the agent couldn't start the app. `conditions` carry the reason. |
 

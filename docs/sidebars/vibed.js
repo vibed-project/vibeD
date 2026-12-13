@@ -59,7 +59,7 @@ const sidebars = {
     {
       type: 'category',
       label: 'Development',
-      items: ['development/testing', 'development/manual-testing'],
+      items: ['development/testing', 'development/manual-testing', 'development/local-stack'],
     },
     {
       type: 'category',
