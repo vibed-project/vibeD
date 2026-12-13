@@ -288,6 +288,14 @@ func (s *Server) runDeploy(w http.ResponseWriter, r *http.Request, owner, forced
 			writeJSON(w, http.StatusTooManyRequests, Error{Code: "quota_exceeded", Message: err.Error()})
 			return
 		}
+		// A source part over the tarball cap but within the body cap's slack
+		// gets past MaxBytesReader above; the service rejects it, and it is
+		// still a 413, not a generic deploy failure.
+		var tle *deploy.SourceTooLargeError
+		if errors.As(err, &tle) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, Error{Code: "payload_too_large", Message: err.Error()})
+			return
+		}
 		writeJSON(w, http.StatusBadRequest, Error{Code: "deploy_failed", Message: err.Error()})
 		return
 	}
@@ -662,7 +670,7 @@ func (s *Server) CreateShareLink(w http.ResponseWriter, r *http.Request, appID A
 	}
 	var expiresIn time.Duration
 	if body.ExpiresIn != nil && *body.ExpiresIn != "" {
-		d, err := parseExpiresIn(*body.ExpiresIn)
+		d, err := deploy.ParseShareLinkExpiry(*body.ExpiresIn)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, Error{Code: "bad_expires_in", Message: err.Error()})
 			return
@@ -733,11 +741,12 @@ func (s *Server) ListShareLinks(w http.ResponseWriter, r *http.Request, appID Ap
 	if offset > total {
 		offset = total
 	}
-	end := total
-	if params.Limit != nil && *params.Limit > 0 && offset+*params.Limit < end {
-		end = offset + *params.Limit
+	// Compare limit against the remaining count rather than computing
+	// offset+limit, which overflows (and panics the slice) for huge limits.
+	page := links[offset:]
+	if params.Limit != nil && *params.Limit > 0 && *params.Limit < len(page) {
+		page = page[:*params.Limit]
 	}
-	page := links[offset:end]
 
 	items := make([]ShareLink, 0, len(page))
 	for i := range page {
@@ -747,24 +756,6 @@ func (s *Server) ListShareLinks(w http.ResponseWriter, r *http.Request, appID Ap
 		Items []ShareLink `json:"items"`
 		Total int         `json:"total"`
 	}{Items: items, Total: total})
-}
-
-// parseExpiresIn parses a share-link lifetime. It accepts any Go duration
-// (e.g. "24h") plus the "d"-suffixed day shorthand (e.g. "7d") the dashboard
-// emits, which time.ParseDuration itself does not understand.
-func parseExpiresIn(s string) (time.Duration, error) {
-	if strings.HasSuffix(s, "d") {
-		d, err := time.ParseDuration(strings.TrimSuffix(s, "d") + "h")
-		if err != nil {
-			return 0, fmt.Errorf("invalid expires_in %q (use e.g. \"24h\" or \"7d\")", s)
-		}
-		return d * 24, nil
-	}
-	d, err := time.ParseDuration(s)
-	if err != nil {
-		return 0, fmt.Errorf("invalid expires_in %q (use e.g. \"24h\" or \"7d\")", s)
-	}
-	return d, nil
 }
 
 // toAPIShareLink maps the internal api.ShareLink to the generated wire type.

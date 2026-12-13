@@ -680,12 +680,23 @@ func readCapped(r io.Reader, max int64) ([]byte, error) {
 	return buf, nil
 }
 
+// SourceTooLargeError reports a source tarball over the size limit. It is a
+// distinct type so transports can map it to "payload too large" (HTTP 413)
+// instead of a generic deploy failure.
+type SourceTooLargeError struct {
+	Limit int64 // bytes
+}
+
+func (e *SourceTooLargeError) Error() string {
+	return fmt.Sprintf("source exceeds %d MB limit", e.Limit/(1024*1024))
+}
+
 // checkSize is the post-read size contract shared by readCapped (buffered
 // path) and streamSource (streaming path), so both fail with byte-identical
 // errors.
 func checkSize(n, max int64) error {
 	if n > max {
-		return fmt.Errorf("source exceeds %d MB limit", max/(1024*1024))
+		return &SourceTooLargeError{Limit: max}
 	}
 	if n == 0 {
 		return fmt.Errorf("source is empty")

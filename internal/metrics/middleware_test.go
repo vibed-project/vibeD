@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"testing"
+	"time"
 )
 
 // fakeWriter implements the union of optional ResponseWriter interfaces so
@@ -17,6 +18,7 @@ type fakeWriter struct {
 	flushes  int
 	hijacks  int
 	hijackOK bool
+	deadline time.Time
 }
 
 func newFakeWriter(hijack bool) *fakeWriter {
@@ -27,6 +29,10 @@ func (f *fakeWriter) Header() http.Header         { return f.header }
 func (f *fakeWriter) WriteHeader(code int)        { f.wrote = true; f.status = code }
 func (f *fakeWriter) Write(b []byte) (int, error) { return len(b), nil }
 func (f *fakeWriter) Flush()                      { f.flushes++ }
+func (f *fakeWriter) SetWriteDeadline(t time.Time) error {
+	f.deadline = t
+	return nil
+}
 func (f *fakeWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	f.hijacks++
 	if f.hijackOK {
@@ -70,6 +76,22 @@ func TestResponseWriterForwardsHijacker(t *testing.T) {
 	}
 	if inner.hijacks != 1 {
 		t.Errorf("Hijack() = %d underlying calls, want 1", inner.hijacks)
+	}
+}
+
+// TestResponseWriterUnwrapsForResponseController: streaming handlers set
+// per-write deadlines through http.ResponseController, which only reaches the
+// connection if the wrapper exposes Unwrap.
+func TestResponseWriterUnwrapsForResponseController(t *testing.T) {
+	inner := newFakeWriter(true)
+	rw := &responseWriter{ResponseWriter: inner}
+
+	want := time.Now().Add(time.Minute)
+	if err := http.NewResponseController(rw).SetWriteDeadline(want); err != nil {
+		t.Fatalf("SetWriteDeadline through the wrapper: %v", err)
+	}
+	if !inner.deadline.Equal(want) {
+		t.Errorf("underlying deadline = %v, want %v", inner.deadline, want)
 	}
 }
 
