@@ -16,6 +16,21 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   that controller was retired in March 2026. The `Ingress` is unchanged and
   can run next to the routes during a migration.
 
+- `oauth` auth mode now rejects a forwarded user ID that starts with
+  `apikey-` (401). That prefix is reserved for static API keys; a forwarded
+  `apikey-<name>` used to pick up the role of a stored API-key user record
+  left by an earlier `apikey`-mode run on the same store. OIDC already
+  refused such subjects.
+- Fast lane: after the workerd replica count changes, the controller now
+  removes an app's worker from the replica it no longer shards to, on the
+  resync pass after it was redeployed on its new replica and confirmed
+  loaded there. The old copy used to keep running, and could be restored by
+  a loader restart, until that loader's pod was replaced.
+- The `deploy_artifact` tool and its docs no longer say a `Dockerfile`
+  customises the build. No image is built per deploy; a root `Dockerfile` is
+  never read and only routes an app without other runtime markers to the
+  `base-al2023` template.
+
 - With the `s3` source backend, an app's source reference no longer expires.
   vibeD used to store the pre-signed GET URL (valid for `presignTTL`,
   default 15 min) as `spec.source.tarballRef` and in the version history,

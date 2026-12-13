@@ -96,7 +96,26 @@ func (c *Client) Deploy(ctx context.Context, appID, sourceURL, entrypoint string
 
 // Remove deletes the app from its replica's loader. A 404 is success.
 func (c *Client) Remove(ctx context.Context, appID string) error {
-	idx := c.shard(appID)
+	return c.removeAt(ctx, c.shard(appID), appID)
+}
+
+// RemoveFrom deletes the app from the replica at host, but only when that is
+// a current replica the app no longer shards to: the copy left behind after
+// the replica count changed and the app was redeployed on its new shard. A
+// host that is the app's own shard is never touched (that is the live
+// worker), and a host that is not a current replica (its pod was scaled away
+// together with its scripts) needs nothing, so both return nil.
+func (c *Client) RemoveFrom(ctx context.Context, appID, host string) error {
+	own := c.shard(appID)
+	for idx := 0; idx < c.Replicas; idx++ {
+		if idx != own && c.ReplicaHost(idx) == host {
+			return c.removeAt(ctx, idx, appID)
+		}
+	}
+	return nil
+}
+
+func (c *Client) removeAt(ctx context.Context, idx int, appID string) error {
 	base := fmt.Sprintf("http://%s:%d", c.ReplicaHost(idx), c.ControlPort)
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, base+"/apps/"+appID, nil)
 	if err != nil {
