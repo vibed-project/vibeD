@@ -191,3 +191,55 @@ func TestWarmPodBecameReady(t *testing.T) {
 		})
 	}
 }
+
+// TestValidateAllAgentStartGrace: pool pods have no readiness probe, so a pod
+// is Ready before its agent listens. An unreachable agent on a freshly Ready
+// pod is pending (still starting), not a recorded failure; it becomes invalid
+// only after AgentStartGrace. Any Ready pod that answers decides the result.
+func TestValidateAllAgentStartGrace(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+
+	readyAt := func(name, slot, ip string, since time.Time) *corev1.Pod {
+		p := readyPod(name, slot, ip)
+		p.Status.Conditions[0].LastTransitionTime = metav1.NewTime(since)
+		return p
+	}
+	objs := []client.Object{
+		sandboxTemplate("node-24", "ghcr.io/x/node:1"),
+		sandboxTemplate("python-313", "ghcr.io/x/py:1"),
+		sandboxTemplate("static-nginx", "ghcr.io/x/static:1"),
+		// node-24: only pod became Ready 5s ago and its agent isn't up yet.
+		readyAt("node-24-a", "node-24", "10.0.0.1", fixedNow.Add(-5*time.Second)),
+		// python-313: only pod has been Ready for 5 minutes and never answers.
+		readyAt("python-313-a", "python-313", "10.0.0.2", fixedNow.Add(-5*time.Minute)),
+		// static-nginx: one fresh pod not answering, one older pod answering.
+		readyAt("static-nginx-a", "static-nginx", "10.0.0.3", fixedNow.Add(-2*time.Second)),
+		readyAt("static-nginx-b", "static-nginx", "10.0.0.4", fixedNow.Add(-10*time.Minute)),
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+	v := &Validator{
+		Client:    c,
+		Namespace: "vibed-apps",
+		Now:       func() time.Time { return fixedNow },
+		Probe:     fakeProbe{"10.0.0.4": ok("static", "nginx")}, // others: unreachable
+	}
+
+	results, err := v.ValidateAll(context.Background())
+	if err != nil {
+		t.Fatalf("ValidateAll: %v", err)
+	}
+	got := map[string]Result{}
+	for _, r := range results {
+		got[r.Template] = r
+	}
+	if r := got["node-24"]; r.Valid || !r.Pending {
+		t.Errorf("node-24 (agent not up, pod Ready 5s): want pending, got %+v", r)
+	}
+	if r := got["python-313"]; r.Valid || r.Pending || r.Reason == "" {
+		t.Errorf("python-313 (agent never answers, pod Ready 5m): want invalid with reason, got %+v", r)
+	}
+	if r := got["static-nginx"]; !r.Valid {
+		t.Errorf("static-nginx (one pod answers): want valid, got %+v", r)
+	}
+}
