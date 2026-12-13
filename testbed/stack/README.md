@@ -65,7 +65,7 @@ testbed/stack/stack.sh up -- --parallel 2                    # two builds at onc
 tilt up -f testbed/stack/Tiltfile vibed routed               # only some services (deps come along)
 ```
 
-`--prebuilt` pins routeD v0.1.4, mindD v0.2.0 and hiveD `latest`. vibeD always
+`--prebuilt` pins routeD v0.1.6, mindD v0.2.0 and hiveD `latest`. vibeD always
 builds from this checkout.
 
 ## Demo
