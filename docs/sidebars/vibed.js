@@ -6,7 +6,7 @@ const sidebars = {
     {
       type: 'category',
       label: 'Getting Started',
-      items: ['getting-started/local-dev', 'getting-started/first-deployment', 'getting-started/installation'],
+      items: ['getting-started/try-the-stack', 'getting-started/local-dev', 'getting-started/first-deployment', 'getting-started/installation'],
     },
     {
       type: 'category',

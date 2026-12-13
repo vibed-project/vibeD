@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 672" width="1000" height="672" role="img" aria-labelledby="stack-demo-title stack-demo-desc">
+<title id="stack-demo-title">The local stack demo topology</title>
+<desc id="stack-demo-desc">Your machine runs a browser, a terminal and Tilt. Host port 80 reaches Caddy and port 8800 reaches vibeD through kind port mappings; Tilt port-forwards 8801 to routeD, 8802 to the routeD mock gateway, 8803 to the hiveD Keeper, 8804 to mindD and 8805 to StewarD. Inside the kind cluster vibed-stack, each project has its own namespace: vibed-system with vibed, vibed-controller, vibed-router and Caddy; routed with routeD and the mock gateway; mindd; hived with the Keeper and Postgres; steward with stewardd in local mode. Caddy proxies to the stack-tour app, a claimed static-nginx sandbox in vibed-apps next to the warm pools, which agent-sandbox manages.</desc>
+<style>
+.hx { fill: var(--ifm-color-emphasis-100, #f5f6f7); stroke: var(--ifm-color-emphasis-300, #dadde1); stroke-width: 1.5px; }
+.ct { fill: var(--ifm-color-emphasis-100, #f5f6f7); stroke: var(--ifm-color-emphasis-500, #8d949e); stroke-width: 2px; }
+.nsv { fill: var(--stack-vibed-wash, rgba(232,98,10,0.06)); stroke: var(--stack-vibed, #d0580a); stroke-width: 1.5px; }
+.nsr { fill: var(--stack-routed-wash, rgba(26,138,103,0.06)); stroke: var(--stack-routed, #1a8a67); stroke-width: 1.5px; }
+.nsm { fill: var(--stack-mindd-wash, rgba(63,116,224,0.06)); stroke: var(--stack-mindd, #3f74e0); stroke-width: 1.5px; }
+.nsh { fill: var(--stack-hived-wash, rgba(168,121,10,0.06)); stroke: var(--stack-hived, #a8790a); stroke-width: 1.5px; }
+.nss { fill: var(--stack-steward-wash, rgba(47,93,80,0.06)); stroke: var(--stack-steward, #2f5d50); stroke-width: 1.5px; }
+.nsi { fill: none; stroke: var(--ifm-color-emphasis-500, #8d949e); stroke-width: 1.5px; stroke-dasharray: 6 4; }
+.pod { fill: var(--ifm-background-surface-color, #ffffff); stroke: var(--ifm-color-emphasis-400, #ccd0d5); stroke-width: 1.2px; }
+.pm { fill: var(--ifm-background-surface-color, #ffffff); stroke: var(--ifm-color-emphasis-800, #444950); stroke-width: 1.5px; }
+.pf { fill: var(--ifm-background-surface-color, #ffffff); stroke: var(--ifm-color-emphasis-800, #444950); stroke-width: 1.5px; stroke-dasharray: 4 3; }
+.t { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 16px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+.l { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 12.5px; fill: var(--ifm-color-emphasis-800, #444950); }
+.c { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 12px; font-style: italic; fill: var(--ifm-color-emphasis-700, #606770); }
+.pt { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 13px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+.pl { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 11.5px; fill: var(--ifm-color-emphasis-800, #444950); }
+.pn { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 13px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+.lv { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 13px; font-weight: 700; fill: var(--stack-vibed, #d0580a); }
+.lr { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 13px; font-weight: 700; fill: var(--stack-routed, #1a8a67); }
+.lm { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 13px; font-weight: 700; fill: var(--stack-mindd, #3f74e0); }
+.lh { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 13px; font-weight: 700; fill: var(--stack-hived, #a8790a); }
+.ls { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 13px; font-weight: 700; fill: var(--stack-steward, #2f5d50); }
+.li { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 13px; font-weight: 700; fill: var(--ifm-color-emphasis-700, #606770); }
+.el { font-family: var(--ifm-font-family-base, system-ui, sans-serif); font-size: 11.5px; font-weight: 600; fill: var(--ifm-color-emphasis-800, #444950); paint-order: stroke; stroke: var(--ifm-background-color, #ffffff); stroke-width: 4px; stroke-linejoin: round; }
+.e { fill: none; stroke: var(--ifm-color-emphasis-700, #606770); stroke-width: 1.6px; }
+.ah { fill: var(--ifm-color-emphasis-700, #606770); }
+</style>
+<rect class="hx" x="40" y="20" width="290" height="62" rx="10"/>
+<text class="t" x="54" y="46">Browser</text>
+<text class="l" x="54" y="68">report page, vibeD dashboard, StewarD UI</text>
+<rect class="hx" x="355" y="20" width="290" height="62" rx="10"/>
+<text class="t" x="369" y="46">Terminal</text>
+<text class="l" x="369" y="68">make stack-demo: curl, kubectl exec</text>
+<rect class="hx" x="670" y="20" width="290" height="62" rx="10"/>
+<text class="t" x="684" y="46">Tilt (UI on :10350)</text>
+<text class="l" x="684" y="68">podman build, kind load, port-forwards</text>
+<text class="c" x="40" y="111">Host ports on localhost: kind port mappings (solid) and Tilt port-forwards (dashed, only while tilt up runs)</text>
+<rect class="ct" x="20" y="142" width="960" height="515" rx="14"/>
+<text class="t" x="36" y="644">kind cluster vibed-stack: one node, running as a podman container</text>
+<rect class="nsv" x="40" y="195" width="290" height="210" rx="10"/>
+<text class="lv" x="52" y="395">vibed-system</text>
+<rect class="pod" x="55" y="213" width="128" height="44" rx="6"/>
+<text class="pt" x="63" y="231">vibed</text>
+<text class="pl" x="63" y="247">API, dashboard, /mcp</text>
+<rect class="pod" x="55" y="269" width="128" height="44" rx="6"/>
+<text class="pt" x="63" y="287">vibed-controller</text>
+<text class="pl" x="63" y="303">claims, injects</text>
+<rect class="pod" x="55" y="325" width="128" height="44" rx="6"/>
+<text class="pt" x="63" y="343">vibed-router</text>
+<text class="pl" x="63" y="359">programs Caddy</text>
+<rect class="pod" x="192" y="213" width="128" height="44" rx="6"/>
+<text class="pt" x="200" y="231">Caddy</text>
+<text class="pl" x="200" y="247">http://*.localhost</text>
+<rect class="nsr" x="345" y="195" width="240" height="210" rx="10"/>
+<text class="lr" x="357" y="395">routed</text>
+<rect class="pod" x="360" y="213" width="98" height="60" rx="6"/>
+<text class="pt" x="368" y="231">routeD</text>
+<text class="pl" x="368" y="247">inline mode,</text>
+<text class="pl" x="368" y="261">example policy</text>
+<rect class="pod" x="470" y="213" width="105" height="60" rx="6"/>
+<text class="pt" x="478" y="231">mock gateway</text>
+<text class="pl" x="478" y="247">canned replies,</text>
+<text class="pl" x="478" y="261">logs requests</text>
+<path class="e" d="M458,243 L470,243"/>
+<path class="ah" d="M470,243 L460,239 L460,247 Z"/>
+<rect class="nsm" x="600" y="195" width="110" height="210" rx="10"/>
+<text class="lm" x="612" y="395">mindd</text>
+<rect class="pod" x="612" y="213" width="86" height="60" rx="6"/>
+<text class="pt" x="620" y="231">mindD</text>
+<text class="pl" x="620" y="247">in-memory</text>
+<text class="pl" x="620" y="261">backends</text>
+<rect class="nsh" x="725" y="195" width="120" height="210" rx="10"/>
+<text class="lh" x="737" y="395">hived</text>
+<rect class="pod" x="737" y="213" width="96" height="60" rx="6"/>
+<text class="pt" x="745" y="231">Keeper</text>
+<text class="pl" x="745" y="247">API and CLI,</text>
+<text class="pl" x="745" y="261">no executor</text>
+<rect class="pod" x="737" y="305" width="96" height="44" rx="6"/>
+<text class="pt" x="745" y="323">Postgres</text>
+<text class="pl" x="745" y="339">Colonies, Runs</text>
+<path class="e" d="M785,273 L785,303"/>
+<path class="ah" d="M785,303 L781,293 L789,293 Z"/>
+<rect class="nss" x="860" y="195" width="100" height="210" rx="10"/>
+<text class="ls" x="872" y="395">steward</text>
+<rect class="pod" x="870" y="213" width="80" height="60" rx="6"/>
+<text class="pt" x="878" y="231">stewardd</text>
+<text class="pl" x="878" y="247">local mode,</text>
+<text class="pl" x="878" y="261">SQLite</text>
+<rect class="pm" x="89" y="126" width="60" height="30" rx="6"/>
+<text class="pn" x="119" y="146" text-anchor="middle">:8800</text>
+<path class="e" d="M119,156 L119,211"/>
+<path class="ah" d="M119,211 L115,201 L123,201 Z"/>
+<rect class="pm" x="226" y="126" width="60" height="30" rx="6"/>
+<text class="pn" x="256" y="146" text-anchor="middle">:80</text>
+<path class="e" d="M256,156 L256,211"/>
+<path class="ah" d="M256,211 L252,201 L260,201 Z"/>
+<rect class="pf" x="379" y="126" width="60" height="30" rx="6"/>
+<text class="pn" x="409" y="146" text-anchor="middle">:8801</text>
+<path class="e" d="M409,156 L409,211"/>
+<path class="ah" d="M409,211 L405,201 L413,201 Z"/>
+<rect class="pf" x="492" y="126" width="60" height="30" rx="6"/>
+<text class="pn" x="522" y="146" text-anchor="middle">:8802</text>
+<path class="e" d="M522,156 L522,211"/>
+<path class="ah" d="M522,211 L518,201 L526,201 Z"/>
+<rect class="pf" x="625" y="126" width="60" height="30" rx="6"/>
+<text class="pn" x="655" y="146" text-anchor="middle">:8804</text>
+<path class="e" d="M655,156 L655,211"/>
+<path class="ah" d="M655,211 L651,201 L659,201 Z"/>
+<rect class="pf" x="755" y="126" width="60" height="30" rx="6"/>
+<text class="pn" x="785" y="146" text-anchor="middle">:8803</text>
+<path class="e" d="M785,156 L785,211"/>
+<path class="ah" d="M785,211 L781,201 L789,201 Z"/>
+<rect class="pf" x="880" y="126" width="60" height="30" rx="6"/>
+<text class="pn" x="910" y="146" text-anchor="middle">:8805</text>
+<path class="e" d="M910,156 L910,211"/>
+<path class="ah" d="M910,211 L906,201 L914,201 Z"/>
+<rect class="nsv" x="40" y="430" width="600" height="170" rx="10"/>
+<text class="lv" x="52" y="590">vibed-apps</text>
+<rect class="pod" x="55" y="455" width="130" height="60" rx="6"/>
+<text class="pt" x="63" y="473">static-nginx</text>
+<text class="pl" x="63" y="489">warm pool,</text>
+<text class="pl" x="63" y="503">idle sandboxes</text>
+<rect class="pod" x="200" y="455" width="120" height="60" rx="6"/>
+<text class="pt" x="208" y="473">stack-tour</text>
+<text class="pl" x="208" y="489">the demo page,</text>
+<text class="pl" x="208" y="503">claimed sandbox</text>
+<rect class="pod" x="335" y="455" width="140" height="60" rx="6"/>
+<text class="pt" x="343" y="473">node-24</text>
+<text class="pl" x="343" y="489">warm pool,</text>
+<text class="pl" x="343" y="503">2 idle sandboxes</text>
+<rect class="pod" x="490" y="455" width="135" height="60" rx="6"/>
+<text class="pt" x="498" y="473">python-313</text>
+<text class="pl" x="498" y="489">warm pool,</text>
+<text class="pl" x="498" y="503">2 idle sandboxes</text>
+<text class="c" x="55" y="545">Pre-booted sandboxes: a deploy claims one, no image build.</text>
+<path class="e" d="M256,257 L256,453"/>
+<path class="ah" d="M256,453 L252,443 L260,443 Z"/>
+<text class="el" x="264" y="420">proxies</text>
+<rect class="nsi" x="660" y="430" width="300" height="170" rx="10"/>
+<text class="li" x="672" y="590">agent-sandbox-system</text>
+<rect class="pod" x="675" y="455" width="180" height="60" rx="6"/>
+<text class="pt" x="683" y="473">agent-sandbox</text>
+<text class="pl" x="683" y="489">Sandbox, SandboxClaim,</text>
+<text class="pl" x="683" y="503">SandboxWarmPool CRDs</text>
+<path class="e" d="M675,485 L642,485"/>
+<path class="ah" d="M642,485 L652,481 L652,489 Z"/>
+<text class="c" x="675" y="545">manages the sandboxes and pools in vibed-apps</text>
+</svg>
