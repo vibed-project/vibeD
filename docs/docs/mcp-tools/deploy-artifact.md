@@ -12,11 +12,21 @@ The primary tool for deploying web artifacts to the cluster.
 |-----------|------|----------|-------------|
 | `name` | string | Yes | Unique DNS-safe name (lowercase, hyphens OK) |
 | `files` | object | Yes | Map of relative file paths to file content. **Tip:** Provide a `Dockerfile` at the root to completely customize the build. |
-| `language` | string | No | Language hint (nodejs, python, go, static) |
-| `target` | string | No | Deployment target (auto, sandbox, kubernetes) |
 | `env_vars` | object | No | Environment variables for the artifact |
-| `secret_refs` | object | No | Map of env var name to K8s Secret reference (`secret-name:key`) |
-| `port` | number | No | Port the app listens on (auto-detected) |
+
+The runtime, template and port are detected from the source (see
+[lanes and templates](../concepts/lanes-and-templates.md)); there is no
+per-call override.
+
+:::caution Removed inputs
+Earlier versions listed `language`, `target`, `port` and `secret_refs` here, but
+the server ignored them. They are no longer part of the schema, and a call that
+still sends one is rejected with an error naming the field
+(`unexpected additional properties ["secret_refs"]`) instead of deploying
+without it. Drop the field from the call. There is no replacement for
+`secret_refs` (Kubernetes Secret references) yet; for secrets an app sends to an
+outside API, see the alpha `credentials` input.
+:::
 
 ## Example
 
@@ -27,8 +37,7 @@ The primary tool for deploying web artifacts to the cluster.
     "index.html": "<!DOCTYPE html><html>...</html>",
     "style.css": "body { font-family: sans-serif; }",
     "app.js": "console.log('Hello from vibeD!');"
-  },
-  "target": "auto"
+  }
 }
 ```
 

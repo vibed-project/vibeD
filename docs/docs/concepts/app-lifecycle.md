@@ -87,6 +87,8 @@ Pending → Claiming → Starting → Ready ⇄ Suspended
 | **Suspended** | Compute released. The `SandboxClaim` is deleted, `podIP`/`routeTarget` are cleared, and the pod is returned to the warm pool. |
 | **Failed** | Validation failed, or the app can't be claimed as specified. `conditions` carry the reason. Terminal until the spec changes (a redeploy), so on the way in the controller releases the app's compute like a suspend does: the `SandboxClaim` (or fast-lane worker) is deleted and `podIP`/`sandboxRef`/`routeTarget` are cleared, returning the pod to the warm pool. |
 
+The `/v1` HTTP API returns the raw phase. The MCP tools, the `status` field of the dashboard's `artifact.status_changed` events, and the dashboard show a simpler status derived from it: `Pending`/`Claiming` → `pending`, `Starting` → `deploying`, `Ready` → `running`, `Suspended` → `suspended`, `Failed` → `failed` (see [Status values](../mcp-tools/get-artifact-status.md#status-values)). A suspended app keeps its `url`, but nothing serves there until it is resumed.
+
 ## Status fields
 
 | Field | Set when | Notes |

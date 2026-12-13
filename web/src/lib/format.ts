@@ -23,6 +23,7 @@ export const statusMeta: Record<ArtifactSummary['status'], { tone: BadgeTone; la
   building: { tone: 'yellow', label: 'Building' },
   deploying: { tone: 'blue', label: 'Deploying' },
   pending: { tone: 'neutral', label: 'Pending' },
+  suspended: { tone: 'neutral', label: 'Suspended' },
   failed: { tone: 'red', label: 'Failed' },
   deleted: { tone: 'neutral', label: 'Deleted' },
 }

@@ -1,0 +1,138 @@
+---
+sidebar_position: 1
+title: CLI
+---
+
+# CLI reference
+
+Everything StewarD does is one binary, `stewardd`. `stewardd help`
+prints a summary; every command takes `-h` for its flags.
+
+| Command | Does |
+|---|---|
+| [`serve`](#serve) | Runs the web UI, REST API and MCP over HTTP |
+| [`mcp`](#mcp) | Runs MCP over stdio for one client, or relays to a shared StewarD |
+| [`ui`](#ui) | Prints the link that logs you in to the web UI |
+| [`agents`](#agents) | Lists, approves, adds and revokes agents |
+| [`ledger verify`](#ledger-verify) | Recomputes the ledger hash chain |
+| `version` | Prints version, commit and build date |
+
+**Exit status:** 0 on success, 1 on an error (and when
+`ledger verify` finds a broken chain), 2 on a usage error such as an
+unknown flag.
+
+**`--db PATH`** is accepted by `serve`, `mcp`, `ui`, `agents` and
+`ledger verify` and names the local database file. The default is
+`$XDG_DATA_HOME/steward/steward.db`, otherwise
+`~/Library/Application Support/steward/steward.db` on macOS and
+`~/.local/share/steward/steward.db` elsewhere. The admin token is the
+file `admin.token` in the same directory.
+
+## serve
+
+```
+stewardd serve  [--db PATH] [--addr 127.0.0.1:7474]
+stewardd serve  --config steward.yaml
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--addr` | `127.0.0.1:7474` | Listen address. Must be loopback (`127.0.0.1`, `::1`, `localhost`) in local mode. |
+| `--config` | | Configuration file. Required for shared mode; see [Configuration](configuration.md#configuration-file). |
+| `--db` | see above | Local mode database. Refused in shared mode. |
+
+`--addr` and `--config` cannot be combined; set `listen` in the file.
+Serves `/` (web UI), `/v1/` (REST API), `/mcp` (MCP over streamable
+HTTP), `/healthz` and `/readyz`. Logs to stderr. Stops on `SIGINT` or
+`SIGTERM`.
+
+```
+$ stewardd serve --addr 0.0.0.0:7474
+stewardd: --addr "0.0.0.0:7474" is not a loopback address; local mode has no authentication, so it only listens on 127.0.0.1, ::1 or localhost
+```
+
+## mcp
+
+```
+stewardd mcp  --agent ID [--workspace ID] [--key-file PATH] [--db PATH]
+stewardd mcp  --remote URL --key-file PATH [--workspace ID]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--agent` | Agent id of this client. Required without `--remote`. Letters, digits and `. _ : -`, at most 128. |
+| `--workspace` | Workspace id, so `workspace:<id>` entries apply. |
+| `--key-file` | The client key file. Default `<config dir>/steward/keys/<agent>.key`. Created on first run in local mode. With `--remote`, required, and must hold a key issued by the shared StewarD. |
+| `--remote` | URL of a shared StewarD (`https://`, or `http://` for localhost). Relays stdio to `<URL>/mcp` instead of opening a database. Refuses `--agent` and `--db`. |
+| `--db` | Local database. |
+
+stdout carries the MCP protocol; status messages go to stderr, for
+example:
+
+```
+stewardd: key 879f-16ba-de9c-401a for agent "claude-code" was created in /home/mara/.config/steward/keys/claude-code.key and waits for approval. Run `stewardd ui` and approve this fingerprint.
+stewardd: key 879f-16ba-de9c-401a for agent "claude-code" is approved.
+```
+
+`<config dir>` is `$XDG_CONFIG_HOME`, otherwise `~/.config` on Linux and
+`~/Library/Application Support` on macOS.
+
+## ui
+
+```
+stewardd ui  [--db PATH] [--addr 127.0.0.1:7474] [--open]
+```
+
+Prints `http://<addr>/#login=<admin token>` on stdout. `--open` also
+opens it in the default browser (`open` on macOS, `xdg-open`
+elsewhere). `stewardd serve` must be running with the same `--db` and
+`--addr`. Creates the admin token if it does not exist yet.
+
+## agents
+
+Acts on the local database only. In shared mode, use the web UI.
+
+```
+stewardd agents list    [--db PATH] [--json]
+stewardd agents approve AGENT [--db PATH]
+stewardd agents add     AGENT [--db PATH]
+stewardd agents revoke  AGENT [--key FINGERPRINT] [--db PATH]
+```
+
+| Subcommand | Does |
+|---|---|
+| `list` | A table of agents: status, keys, grant categories, reads, refused reads, last seen. `--json` prints all details. |
+| `approve AGENT` | Asks you to type the fingerprint of a waiting key and approves that key with the default grant. |
+| `add AGENT` | Asks you to type the agent id again, then creates an approved key for an HTTP client with the default grant and prints it once. |
+| `revoke AGENT` | Revokes all keys and the grant of the agent. With `--key FINGERPRINT`, only that key. |
+
+`approve` and `add` need you at a terminal and refuse otherwise:
+
+```
+stewardd: this needs you at a terminal: run it yourself, not through an agent or a pipe
+```
+
+Examples of each are in the [Quickstart](../quickstart.md#4-approve-the-agent),
+[Connect MCP clients](../guides/connect-clients.md#connect-over-http) and
+[Manage agent access](../guides/manage-access.md).
+
+## ledger verify
+
+```
+stewardd ledger verify  [--db PATH] [--head-seq N --head-hash HEX] [--json]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--head-seq`, `--head-hash` | A head you recorded earlier. Verification fails if that record is missing or has another hash. Give both; the hash is 64 hex characters. |
+| `--json` | Print `{"ok", "count", "head": {"seq", "hash"}}`, or `broken_seq` and `reason` when broken. |
+
+Exit status 1 if the chain is broken. Reads the local database only. See
+[Verify the ledger](../guides/verify-ledger.md).
+
+## version
+
+```
+$ stewardd version
+stewardd dcf4981 (commit dcf498173eeddda527b30aea9e0e145897b448a5, built 2026-12-13T13:05:08Z)
+```

@@ -1,0 +1,204 @@
+# ADR-0009: Policy language v1
+
+## Status
+Draft. Contract only: nothing enforces it yet. M2 builds it in steps: the
+`Policy` resource, then enforcement of tools, models and limits, then approval
+gates.
+
+## Context
+
+An AgentVersion says what an agent wants: a model, tools, limits. Nothing yet
+says what a Colony allows. `ColonySpec.policies`, `AgentVersionSpec.policies`,
+`ColonySpec.model_allowlist` and `ToolSpec.risk_class` are stored and read by
+nothing, and `hived approve` is a stub.
+
+The rules need a home that is not the Drone. A Cell runs untrusted code, so a
+check made there can be skipped (ADR-0001). Every request that matters already
+passes through the Keeper: the Scheduler starts each attempt, the Tool Broker
+makes every tool call (ADR-0007), and the Model Gateway makes every model call
+(ADR-0006). Policy is evaluated at those points and nowhere else.
+
+The first version has to be small enough to reason about. The rules people ask
+for first are which tools and models an agent may use, which tool calls need a
+person to agree first, and upper bounds on limits. Egress, data classes, cost
+and conditions on a call's arguments come later.
+
+## Decision
+
+### The resource
+
+`Policy` is a colony-scoped kind, applied like the others. A `spec` has up to
+four sections, each optional:
+
+```yaml
+apiVersion: hived/v1alpha1
+kind: Policy
+metadata:
+  name: careful
+  colony: acme
+spec:
+  tools:
+    allow:
+      - riskClass: read
+      - tool: docs-search
+    deny:
+      - tool: shell
+  models:
+    allow:
+      - provider: ollama
+      - provider: openai
+        name: gpt-5-mini
+  approvals:
+    - riskClass: destructive
+      timeout: 1h
+    - tool: payments
+      serverTools: [refund]
+  limits:
+    maxSteps: 50
+    maxTokens: 200000
+    timeout: 30m
+    maxChildren: 4
+```
+
+- **Tool matchers** name a Tool resource (`tool`), optionally narrowed to some
+  of an MCP server's tools (`serverTools`), or a risk class (`riskClass`). A
+  matcher with both `tool` and `riskClass` is refused at apply.
+- **Model matchers** name a `provider` and optionally a model `name`, both
+  exact.
+- **Approval rules** use tool matchers and add a `timeout` (default `1h`, at
+  most `24h`).
+- **Limits** are ceilings on the AgentVersion's `limits` and on how many child
+  Runs a Run may start.
+
+Unknown fields are refused, as they are for every kind, so a misspelt rule
+never silently allows something.
+
+### Risk classes
+
+`Tool.spec.riskClass` becomes a closed set: `read`, `write`, `destructive` and
+`external-money`. Applying a Tool with any other value is refused. A Tool
+without a risk class is treated as `destructive` by every rule that matches on
+risk class, so forgetting to classify a tool never makes it less guarded.
+
+### Which Policies apply
+
+A Run is governed by the Policies its Colony lists and the Policies its
+AgentVersion lists, together. A child Run started with `spawn_run` is also
+governed by its parent's, so starting a child never escapes a rule.
+
+An AgentVersion that names a Policy that does not exist is refused, because
+AgentVersions cannot be changed later. A Colony may name one that does not
+exist yet, since a Policy can only be created inside an existing Colony. A
+Run scheduled while any named Policy is missing fails: a missing Policy never
+means "no rules".
+
+Policies combine so that adding one can only restrict:
+
+- **Tools.** A tool is allowed when no Policy denies it and every Policy that
+  has an `allow` list matches it. A Policy without `allow` allows everything it
+  does not deny.
+- **Models.** The same rule, for the AgentVersion's model.
+- **Approvals.** A call needs approval if any Policy's rule matches it. The
+  shortest matching timeout applies.
+- **Limits.** Each ceiling is the lowest any Policy sets. An AgentVersion that
+  leaves a limit unset gets the ceiling.
+
+No Policy at all means no restrictions beyond the AgentVersion itself, which
+is today's behaviour.
+
+### When the decision is made
+
+The effective policy is resolved once, when the Scheduler starts the Run's
+first attempt, and stored with the Run. Every later attempt uses the stored
+copy. A Policy changed later affects Runs scheduled after the change, not a
+Run already going; to stop one, cancel it.
+
+Policy is checked at these points, all in the Keeper:
+
+| Where | What happens |
+|---|---|
+| AgentVersion `Apply` | Refused if its model is denied or a limit is over a ceiling, by the Policies known then. A convenience: the check at scheduling is the one that counts. |
+| Scheduling | The effective policy is resolved and stored. A denied model or a limit over a ceiling fails the Run. |
+| `ListRunTools` | Denied tools are not offered. |
+| `CallTool` | A denied tool is refused again (defence in depth). A call that needs approval waits, below. |
+| Model Gateway | A model the stored policy denies is refused. |
+| `spawn_run` | `maxChildren` is the lower of the Broker's own cap and the policy's. |
+
+Each refusal appends a `PolicyDenied` Event naming what was refused and the
+Policy that refused it. ADR-0005 gains this type when it is built.
+
+### Approval gates
+
+A tool call that needs approval is recorded by the Broker as usual and is not
+sent. An `Approval` is created for it, keyed by the Run and the model's call
+id, with the tool, its risk class, the arguments that would be sent, the
+attempt and step, and a deadline. An `ApprovalRequested` Event is appended and
+the Run's phase becomes `WAITING_FOR_APPROVAL`.
+
+- **The Drone only waits.** The Broker answers the call with an object that
+  says `done: false`, and the Drone asks again, as it already does for
+  `wait_run`. It cannot tell an approval from any other wait and decides
+  nothing. A Cell that is lost while waiting resumes and asks about the same
+  call.
+- **The approver sees what will be sent.** The arguments are fixed in the call
+  record before the Approval exists, so what is approved is exactly what is
+  sent, once.
+- **Approve** sends the call at the next ask and returns its answer. **Deny**
+  answers the model with an error object carrying the reason, and nothing is
+  sent. **No decision by the deadline** is a deny with the reason `expired`.
+  Each appends `ApprovalDecided` with the decision and who made it.
+- **Who may decide.** An operator token for the Run's Colony, or one for all
+  Colonies. A Run token cannot, so no Run can approve its own call or another
+  Run's. Roles within a Colony, such as an approver role, come with colony
+  RBAC later.
+- **The clock keeps running.** The Run's `limits.timeout` counts the time spent
+  waiting. A Run that reaches it ends as it does today, and its open Approvals
+  expire.
+- The Run returns to `RUNNING` once it has no open Approval.
+
+### What v1 leaves out
+
+Egress rules (they need an Executor that enforces them, ADR-0003), memory data
+classes, cost caps, per-Session budgets, conditions on a call's arguments, time
+windows, and a general rule language. `ColonySpec.model_allowlist`, which
+nothing ever enforced, is superseded by `models` rules and will be deprecated.
+`ColonySpec.executor_allowlist` stays until there is a second Executor to
+choose from.
+
+## Consequences
+
+- Governance moves from documentation to enforcement, and stays entirely in
+  the Keeper. The Drone gains no decision: waiting for approval reuses the
+  wait it already has.
+- Closing the risk class set is a breaking change for Tools applied with other
+  values. They exist only as unenforced metadata today.
+- Snapshotting the policy at scheduling makes a Run's rules predictable and
+  its decisions reproducible from its record, at the cost that tightening a
+  Policy does not reach Runs already going.
+- A waiting Run keeps its Cell. That costs a Cell per waiting Run, which is
+  acceptable while approval timeouts are hours, not days. Stopping the Cell
+  while waiting and resuming it on a decision is possible later, because the
+  Run already resumes from its checkpoint.
+- One more resource kind, a new Run phase, an `Approval` record and
+  `ApprovalService`, and three Event types, all additive.
+
+## Alternatives considered
+
+- **OPA/Rego or CEL from the start.** More expressive, but a general language
+  makes "what does this Colony allow?" hard to answer by reading, and adds a
+  dependency to the core. Typed YAML covers v1's rules; an extension point for
+  a policy engine can come later without changing these semantics.
+- **Re-evaluate on every call.** A tightened Policy would reach running Runs
+  at once, but a Run's behaviour could change between steps and between
+  attempts, and its decisions would depend on when they were made. Cancel is
+  the tool for stopping a Run now.
+- **Hold the `CallTool` request open until a decision.** Simpler for the
+  Drone, but approvals take minutes or hours, longer than any request should
+  stay open or a Cell should be trusted to stay up. Answering at once and
+  letting the Drone ask again survives a lost Cell and a Keeper restart.
+- **Pause the Run's clock while waiting.** Would stop an agent from timing out
+  because nobody answered, but would also let a Run hold a Cell without bound.
+  The approval timeout, which is shorter, is the bound that is meant.
+- **Most permissive combination.** Letting a more specific Policy (the
+  AgentVersion's) widen a broader one (the Colony's) would make every new
+  Policy a possible hole. Only restricting makes each one safe to add.

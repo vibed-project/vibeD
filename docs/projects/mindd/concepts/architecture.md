@@ -112,7 +112,7 @@ full restart. See [Hot reload](../config/hot-reload.md).
 
 These limits apply to the `mindd` sidecar. Data intake and context serving
 belong to a separate, optional **context plane**: clients of the public API
-that run outside the sidecar. The intake half,
-[`mindd-ingest`](../ops/ingest.md), is on `main` as a preview and ships in the
-next release; context serving (`mindd-context`) is planned and not built yet. See
+that run outside the sidecar. Both halves are on `main` as previews and not yet
+released: [`mindd-ingest`](../ops/ingest.md) takes documents in, and
+[`mindd-context`](../ops/context.md) composes recall across the blocks. See
 [ADR-0004](https://github.com/vibed-project/mindD/blob/main/docs/adr/0004-context-plane.md).

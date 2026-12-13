@@ -113,7 +113,7 @@ export default function ApplicationsTable(props: Props) {
     },
   ]
 
-  const statuses = ['all', 'running', 'building', 'deploying', 'pending', 'failed']
+  const statuses = ['all', 'running', 'deploying', 'pending', 'suspended', 'failed']
 
   return (
     <DataTable

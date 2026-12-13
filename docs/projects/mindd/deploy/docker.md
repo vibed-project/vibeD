@@ -48,6 +48,7 @@ The runtime stage is `gcr.io/distroless/static:nonroot`, which runs as UID/GID
 | `/usr/local/bin/mindd` | server binary |
 | `/usr/local/bin/mindctl` | CLI (token issue, gen-keypair, MCP, data plane) |
 | `/usr/local/bin/mindd-ingest` | [ingest](../ops/ingest.md) worker; images built from `main`, and released images from the next release on |
+| `/usr/local/bin/mindd-context` | [context](../ops/context.md) service; images built from `main`, and released images from the next release on |
 | `/etc/mindd/config.yaml` | **expected to be mounted**; no default ships |
 | `/tmp` | writable for the UDS socket and tmp files |
 
@@ -68,6 +69,20 @@ docker run --rm -e MINDD_INGEST_TOKEN \
 `mindd:dev` stands for an image you built from `main`; released images carry
 `mindd-ingest` from the next release on. See [Ingest](../ops/ingest.md) for the
 config.
+
+The context service runs the same way. It needs no token of its own (each
+caller sends theirs), but its listeners must bind beyond loopback inside a
+container:
+
+```bash
+docker run --rm -p 7780:7780 -p 7781:7781 \
+  -v "$(pwd)/context.yaml:/etc/mindd-context/context.yaml:ro" \
+  --entrypoint /usr/local/bin/mindd-context \
+  mindd:dev --config /etc/mindd-context/context.yaml serve
+```
+
+with `listen: { grpc: "0.0.0.0:7780", http: "0.0.0.0:7781" }` and, outside a
+local test, `listen.tls`. See [Context](../ops/context.md) for the config.
 
 ## Exposed ports
 

@@ -142,12 +142,9 @@ done
 
 | # | Test | Steps | Expected |
 |---|------|-------|----------|
-| 1 | Deploy with secret ref | Create K8s Secret. Deploy with `secret_refs: {"DB_PASS": "my-secret:password"}` | Container receives `DB_PASS` env var from Secret |
-| 2 | Missing secret | Deploy with ref to non-existent Secret | Error: "secret not found" |
-| 3 | Invalid format | Deploy with `secret_refs: {"X": "invalid"}` | Error: "must be in format 'secret-name:key'" |
-| 4 | Store round-trip | Deploy with secret refs. `get_artifact_status` | SecretRefs shown in status, actual values never stored |
+| 1 | Removed input | Deploy with `secret_refs: {"DB_PASS": "my-secret:password"}` | Error naming `secret_refs` (the input is no longer accepted); nothing is deployed |
 
-**Automation opportunity:** Integration test that creates a K8s Secret, deploys with secret_refs, and verifies the container env.
+Kubernetes Secret references are not supported on the current deploy path. Covered by `TestDeployRejectsUnsupportedInputs` in `internal/mcp`.
 
 ---
 

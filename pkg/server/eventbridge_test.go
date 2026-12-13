@@ -125,13 +125,26 @@ func TestEventBridgePublishesTransitions(t *testing.T) {
 	if err := c.Update(ctx, app); err != nil {
 		t.Fatalf("no-op status update: %v", err)
 	}
+
+	// Suspending releases compute: the event must say "suspended", never
+	// "running" (the URL no longer serves). It is also the next event after
+	// the no-op write above, proving that write published nothing.
+	app.Status.Phase = vibedv1.PhaseSuspended
+	if err := c.Update(ctx, app); err != nil {
+		t.Fatalf("update to Suspended: %v", err)
+	}
+	ev = nextBusEvent(t, sub)
+	if ev.Phase != "Suspended" || ev.Status != "suspended" {
+		t.Fatalf("same-phase write should publish nothing, then suspend should publish status %q; got %+v", "suspended", ev)
+	}
+
 	if err := c.Delete(ctx, app); err != nil {
 		t.Fatalf("delete app: %v", err)
 	}
 
 	ev = nextBusEvent(t, sub)
 	if ev.Type != events.ArtifactDeleted {
-		t.Fatalf("same-phase write should publish nothing; next event = %+v", ev)
+		t.Fatalf("expected delete event; next event = %+v", ev)
 	}
 	if ev.ArtifactID != "demo" || ev.OwnerID != "alice" {
 		t.Fatalf("unexpected delete event: %+v", ev)
