@@ -2,7 +2,7 @@ export interface ArtifactSummary {
   id: string;
   name: string;
   owner_id?: string;
-  status: 'pending' | 'building' | 'deploying' | 'running' | 'failed' | 'deleted';
+  status: 'pending' | 'building' | 'deploying' | 'running' | 'suspended' | 'failed' | 'deleted';
   target: 'kubernetes' | 'sandbox' | 'runner';
   url?: string;
   created_at: string;
@@ -154,13 +154,15 @@ interface ApiApp {
 // Exported so SSE consumers (App.tsx) can map the raw phase carried on
 // enriched bridge events without a per-event refetch. Accepts any string:
 // unknown phases read as pending, same as the default arm always did.
+// Mirrors the server's StatusFromPhase (pkg/vibedapi/v1alpha1/status.go)
+// exactly, so the dashboard, MCP tools and SSE status field agree.
 export function phaseToStatus(phase: string): ArtifactSummary['status'] {
   switch (phase) {
     case 'Ready':     return 'running';
     case 'Starting':  return 'deploying';
-    case 'Claiming':  return 'building';
     case 'Failed':    return 'failed';
-    case 'Suspended': // idle-suspended apps read as pending until next deploy
+    case 'Suspended': return 'suspended'; // compute released; URL does not serve
+    case 'Claiming':
     case 'Pending':
     default:          return 'pending';
   }
@@ -499,8 +501,8 @@ export interface ArtifactEvent {
   // Enriched fields carried by the VibedApp event bridge (absent on legacy
   // orchestrator events — consumers must fall back to refetching then).
   // phase is the RAW VibedApp phase string (Pending/Claiming/Starting/Ready/
-  // Suspended/Failed); on bridge events status carries the same raw phase,
-  // so map through phaseToStatus rather than trusting status.
+  // Suspended/Failed); status carries the server's display status for it
+  // (the same mapping phaseToStatus implements).
   name?: string;
   owner_id?: string;
   phase?: string;

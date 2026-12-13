@@ -10,9 +10,12 @@ List deployed artifacts with their status and access URLs. Supports pagination.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `status` | string | No | Filter by status: `running`, `building`, `failed`, `all` (default: `all`) |
-| `offset` | int | No | Number of artifacts to skip (default: 0) |
-| `limit` | int | No | Max artifacts to return (default: 50, max: 200) |
+| `status` | string | No | Filter by status: `pending`, `deploying`, `running`, `suspended`, `failed`, `all` (default: `all`) |
+| `offset` | int | No | Number of matching artifacts to skip (default: 0) |
+| `limit` | int | No | Max artifacts to return (default: 50, max: 200; larger values are capped at 200) |
+
+A negative `offset` or `limit` is rejected with an error. See
+[Status values](./get-artifact-status.md#status-values) for what each status means.
 
 ## Example
 
@@ -53,7 +56,7 @@ Use `offset` and `limit` to paginate through large artifact lists:
 - **Next page:** `{"offset": 10, "limit": 10}`
 - **Check for more:** `offset + len(artifacts) < total`
 
-The `total` field contains the count of all matching artifacts (before pagination), useful for displaying "showing 10 of 42".
+The `total` field contains the count of all matching artifacts (after the `status` filter, before pagination), useful for displaying "showing 10 of 42". The response echoes the `offset` and `limit` actually applied: `limit` after the default and cap, and `offset` clamped to `total` (an `offset` past the end returns an empty page).
 
 ## REST API
 

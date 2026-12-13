@@ -17,6 +17,7 @@ const statusConfig: Record<string, { color: string; label: string }> = {
   building: { color: 'var(--yellow)', label: 'Building' },
   deploying: { color: 'var(--blue)', label: 'Deploying' },
   pending: { color: 'var(--text-muted)', label: 'Pending' },
+  suspended: { color: 'var(--text-muted)', label: 'Suspended' },
   failed: { color: 'var(--red)', label: 'Failed' },
   deleted: { color: 'var(--text-muted)', label: 'Deleted' },
 }

@@ -42,6 +42,27 @@ Returns the full artifact object:
 }
 ```
 
-The status reflects the app's [phase](../concepts/app-lifecycle.md) (`Pending` → `Claiming` → `Starting` → `Ready`, or `Failed`) along with its URL and the bound sandbox.
+The status reflects the app's [phase](../concepts/app-lifecycle.md) (`Pending` → `Claiming` → `Starting` → `Ready`, or `Suspended` / `Failed`) along with its URL and the bound sandbox.
+
+## Status values
+
+The `status` field is derived from the app's phase. The same mapping is used by
+`list_artifacts`, the `status` field of `artifact.status_changed` events on the
+dashboard's event stream, and the dashboard itself.
+
+| Phase | `status` | Meaning |
+|-------|----------|---------|
+| `Pending`, `Claiming` | `pending` | Waiting for a sandbox. |
+| `Starting` | `deploying` | Sandbox bound, source being injected. |
+| `Ready` | `running` | Serving at `url`. |
+| `Suspended` | `suspended` | Compute released. `url` is kept but does not serve until the app is resumed or redeployed. |
+| `Failed` | `failed` | See `error`. |
+
+:::note Changed in this release
+Suspended apps used to be reported as `running`. They now report `suspended`, so
+a client that treats any status other than `running` as "not serving" gets the
+right answer. A client that matches on an exact list of status values should add
+`suspended`.
+:::
 
 Note: environment variables and secret references are never included in the response, because secret values are never exposed.

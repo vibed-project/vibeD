@@ -15,7 +15,9 @@ func StatusFromPhase(p Phase) api.ArtifactStatus {
 	case PhaseReady:
 		return api.StatusRunning
 	case PhaseSuspended:
-		return api.StatusRunning
+		// Compute is released and the route torn down, so a suspended app
+		// must never read as running (its URL does not serve until resumed).
+		return api.StatusSuspended
 	case PhaseFailed:
 		return api.StatusFailed
 	default:

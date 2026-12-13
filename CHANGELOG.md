@@ -6,6 +6,17 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+- MCP and dashboard status fixes. A suspended app now reports status
+  `suspended` instead of `running` in `get_artifact_status`,
+  `list_artifacts`, the `status` field of `artifact.status_changed` events
+  and the dashboard (which also shows `Claiming` as `pending` now, matching
+  the server). Clients that match an exact list of status values should add
+  `suspended`. `list_artifacts` now applies `offset`/`limit` as documented,
+  returns the full match count in `total`, and rejects negative values.
+  `deploy_artifact` no longer lists `language`, `target`, `port` or
+  `secret_refs`, and `update_artifact` no longer lists `secret_refs`: the
+  server ignored them, and a call that still sends one now gets an error
+  naming the field.
 - With auth enabled and the default `served` tarball backend, the in-sandbox
   agent can now pull its source. It sends no vibeD credential, so the pull
   used to fail with 401. A blob addressed by its unguessable capability key
