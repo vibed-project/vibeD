@@ -95,10 +95,11 @@ bind such an agent only if its Runs really act for you.
 
 ## mindD
 
-mindD's profile lane reads your profile the same way: it forwards the
-Run's token to StewarD, so the read needs your binding of that agent
-and follows its grant, and each read is in your ledger with the purpose
-`mindd recall: …`. mindD does not store your entries. The limitation
-above applies: bind a mindD-backed agent only if it acts for you alone.
-How mindD maps entries is specified in
+mindD does not read StewarD profiles yet. Its profile lane is specified
+but not built in mindD: once it is, it will read your profile the same
+way, forwarding the Run's token to StewarD, so the read needs your
+binding of that agent and follows its grant, and each read is in your
+ledger with the purpose `mindd recall: …`. mindD will not store your
+entries, and the limitation above will apply: bind a mindD-backed agent
+only if it acts for you alone. How mindD maps entries is specified in
 [spec/mindd-profile-lane.md](https://github.com/vibed-project/StewarD/blob/main/spec/mindd-profile-lane.md).

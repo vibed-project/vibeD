@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1090" width="1000" height="1090" role="img" class="hva-root">
 <title>hiveD architecture</title>
-<desc>The hived CLI calls the Keeper's API server. Inside the Keeper, the Scheduler drives Runs and asks an Executor (local-docker today, vibeD designed in ADR-0003) to create a Cell per attempt. The Drone inside the Cell bootstraps through DroneService, calls its model through the Model Gateway and its tools through the Tool Broker, all with its run token, and keeps checkpoints and its transcript in mindD. The Tool Broker reaches MCP servers; the Model Gateway reaches any OpenAI-compatible LLM gateway or provider, optionally through routeD. Resources, Events and tool call records live in Postgres. Policy and approvals are designed, not built. StewarD accepts hiveD run tokens, but no hiveD component sends one to it yet.</desc>
+<desc>The hived CLI calls the Keeper's API server. Inside the Keeper, the Scheduler drives Runs and asks an Executor (local-docker today, vibeD designed in ADR-0003) to create a Cell per attempt. The Drone inside the Cell bootstraps through DroneService, calls its model through the Model Gateway and its tools through the Tool Broker, all with its run token, and keeps checkpoints and its transcript in mindD. The Tool Broker reaches MCP servers; the Model Gateway reaches any OpenAI-compatible LLM gateway or provider, optionally through routeD. Resources, Events and tool call records live in Postgres. Policies, stored in Postgres and enforced by the Keeper since v0.4.0, decide which tools and models a Run may use, cap its limits and hold gated tool calls until an operator runs hived approve. StewarD accepts hiveD run tokens, but no hiveD component sends one to it yet.</desc>
 <style>
 .hva-root { font-family: var(--ifm-font-family-base, system-ui, -apple-system, Segoe UI, Roboto, sans-serif); }
 .hva-box { fill: var(--ifm-background-surface-color, #ffffff); stroke-width: 2; }
@@ -30,7 +30,7 @@
 <rect class="hva-box hva-vibed" x="330" y="16" width="280" height="82" rx="10"/>
 <text class="hva-title" x="344" y="44">vibeD</text>
 <text class="hva-line" x="344" y="66">Kubernetes sandboxes with</text>
-<text class="hva-line" x="344" y="84">deny-by-default egress</text>
+<text class="hva-line" x="344" y="84">an egress allow-list per app</text>
 <rect class="hva-box hva-mindd" x="700" y="16" width="260" height="82" rx="10"/>
 <text class="hva-title" x="714" y="44">mindD</text>
 <text class="hva-line" x="714" y="66">kv: checkpoints, episodic: the</text>
@@ -53,11 +53,11 @@
 <text class="hva-line" x="74" y="468">append-only, per Run, by seq</text>
 <text class="hva-line" x="74" y="486">RunScheduled, CellLost, ToolCalled</text>
 <text class="hva-line" x="74" y="504">read with hived events</text>
-<rect class="hva-box hva-hived hva-planned" x="60" y="542" width="255" height="100" rx="10"/>
+<rect class="hva-box hva-hived" x="60" y="542" width="255" height="100" rx="10"/>
 <text class="hva-title" x="74" y="570">Policy and approvals</text>
-<text class="hva-line" x="74" y="592">not built: M2, ADR-0009</text>
-<text class="hva-line" x="74" y="610">Tool riskClass stored, not enforced</text>
-<text class="hva-line" x="74" y="628">hived approve exits non-zero</text>
+<text class="hva-line" x="74" y="592">enforced since v0.4.0, ADR-0009</text>
+<text class="hva-line" x="74" y="610">allowed tools, models, limits</text>
+<text class="hva-line" x="74" y="628">gates held until hived approve</text>
 <rect class="hva-box hva-hived" x="60" y="666" width="255" height="100" rx="10"/>
 <text class="hva-title" x="74" y="694">Resource store</text>
 <text class="hva-line" x="74" y="716">Colony, Agent, AgentVersion, Tool, Run</text>
@@ -135,7 +135,7 @@
 <text class="hva-label" x="238" y="148" text-anchor="start">logs --follow</text>
 <path class="hva-edge" d="M462,270 L462,286"/>
 <path class="hva-head" d="M462.0,292.0 L457.5,283.0 L466.5,283.0 Z"/>
-<path class="hva-dashed" d="M315,592 L327,592"/>
+<path class="hva-edge" d="M315,592 L327,592"/>
 <path class="hva-head" d="M333.0,592.0 L324.0,596.5 L324.0,587.5 Z"/>
 <path class="hva-edge" d="M125,766 L125,822"/>
 <path class="hva-head" d="M125.0,828.0 L120.5,819.0 L129.5,819.0 Z"/>

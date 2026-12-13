@@ -115,15 +115,24 @@ What counts as the key, and what a confined token gets:
 | `kv` | the key | `Get`, `Put`, `Delete` outside the prefixes: `PermissionDenied`; `MultiGet` fails if any key is outside | `Scan` is clipped to the prefixes, in key order; `start_after` and `limit` work as before |
 | `lease` | the lease key | `Acquire`, `Renew`, `Release`, `Inspect` outside: `PermissionDenied` | `List` returns the leases under the prefixes only |
 | `artifact` | the artifact id | `Put`, `Get`, `Stat`, `Delete` outside: `PermissionDenied` | `List` returns the artifacts under the prefixes only, in id order |
+| `episodic` | the event's `session_id` | `Append` to a session outside, or with no session: `PermissionDenied`; `supersedes` only tombstones events of permitted sessions | `Range` returns events of permitted sessions only, and `limit` counts only those; `Range` naming a `session_id` outside is `PermissionDenied`; `Tail` passes permitted sessions only |
+| `semantic` | the record id | `Upsert` of an id outside, of a record without an id, or superseding an id outside; `Get`, `MultiGet`, `Delete` outside: `PermissionDenied` | `Search` (every mode), `Scan` and `ListDerived` see only records under the prefixes; `top_k` and `limit` are filled from those |
 
 A listing that covers nothing the token may see is empty, not an error.
 Artifact ids allow no `/`, so use another separator there (`run-42.`).
 
-:::warning Not yet in episodic, semantic and graph
-Those blocks do not enforce key prefixes yet. A token confined in one of their
-namespaces is refused there with `PermissionDenied`, rather than reaching every
-key. Use `--key-prefix-for` to confine only the kv, lease and artifact
-namespaces until they do.
+`Expire` in episodic and semantic selects by cursor, time, filter or document,
+not by key, so it is refused for a token confined in that namespace. Run
+retention with a token the claim does not confine there.
+
+An `Append` whose `dedup_key` is already taken by an event of another session
+is refused, and the stored event is not returned.
+
+:::warning Not yet in graph
+The graph block does not enforce key prefixes yet. A token confined in a graph
+namespace is refused there with `PermissionDenied`, rather than reaching every
+node. Use `--key-prefix-for` to leave graph namespaces unconfined until it
+does.
 :::
 
 ## Ops that need a qualified grant

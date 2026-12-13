@@ -62,8 +62,8 @@ rely on most. See [Capability tokens](./concepts/capabilities.md).
 
 Below the namespace, `key_prefixes` confines a token to one run's or one
 user's keys, so a leaked token cannot read a sibling's state. It is enforced on
-`kv`, `lease` and `artifact`; the other blocks refuse a token confined in
-their namespaces for now. See
+every block except `graph`, which refuses a token confined in its namespaces
+for now. See
 [Key-prefix scope](./concepts/capabilities.md#key-prefix-scope).
 
 ## Turn on tenant isolation if you are multi-tenant
