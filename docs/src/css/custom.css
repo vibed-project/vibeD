@@ -24,16 +24,40 @@
   --stack-vibed: #d0580a;
   --stack-vibed-wash: rgba(232, 98, 10, 0.06);
   --stack-hived: #a8790a;
+  --stack-hived-wash: rgba(168, 121, 10, 0.06);
   --stack-mindd: #3f74e0;
+  --stack-mindd-wash: rgba(63, 116, 224, 0.06);
   --stack-routed: #1a8a67;
+  --stack-routed-wash: rgba(26, 138, 103, 0.06);
   --stack-steward: #2f5d50;
+  --stack-steward-wash: rgba(47, 93, 80, 0.06);
 }
 
 [data-theme='dark'] {
   --stack-vibed: #f27828;
   --stack-vibed-wash: rgba(242, 120, 40, 0.08);
   --stack-hived: #e0ab2c;
+  --stack-hived-wash: rgba(224, 171, 44, 0.08);
   --stack-mindd: #80a8f4;
+  --stack-mindd-wash: rgba(128, 168, 244, 0.08);
   --stack-routed: #3ad0a1;
+  --stack-routed-wash: rgba(58, 208, 161, 0.08);
   --stack-steward: #7fb8a6;
+  --stack-steward-wash: rgba(127, 184, 166, 0.08);
+}
+
+/* Architecture diagrams in the docs are inline SVGs (imported .svg files);
+   phones scroll them sideways. */
+.stack-diagram-scroll {
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+
+.stack-diagram {
+  display: block;
+  width: 100%;
+  min-width: 720px;
+  max-width: 1000px;
+  height: auto;
+  margin: 0 auto;
 }

@@ -13,19 +13,17 @@ The target user is an enterprise employee who vibe-coded a small tool with GenAI
 
 vibeD never builds a container image on the deploy path. Instead it keeps **warm pools** of pre-booted sandboxes for each runtime, and on deploy it *claims* one and injects the user's source tarball into it. No `docker build`, no `buildah`, no image push between you and your URL.
 
-```
-   POST /v1/deploy  (source tarball + metadata)
-        │
-        ▼
-   ┌──────────┐   classify    ┌──────────────┐   claim     ┌──────────────────┐
-   │ vibed    │──── lane ─────▶│ VibedApp CR  │────────────▶│ warm sandbox pool │
-   │ (server) │   + template   │ (controller) │  + inject   │ (agent-sandbox)   │
-   └──────────┘                └──────────────┘   source    └──────────────────┘
-        ▲                                                            │
-        │                  ┌────────┐    program route               │ Ready
-        └── URL ───────────│ Caddy  │◀──── vibed-router ─────────────┘
-                           └────────┘
-```
+import Architecture from './concepts/img/architecture.svg';
+
+<div className="stack-diagram-scroll">
+  <Architecture
+    className="stack-diagram"
+    role="img"
+    aria-label="vibeD architecture: clients, control plane, lanes and warm pools, egress control"
+  />
+</div>
+
+The [Architecture](concepts/architecture.md) page walks through the diagram.
 
 ## Two lanes, one API
 
