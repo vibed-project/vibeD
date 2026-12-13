@@ -1,93 +1,206 @@
 ---
-sidebar_position: 2
+sidebar_position: 3
 title: Quickstart
 ---
 
 # Quickstart
 
-This page runs StewarD in local mode: one user, one machine, a SQLite
-database in your home directory, and the web UI on loopback.
+This page runs StewarD in local mode (one user, one machine), adds a few
+entries, connects Claude Code, approves it, and shows the read in the
+ledger. You need `stewardd` on your `PATH` ([Install](install.md)) and,
+for step 3, [Claude Code](https://docs.anthropic.com/en/docs/claude-code).
+Any other MCP client works too; see
+[Connect MCP clients](guides/connect-clients.md).
 
-## Build and start
+## 1. Start StewarD
 
 ```sh
-git clone https://github.com/vibed-project/StewarD.git && cd StewarD
-make build                      # builds bin/stewardd (needs podman; no host Go)
-cp bin/stewardd ~/.local/bin/   # or anywhere on your PATH
-stewardd serve                  # UI, REST API and MCP on http://127.0.0.1:7474
-stewardd ui                     # in another terminal: prints the link that logs you in
+stewardd serve
 ```
 
-The link `stewardd ui` prints logs you in to the web UI; do not paste it
-anywhere (`stewardd ui --open` opens it in your browser).
+```
+time=2026-12-13T14:05:27.784+01:00 level=INFO msg="stewardd serving" mode=local url=http://127.0.0.1:7474 mcp=http://127.0.0.1:7474/mcp db=/home/mara/.local/share/steward/steward.db admin_token=/home/mara/.local/share/steward/admin.token version=dcf4981
+```
 
-## Add entries
+`serve` creates the database on first start and serves the web UI, the
+REST API (`/v1`) and MCP over HTTP (`/mcp`) on loopback only. Leave it
+running. In a second terminal, get the link that logs you in:
 
-Open the link and add a few entries on the **Profile** tab, for example:
+```sh
+stewardd ui
+```
 
-| Category | Applies to | Text |
-|---|---|---|
-| boundary | All my agents | Never push to main. Open a pull request instead. |
-| style | All my agents | Short answers. Lead with the result. |
-| style | One agent: `codex` | Detailed reviews with file and line references. |
-| expectation | All my agents | Done means tests pass and docs are updated. |
+```
+http://127.0.0.1:7474/#login=stwa_awdszspbxihwla2nvyk23ygp4ia3fkrhqzynyortg7p2fndcg3eq
+This link logs you in to StewarD; do not share it. `stewardd serve` must be running.
+```
 
-Expectations and boundaries can also have a typed form, such as a
-checklist or a list of forbidden actions; see
-[Entries, grants and suggestions](entries.md).
+Open it in your browser (`stewardd ui --open` does that for you). The
+link holds your admin token, so do not paste it anywhere else.
 
-## Connect an agent
+## 2. Add entries
 
-For Claude Code:
+On the **Profile** tab, use **Add** under each category. For this
+walkthrough, add:
+
+| Category | Applies to | Text | Form |
+|---|---|---|---|
+| Boundary | All my agents | Never push to main. Open a pull request instead. | Forbidden actions: `git.push:main` |
+| Style | All my agents | Short answers. Lead with the result. | |
+| Style | One agent: `codex` | Detailed reviews with file and line references. | |
+| Expectation | All my agents | Done means tests pass and docs are updated. | Checklist: `tests` Tests pass, `docs` Docs updated |
+| Context | All my agents | I maintain the billing service, written in Go. | |
+
+Give the two style entries the same **key**, `tone`, so the `codex`
+one replaces the general one for Codex. The forms on the boundary and
+the expectation are optional; they let agents work with the entry, as
+step 5 shows. [Entries](concepts/entries.md) explains categories,
+scopes, keys and forms.
+
+<details>
+<summary>Prefer the terminal? The same entries over the REST API</summary>
+
+The admin token sits next to the database; send it as a bearer token.
+
+```sh
+TOKEN=$(cat ~/.local/share/steward/admin.token)   # macOS: ~/Library/Application Support/steward/admin.token
+api() { curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' "$@"; echo; }
+
+api -X POST http://127.0.0.1:7474/v1/entries -d '{"scope":"user","category":"boundary","key":"git",
+  "value":{"text":"Never push to main. Open a pull request instead.","data":{"actions":["git.push:main"]}},
+  "schema":{"template":"forbidden_actions"}}'
+api -X POST http://127.0.0.1:7474/v1/entries -d '{"scope":"user","category":"style","key":"tone",
+  "value":{"text":"Short answers. Lead with the result."}}'
+api -X POST http://127.0.0.1:7474/v1/entries -d '{"scope":"agent:codex","category":"style","key":"tone",
+  "value":{"text":"Detailed reviews with file and line references."}}'
+api -X POST http://127.0.0.1:7474/v1/entries -d '{"scope":"user","category":"expectation","key":"done",
+  "value":{"text":"Done means tests pass and docs are updated.",
+           "data":{"items":[{"id":"tests","text":"Tests pass"},{"id":"docs","text":"Docs updated"}]}},
+  "schema":{"template":"checklist"}}'
+api -X POST http://127.0.0.1:7474/v1/entries -d '{"scope":"user","category":"context",
+  "value":{"text":"I maintain the billing service, written in Go."}}'
+```
+
+Each call answers `201` with the stored entry, for example:
+
+```json
+{"id":"01M9QR4KDBZSQGWKCY7ZDAVWA9","owner_id":"local","scope":"user","category":"style","key":"tone","value":{"text":"Short answers. Lead with the result."},"schema":null,"sensitivity":"normal","source":"user","version":1,"created_at":"2026-12-13T13:05:40.267Z","updated_at":"2026-12-13T13:05:40.267Z"}
+```
+
+See the [HTTP API reference](reference/http-api.md).
+</details>
+
+## 3. Connect Claude Code
 
 ```sh
 claude mcp add steward -- stewardd mcp --agent claude-code
 ```
 
-Other clients are in [Connecting MCP clients](connecting-clients.md).
+Start Claude Code and give it a task. StewarD's server instructions ask
+it to call `resolve` first. On its first start, `stewardd mcp` creates a
+key for this client and registers it as waiting for approval, so the
+first answer shares nothing:
 
-**A new agent gets nothing until you approve it.** On its first start
-the client creates its own key and tells you its fingerprint (in its
-StewarD answer, and on stderr). Open the **Agents** tab, check that the
-fingerprint matches, and approve it, choosing what it may read. From then
-on the agent calls `resolve` with a purpose and receives the entries you
-granted.
+```
+User profile from StewarD for agent "claude-code" (identity unverified, decision pending, key 879f-16ba-de9c-401a). This read is recorded as access event 01M9QR4TTEPFNZ25PNTZZWFDBY.
 
-## See who read what
+This client is waiting for the user's approval, so StewarD shares nothing yet. Ask the user to open StewarD (run `stewardd ui`) and approve agent "claude-code" with key fingerprint 879f-16ba-de9c-401a.
+```
 
-The **Who read what** tab shows every read, including refused ones, with
-the exact entry versions delivered, and every check an agent ran.
-Revoking an agent or its grant takes effect on its very next read. To
-verify the ledger from a terminal:
+Most agents pass that message on to you. Note the fingerprint.
+
+## 4. Approve the agent
+
+In the web UI, open **Agents**. Under **Waiting for your approval** you
+see `claude-code` with its fingerprint. Check that it matches the one
+your agent showed you, choose **Review and approve**, keep or narrow
+what it may read, and save.
+
+At a terminal you can do the same; it asks you to type the fingerprint:
+
+```sh
+stewardd agents approve claude-code
+```
+
+```
+Agent "claude-code" has 1 key(s) waiting. Type the fingerprint your agent shows you
+(in its StewarD answer or when it starts); only a key that matches is approved.
+Fingerprint to approve: 879f-16ba-de9c-401a
+Approved key 879f-16ba-de9c-401a for "claude-code". Grant 01M9QR55YPB0C8F9SWWG8T0SCT: boundary, style, preference, expectation, context.
+Narrow the grant in the UI (stewardd ui) if this agent should see less.
+```
+
+```sh
+stewardd agents list
+```
+
+```
+AGENT        STATUS    KEYS                          GRANT                                          READS  REFUSED  LAST SEEN
+claude-code  approved  879f-16ba-de9c-401a approved  boundary,style,preference,expectation,context  0      1        2026-12-13 14:05:47
+```
+
+## 5. See what the agent gets
+
+Ask Claude Code to continue. Its next `resolve` returns your entries,
+boundaries first:
+
+```
+User profile from StewarD for agent "claude-code" (identity verified, decision delivered, key 879f-16ba-de9c-401a). This read is recorded as access event 01M9QR55ZQ735DSZJ9Y1CGYDHY.
+
+Boundaries (hard constraints, never cross these):
+- Never push to main. Open a pull request instead. [user] (id 01M9QR4KCHW2SPHGS4R6FCPGHP, version 1)
+  form: template forbidden_actions, data {"actions":["git.push:main"]}
+
+Style (how to talk to the user):
+- Short answers. Lead with the result. [user] (id 01M9QR4KDBZSQGWKCY7ZDAVWA9, version 1)
+
+Expectations (definition of done):
+- Done means tests pass and docs are updated. [user] (id 01M9QR4KE71BDJBJDKZ4T8Y9SZ, version 1)
+  form: template checklist, data {"items":[{"id":"tests","text":"Tests pass"},{"id":"docs","text":"Docs updated"}]}; checkable with check_outcome
+
+Context:
+- I maintain the billing service, written in Go. [user] (id 01M9QR4KEMZX1N5VK5VRNVRAKQ, version 1)
+
+To suggest a change, call propose_update with the entry id and version. To check your result against a typed expectation, call check_outcome with its id.
+```
+
+The `codex` style entry is not there: it applies to Codex only. When
+the agent finishes, it can check its result against your checklist with
+`check_outcome`. Reporting only the tests gives:
+
+```
+Check FAIL for expectation 01M9QR4KE71BDJBJDKZ4T8Y9SZ (version 1). 1 problem(s):
+- missing item "docs" (Docs updated)
+The result does not meet the expectation. The outcome (not your result) is recorded for the user. Access event 01M9QR5B7BWQ58GJ0DB5GKCK4X.
+```
+
+Whether an agent calls `check_outcome` is up to the agent; StewarD
+enforces nothing. You can add "call steward's resolve tool first and
+check_outcome before you report done" to your client's own
+instructions.
+
+## 6. See who read what
+
+Open **Who read what**. It lists every read, including the refused
+first one, with its purpose, decision and the exact entry versions
+delivered, and every check. To verify the ledger from a terminal:
 
 ```sh
 stewardd ledger verify
 ```
 
-See [The access ledger](ledger.md).
-
-## Commands
-
 ```
-stewardd serve  [--db PATH] [--addr 127.0.0.1:7474]
-stewardd serve  --config steward.yaml  # shared mode (preview), see shared-mode.md
-stewardd ui     [--db PATH] [--addr 127.0.0.1:7474] [--open]
-stewardd mcp    --agent ID [--workspace ID] [--key-file PATH] [--db PATH]
-stewardd mcp    --remote URL --key-file PATH [--workspace ID]   # shared StewarD
-stewardd agents list [--json]
-stewardd agents approve AGENT          # asks you to type the fingerprint
-stewardd agents add AGENT              # key for an HTTP client, shown once
-stewardd agents revoke AGENT [--key FINGERPRINT]
-stewardd ledger verify [--db PATH] [--head-seq N --head-hash HEX] [--json]
-stewardd version
+OK: 3 records verified.
+head seq 3
+head hash afe8bb5536b8dd150b48ef35555445d5e8f947b185c2f0156553f36c3cc78f97
+Keep the head somewhere else; passing it back with --head-seq/--head-hash detects removal of newer records.
 ```
 
-The database defaults to `~/Library/Application Support/steward/steward.db`
-on macOS and `$XDG_DATA_HOME/steward/steward.db` (or
-`~/.local/share/steward/steward.db`) elsewhere. The admin token for the
-UI and REST API (`admin.token`) sits next to it; client keys are in
-`~/Library/Application Support/steward/keys/` (macOS) or
-`$XDG_CONFIG_HOME/steward/keys/`. All of them are readable by you only.
+## Next
 
-`serve` listens on loopback only, needs the admin token for `/v1`, and
-rejects requests from web pages (cross-origin and DNS-rebinding checks).
+- Connect Codex, Cursor or Claude Desktop: [Connect MCP clients](guides/connect-clients.md).
+- Narrow or revoke what an agent reads: [Manage agent access](guides/manage-access.md).
+- Make expectations and boundaries agents can check:
+  [Write typed expectations and boundaries](guides/typed-entries.md).
+- Understand the model: [Entries](concepts/entries.md),
+  [Agents, keys and grants](concepts/access.md).

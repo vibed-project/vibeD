@@ -56,7 +56,7 @@ resume cursor (the last id from the previous page), and a `limit`.
 |---|---|
 | `memory` | In-memory map. Lossy on restart; fine for tests. |
 | `fs` | Local filesystem with `<base>/<ns>/<2-char-shard>/<id>` layout and atomic temp-file-then-rename writes. Metadata in a sibling `.json`. |
-| `s3` | Uses the minio-go client library. Works against any S3-compatible store (for example AWS S3, Cloudflare R2, SeaweedFS or Garage). Per-object metadata in `x-amz-meta-*` headers. |
+| `s3` | Uses the AWS SDK for Go v2. Works against any S3-compatible store (for example AWS S3, Cloudflare R2, SeaweedFS or Garage). Per-object metadata in `x-amz-meta-*` headers. |
 
 The service computes the SHA-256 while the bytes stream through, so a driver
 learns it only after the upload. Every driver implements the optional
@@ -86,6 +86,26 @@ backends:
 namespaces:
   - { block: artifact, name: blobs, backend: blob-local }
 ```
+
+How the `s3` driver talks to the store:
+
+- **Endpoint.** `endpoint` is `host[:port]` with no scheme; `use_ssl` picks
+  https or http.
+- **Addressing.** Buckets are addressed virtual-hosted style on AWS S3, Google
+  Cloud Storage and Aliyun OSS endpoints, and path style on every other host,
+  which is what self-hosted stores expect.
+- **Region.** Without `region`, the driver adopts the region the store reports
+  for the bucket, and falls back to `us-east-1`.
+- **Credentials.** `access_key` and `secret_key` (or their `_env` forms) go
+  together. With neither set, the driver uses the AWS default credential
+  chain: the `AWS_*` environment variables, shared config files, web identity
+  (EKS IRSA) and ECS or EC2 instance roles. An `_env` name that resolves to an
+  empty variable is a startup error, not a fallback to that chain.
+- **Uploads.** `Put` streams the bytes in parts of 16 MiB or more, each sent
+  as a plain signed request of known length; an object larger than one part
+  is a multipart upload. Requests carry checksums only where S3 requires them,
+  since many S3-compatible stores reject the AWS SDK's default checksum
+  headers and trailers.
 
 ## gRPC example (HTTP/JSON gateway can't do client-stream)
 

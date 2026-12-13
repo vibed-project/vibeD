@@ -159,10 +159,10 @@ systems, files restored from backup). An item's id is its path below the root.
 ```yaml
 connector: s3
 options:
-  endpoint: minio.storage:9000         # required, host[:port], no scheme
+  endpoint: seaweedfs.storage:8333     # required, host[:port], no scheme
   bucket: docs                         # required; must exist when the source starts
   prefix: handbook/                    # only keys under it
-  region: ""
+  region: ""                           # default: as the store reports it, else us-east-1
   secure: true                         # https; false for plain http
   path_style: false                    # force path-style requests
   access_key_env: DOCS_S3_ACCESS_KEY   # names of environment variables;
@@ -171,9 +171,12 @@ options:
   uri_base: ""                         # default s3://<bucket>/<key>
 ```
 
-Credentials come from environment variables only, never from the file. The
-revision is the object's ETag, and an item's id is its full key. Works with AWS
-S3, MinIO, SeaweedFS and other S3-compatible stores.
+Credentials come from environment variables only, never from the file, and
+the AWS default credential chain is not consulted. The revision is the
+object's ETag, and an item's id is its full key. Works with AWS S3, Cloudflare
+R2, SeaweedFS, Garage and other S3-compatible stores. Without `path_style`,
+buckets are addressed virtual-hosted style on AWS S3, Google Cloud Storage and
+Aliyun OSS endpoints and path style on every other host.
 
 ## The `text` pipeline
 

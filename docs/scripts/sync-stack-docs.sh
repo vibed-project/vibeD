@@ -36,7 +36,7 @@ PROJECTS=(
   "hived|hiveD|${HIVED_REF:-origin/main}|website/docs|website/sidebars.ts|website/static/img/hived-logo.png"
   "mindd|mindD|${MINDD_REF:-origin/main}|website/docs|website/sidebars.ts|website/static/img/mindd-logo.png"
   "routed|routeD|${ROUTED_REF:-origin/main}|docs|website/sidebars.ts|website/static/img/routed-logo.png"
-  "steward|StewarD|${STEWARD_REF:-origin/main}|docs||"
+  "steward|StewarD|${STEWARD_REF:-origin/main}|docs|website/sidebars.ts|"
 )
 # Extra directories copied into a project's docs: name | dir in repo | target subdir.
 # hiveD serves its ADRs from docs/adr/ as a second docs instance; here they are

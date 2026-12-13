@@ -271,10 +271,10 @@ backends:
       endpoint: s3.amazonaws.com   # required
       bucket: my-bucket            # required
       use_ssl: true                # default false
-      region: eu-west-1
+      region: eu-west-1            # default: as the store reports it, else us-east-1
       prefix: "mindd/"
       access_key: ""               # literal wins over the _env form
-      access_key_env: AWS_ACCESS_KEY_ID
+      access_key_env: AWS_ACCESS_KEY_ID  # no keys at all: AWS default credential chain
       secret_key: ""
       secret_key_env: AWS_SECRET_ACCESS_KEY
 ```

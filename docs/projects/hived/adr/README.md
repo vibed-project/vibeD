@@ -43,3 +43,4 @@ just plain markdown files, one decision per file.
 | [0006](ADR-0006-model-gateway.md) | Model Gateway | Draft |
 | [0007](ADR-0007-tool-broker.md) | Tool Broker | Draft |
 | [0008](ADR-0008-drone-loop.md) | Drone loop, checkpoint and resume | Draft |
+| [0009](ADR-0009-policy-language.md) | Policy language v1 | Draft |
