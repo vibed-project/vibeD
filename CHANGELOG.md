@@ -6,16 +6,94 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
-- Deploying an app with a root `spin.toml` now fails at once with a `400`
-  ("Spin apps (spin.toml) are not supported"). No Spin template ever shipped,
-  so the classifier used to route such apps to a template that doesn't exist,
-  and they failed later with a less clear reason. Classifier rule 4 is retired;
-  the other rule numbers are unchanged.
-- The `list_versions` and `rollback_artifact` MCP tools, and their docs, now
-  say what a version is: the stored source (`storage_ref`), redeployed on the
-  version's runtime template. They used to describe restoring an "image
-  reference". `image_ref` stays in the output, always empty, for compatibility.
+## v0.8.0 — 2026-12-13
 
+Apps can now call third-party APIs without ever holding the API key: the
+egress gateway injects declared credentials on the way out (alpha, off by
+default). Static sites move from nginx to Caddy, the chart gains optional
+Gateway API routes, and the `s3` source backend works with any
+S3-compatible store and no longer loses an app's source after 15 minutes.
+Many fixes make apps survive restarts, redeploys and fresh installs, and
+tighten auth and the HTTP API.
+
+### Upgrading from v0.7
+
+1. **Static template renamed.** Move Helm overrides from
+   `warmPools.static-nginx` to `warmPools.static`; the chart refuses to
+   render the old key. Running apps keep their sandboxes, and apps or deploy
+   requests that name `static-nginx` keep working (deprecated alias).
+2. **`s3` source backend only:** vibed-controller now signs source URLs, so
+   it needs the S3 settings and credentials too. The chart mounts the config
+   into the controller for you. If you supplied credentials outside the
+   config file, give them to both pods with
+   `config.storage.tarball.s3.credentialsSecret` or the service-account
+   annotations (`serviceAccount.annotations`,
+   `controller.serviceAccount.annotations`) for IRSA or workload identity.
+   Apps deployed earlier keep working, no migration needed.
+3. **Status values:** a suspended app now reports `suspended` (it said
+   `running`). Clients that match an exact list of status values should add
+   it.
+4. **Deploy inputs the server ignored are now errors:** `deploy_artifact`
+   with `language`, `target`, `port` or `secret_refs`, and `update_artifact`
+   with `secret_refs`. App names longer than 63 characters are refused, as
+   the API docs already said. An upload with a root `spin.toml` gets a `400`.
+5. **Chart guards:** `caddy.replicaCount` above 1 now fails the render (it
+   never worked), and `config.gc.enabled: false` and
+   `templateValidation.enabled: false` now take effect; check that you
+   didn't set them by accident.
+6. **Behind Envoy Gateway** (or another Gateway with a default request
+   timeout) set `gateway.timeouts.request: 0s`, or MCP sessions and the
+   dashboard's event stream are cut after 15 s.
+
+### New
+
+- **Egress credential injection (alpha, off by default).** An app declares
+  `egress.credentials` (deploy API, MCP `deploy_artifact`) naming a host, a
+  header and a secret reference; the Envoy egress gateway adds the secret to
+  that header and the sandbox only ever sees a placeholder. It needs
+  `egressControl.engine: envoy` and `egressControl.credentials.enabled`.
+  References must match an operator `allowedRefs` prefix and a registered
+  secret scheme; a missing secret fails closed (`403`); every use is audited
+  without the value. Underneath: the gateway gets its config over xDS from
+  `vibed-egress-authz`, and TLS is terminated only for the hosts an app
+  declared credentials for, with leaves from a new egress CA that every
+  warm-pool sandbox trusts. See "Egress control".
+- Helm: optional Gateway API routes (`gateway.enabled`, off by default).
+  An `HTTPRoute` sends the vibeD UI, API and MCP endpoint to the vibeD
+  Service; with `gateway.apps.enabled` the app hosts `*.<controller.domain>`
+  go to Caddy (a `TLSRoute` passthrough when Caddy terminates DNS-01 TLS,
+  otherwise an `HTTPRoute` to Caddy :80). `gateway.create` can create a
+  Gateway for small installs. Works with any conformant implementation; the
+  docs recommend Envoy Gateway and replace the ingress-nginx examples, since
+  that controller was retired in March 2026. The `Ingress` is unchanged and
+  can run next to the routes during a migration.
+- Static sites are served by Caddy instead of nginx, and the template is
+  renamed from `static-nginx` to `static` (image
+  `ghcr.io/vibed-project/vibed-template-static`, Caddy pinned to a release).
+  vibeD already runs Caddy as its router, so this drops nginx from the
+  stack; it is a simplification, not a security fix. Serving is the same
+  (port 8080, `index.html` index, single-page-app fallback to `/index.html`),
+  plus gzip. Directory redirects are now `308` with a relative `Location`
+  (nginx sent `301` with an absolute URL carrying the pod's port).
+  `vibed-template-static-nginx` gets no new tags. Metrics labelled by
+  template report new static deploys as `static`. See "Lanes & Templates".
+- The `s3` source backend works with any S3-compatible service, not just
+  AWS (tested against SeaweedFS and VersityGW in CI): the region defaults to
+  `us-east-1`, checksums are only sent where the S3 API requires them,
+  uploads are plain signed `PUT`s, and the new `usePathStyle` option
+  overrides addressing. Credentials come from the standard AWS SDK chain
+  (environment, shared files, IRSA/web identity, ECS/EC2 roles; static keys
+  still win), and the chart can load them from `credentialsSecret`. MinIO is
+  gone from the docs and tests (its images are no longer pullable); the
+  production guide suggests SeaweedFS, Garage or Ceph RGW in-cluster.
+- Runtime backend plugins get the seams an out-of-tree backend needs:
+  per-sandbox agent tokens (`RuntimeBackendDeps.AgentAuth`, and
+  `VIBED_AGENT_PUBKEYS` for agents without a key mount), `pkg/agentclient`
+  (custom dialer, `ForApp`), `plugin.ErrRuntimeBackendRejected` to fail an
+  app instead of retrying, inline `binaryFiles` on `/inject`, and re-inject
+  when a backend moves an app to a new `sandboxRef`. See "Runtime backends".
+- Helm: `egressControl.debug` controls the Squid egress helper's
+  per-connection debug log, now off by default (it was always on).
 - Local stack (`testbed/stack`, `make stack-up`): StewarD joins the stack
   and the demo. It is built from a StewarD checkout next to vibeD, runs in
   local mode on port 8805, and a new `demo-steward` step shows a narrow
@@ -26,68 +104,30 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   `--prebuilt routed,mindd,hived` (a comma list, as documented) works; it
   used to fail with "unknown project". New docs page: Getting started, Try
   the whole stack.
-- Static sites are served by Caddy instead of nginx, and the template is
-  renamed from `static-nginx` to `static` (image
-  `ghcr.io/vibed-project/vibed-template-static`, Caddy pinned to a release).
-  vibeD already runs Caddy as its router, so this drops nginx from the
-  stack; it is a simplification, not a security fix. Serving is the same
-  (port 8080, `index.html` index, single-page-app fallback to `/index.html`),
-  plus gzip. Directory redirects are now `308` with a relative `Location`
-  (nginx sent `301` with an absolute URL carrying the pod's port).
-  **Migration:** move Helm overrides from `warmPools.static-nginx` to
-  `warmPools.static`; the chart refuses to render the old key. Apps and
-  deploy requests that name `static-nginx` keep working: it is a deprecated
-  alias for `static`, and running apps keep their sandboxes across the
-  upgrade. `vibed-template-static-nginx` gets no new tags. Metrics labelled
-  by template report new static deploys as `static`. See "Lanes & Templates".
 
-- Helm: optional Gateway API routes (`gateway.enabled`, off by default).
-  An `HTTPRoute` sends the vibeD UI, API and MCP endpoint to the vibeD
-  Service; with `gateway.apps.enabled` the app hosts `*.<controller.domain>`
-  go to Caddy (a `TLSRoute` passthrough when Caddy terminates DNS-01 TLS,
-  otherwise an `HTTPRoute` to Caddy :80). `gateway.create` can create a
-  Gateway for small installs. Works with any conformant implementation; the
-  docs recommend Envoy Gateway and replace the ingress-nginx examples, since
-  that controller was retired in March 2026. The `Ingress` is unchanged and
-  can run next to the routes during a migration.
+### Fixed
 
-- `oauth` auth mode now rejects a forwarded user ID that starts with
-  `apikey-` (401). That prefix is reserved for static API keys; a forwarded
-  `apikey-<name>` used to pick up the role of a stored API-key user record
-  left by an earlier `apikey`-mode run on the same store. OIDC already
-  refused such subjects.
-- Fast lane: after the workerd replica count changes, the controller now
-  removes an app's worker from the replica it no longer shards to, on the
-  resync pass after it was redeployed on its new replica and confirmed
-  loaded there. The old copy used to keep running, and could be restored by
-  a loader restart, until that loader's pod was replaced.
-- The `deploy_artifact` tool and its docs no longer say a `Dockerfile`
-  customises the build. No image is built per deploy; a root `Dockerfile` is
-  never read and only routes an app without other runtime markers to the
-  `base-al2023` template.
-
-- With the `s3` source backend, an app's source reference no longer expires.
-  vibeD used to store the pre-signed GET URL (valid for `presignTTL`,
-  default 15 min) as `spec.source.tarballRef` and in the version history,
-  so a re-inject, pod replacement, resume or rollback after that failed.
-  Apps now store `s3://<bucket>/<key>`, and vibed-controller signs a fresh
-  URL each time it hands the source out. The controller now needs the S3
-  settings and credentials too: it reads `storage.tarball` from the vibeD
-  config via the new `--source-config` flag, and the Helm chart mounts the
-  config for it. Apps deployed earlier keep working: their stored
-  pre-signed URLs are re-signed.
-
-- Helm: `config.gc.enabled: false` and `templateValidation.enabled: false`
-  now take effect; the chart used to render `true` for an explicit `false`.
-  The Squid egress helper's per-connection debug log is now off by default
-  and controlled by the new `egressControl.debug` value (it was always on,
-  with no way to turn it off).
-- Helm: the chart now refuses `caddy.replicaCount` above 1. Each Caddy
-  replica keeps its own route table, and vibed-router reaches only one of
-  them per call, so replicas served only some apps.
-- The base-al2023 runner template checks the tini binary it downloads
-  against a pinned sha256 per architecture.
-
+- **Source references no longer expire (`s3` backend).** vibeD used to
+  store the pre-signed GET URL (valid for `presignTTL`, default 15 min) as
+  `spec.source.tarballRef` and in the version history, so a re-inject, pod
+  replacement, resume or rollback after that failed. Apps now store
+  `s3://<bucket>/<key>`, and vibed-controller signs a fresh URL each time it
+  hands the source out (new `--source-config` flag; the chart sets it).
+  Stored pre-signed URLs of earlier apps are re-signed.
+- **Apps survive Caddy and workerd restarts.** vibed-router re-checks
+  Caddy's routes at startup and every `router.resyncInterval` (30 s),
+  restoring missing routes and dropping those of deleted apps; it used to
+  leave every app at 404 after a Caddy restart. The workerd loader restores
+  its workers after a container restart, and the controller re-checks Ready
+  fast-lane apps every `workerd.resyncInterval` (60 s) and redeploys a
+  worker that a replaced pod lost.
+- **Fresh installs no longer fail the first apps.** A warm-pool template
+  that can't be checked yet (no Ready pod, or an agent still starting, up to
+  60 s) is now pending instead of invalid, so apps deployed right after an
+  install or a pool roll no longer go `Failed / TemplateInvalid`. Validation
+  re-runs as soon as a pool pod becomes Ready. With
+  `--template-validation-strict` such apps wait in `Claiming` (condition
+  `TemplateValidationPending`) instead of failing.
 - Redeploys no longer take an app offline: vibed-router used to drop an
   app's route as soon as it left Ready, so it was unreachable for the whole
   re-inject. An app that has served before keeps its route while Starting.
@@ -97,18 +137,56 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   Ready could hit a closed port.
 - The controller reconciles an app as soon as its background inject
   finishes, instead of on its next requeue (which backs off to a minute).
-- Runtime backend plugins get the seams an out-of-tree backend needs:
-  per-sandbox agent tokens (`RuntimeBackendDeps.AgentAuth`, and
-  `VIBED_AGENT_PUBKEYS` for agents without a key mount), `pkg/agentclient`
-  (custom dialer, `ForApp`), `plugin.ErrRuntimeBackendRejected` to fail an
-  app instead of retrying, inline `binaryFiles` on `/inject`, and re-inject
-  when a backend moves an app to a new `sandboxRef`. See "Runtime backends".
+- Apps whose owner is an email or OIDC subject, or whose name is long, no
+  longer retry in `Claiming` forever: SandboxClaim labels are sanitized, and
+  a claim the API server rejects fails the app (`ClaimRejected`). An app that
+  fails now releases its SandboxClaim (or fast-lane worker) instead of
+  pinning a warm-pool pod, and the GC waits for and counts its claim
+  deletes correctly.
+- Fast lane: after the workerd replica count changes, the controller now
+  removes an app's worker from the replica it no longer shards to, once it
+  is confirmed loaded on its new replica. The old copy used to keep running.
+- MCP and dashboard status: a suspended app reports `suspended` in
+  `get_artifact_status`, `list_artifacts`, `artifact.status_changed` events
+  and the dashboard (which also shows `Claiming` as `pending`, matching the
+  server). `list_artifacts` applies `offset`/`limit` as documented, returns
+  the full match count in `total` and rejects negative values.
+- HTTP API: an unparsable, zero or negative share-link `expires_in` is an
+  error (MCP used to create a link that never expired); a very large
+  share-link `limit` no longer panics; a deploy source just over 50 MB gets
+  `413 payload_too_large` instead of `400`. The rate limiter no longer has a
+  data race.
+- Dashboard event stream (`/api/events`): at most 10 streams per user
+  (`429`) next to the global 100 (`503`), the global cap can no longer be
+  overshot by concurrent connects, and a client that stops reading is
+  dropped after 10 s instead of holding its slot.
+- With auth enabled and the default `served` tarball backend, the in-sandbox
+  agent can pull its source again: a blob addressed by its unguessable key
+  is served without a bearer token, like an S3 pre-signed URL (it failed
+  with 401).
+- Deploying an app with a root `spin.toml` fails at once with a `400`
+  ("Spin apps (spin.toml) are not supported"); no Spin template ever
+  shipped, so such apps used to fail later with a less clear reason.
+  Classifier rule 4 is retired; the other rule numbers are unchanged.
+- MCP tool descriptions and docs now say what they do: `deploy_artifact`
+  no longer says a `Dockerfile` customises the build (no image is built per
+  deploy), and `list_versions` / `rollback_artifact` describe a version as
+  its stored source (`storage_ref`) rather than an "image reference"
+  (`image_ref` stays, always empty, for compatibility).
+- Helm: `config.gc.enabled: false` and `templateValidation.enabled: false`
+  now take effect (the chart rendered `true`), and `caddy.replicaCount`
+  above 1 is refused: each Caddy replica keeps its own route table, so
+  replicas served only some apps.
 
-- Releases are signed with Sigstore cosign (keyless): every image (the
-  multi-arch index and each platform image, by digest), the Helm chart in
-  GHCR, and a new `SHA256SUMS` over the release assets
-  (`SHA256SUMS.sigstore.json`). See the production guide, "Verifying
-  signatures".
+### Security
+
+- A static API key's `role` now applies only to requests authenticated with
+  that key, not to any identity (OIDC subject, forwarded user) whose ID
+  happens to be `apikey-<name>`; `oauth` mode rejects forwarded user IDs
+  starting with `apikey-` (401). User and department management and
+  `GET /v1/audit` go through a registered authorizer (`user.manage`,
+  `audit.read`); without one they stay admin-only. API-key auto-provisioning
+  no longer makes concurrent requests wait on user-store I/O.
 - Egress hardening: the egress authz, Squid and the default sandbox
   NetworkPolicy now also deny Alibaba Cloud's metadata endpoint
   (`100.100.100.200`, in CGNAT space rather than link-local), and an IPv4
@@ -117,6 +195,18 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   6to4 `2002::/16`). The strict classifier used for untrusted dials also
   denies CGNAT `100.64.0.0/10`, `198.18.0.0/15` and `240.0.0.0/4`, and Squid
   denies CGNAT space in the production (S3 source) posture.
+- Releases are signed with Sigstore cosign (keyless): every image (the
+  multi-arch index and each platform image, by digest), the Helm chart in
+  GHCR, and a new `SHA256SUMS` over the release assets
+  (`SHA256SUMS.sigstore.json`). See the production guide, "Verifying
+  signatures".
+- The base-al2023 runner template checks the tini binary it downloads
+  against a pinned sha256 per architecture.
+- Built with Go 1.27; dependency updates fix the reachable advisories
+  GO-2026-6603, -6610, -6611, -6612, -6617 and -7051 (`golang.org/x/net`)
+  and GO-2026-6865 (`klauspost/compress`). CI now runs govulncheck and a
+  gofmt/vet lint, pins every action by SHA, and a release only publishes
+  from a tagged commit on `main` whose tag matches the chart version.
 
 ## v0.7.0 — 2026-11-29
 

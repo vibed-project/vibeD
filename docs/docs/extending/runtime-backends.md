@@ -120,7 +120,7 @@ Build it into an image and point the chart at it:
 controller:
   image:
     repository: registry.example.org/vibed-controller-mybackend
-    tag: v0.7.0
+    tag: v0.8.0
   laneBackends:
     general: mybackend
 ```
