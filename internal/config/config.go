@@ -370,6 +370,26 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
+// LoadTarball reads only storage.tarball from the vibeD config file at path,
+// on top of the defaults. vibed-controller uses it to resolve stored source
+// references with the same backend settings as the API server, without
+// validating (or needing the secrets of) the server-only sections. Unlike
+// Load, a missing file is an error.
+func LoadTarball(path string) (TarballConfig, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return TarballConfig{}, fmt.Errorf("reading config file: %w", err)
+	}
+	var doc struct {
+		Storage StorageConfig `yaml:"storage"`
+	}
+	doc.Storage = Default().Storage
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return TarballConfig{}, fmt.Errorf("parsing config file: %w", err)
+	}
+	return doc.Storage.Tarball, nil
+}
+
 func applyEnvOverrides(cfg *Config) {
 	if v := os.Getenv("VIBED_ORGANIZATION_NAME"); v != "" {
 		cfg.Organization.Name = v

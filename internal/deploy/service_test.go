@@ -65,6 +65,8 @@ func (f *fakeStore) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeStore) FetchURL(_ context.Context, ref string) (string, error) { return ref, nil }
+
 func (f *fakeStore) puts() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -29,6 +29,8 @@ Leave `publicBaseURL` empty so it defaults to the Service DNS name. Don't hardco
 
 vibeD streams the tarball to S3 (or MinIO) and hands the agent a **pre-signed URL** the sandbox reaches over its allowed public egress. This is the only backend that works under a locked-down sandbox NetworkPolicy.
 
+The app records a durable reference, `s3://<bucket>/<key>`, in `spec.source.tarballRef` and in its version history. It never stores a pre-signed URL. Each time `vibed-controller` hands the source to an agent or to the workerd fast lane, it signs a new GET URL from that reference. This covers the first inject, a re-inject after a pod replacement, a resume and a rollback. So `presignTTL` only has to cover one download, and an app can be restarted or rolled back any time after its upload.
+
 ```yaml
 storage:
   tarball:
@@ -41,6 +43,12 @@ storage:
 ```
 
 Credentials come from the standard AWS SDK chain (env vars, IRSA, instance profile).
+
+Because the controller does the signing, it needs the same `storage.tarball` settings and S3 credentials as the API server. It reads them from the vibeD config file passed with `--source-config`. The Helm chart mounts the release's `vibed.yaml` ConfigMap into the controller and sets that flag, so the two can't drift apart. A config change restarts the controller. If you give the API server S3 credentials some other way (environment variables, a service-account role), give the controller's pod the same. A controller started without `--source-config` hands out `served` URLs unchanged and fails `s3://` sources with a "needs the s3 tarball backend" error instead of injecting them.
+
+:::note Apps deployed by earlier versions
+Earlier versions stored the pre-signed URL itself, and that URL expired after `presignTTL`. The controller still accepts such a URL. If it points at the configured bucket, the controller re-signs its key. If it points anywhere else, the controller hands it out unchanged, as before. Old apps and old version records work without a migration. The controller only signs `*.tar.gz` source keys in the configured bucket.
+:::
 
 ## Why the dev/prod split exists
 

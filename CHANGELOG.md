@@ -6,6 +6,16 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+- With the `s3` source backend, an app's source reference no longer expires.
+  vibeD used to store the pre-signed GET URL (valid for `presignTTL`,
+  default 15 min) as `spec.source.tarballRef` and in the version history,
+  so a re-inject, pod replacement, resume or rollback after that failed.
+  Apps now store `s3://<bucket>/<key>`, and vibed-controller signs a fresh
+  URL each time it hands the source out. The controller now needs the S3
+  settings and credentials too: it reads `storage.tarball` from the vibeD
+  config via the new `--source-config` flag, and the Helm chart mounts the
+  config for it. Apps deployed earlier keep working: their stored
+  pre-signed URLs are re-signed.
 - Redeploys no longer take an app offline: vibed-router used to drop an
   app's route as soon as it left Ready, so it was unreachable for the whole
   re-inject. An app that has served before keeps its route while Starting.

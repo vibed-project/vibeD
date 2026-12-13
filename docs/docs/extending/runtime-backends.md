@@ -55,6 +55,8 @@ req.SourceURL = app.Spec.Source.TarballRef // or req.Files / req.BinaryFiles inl
 status, err := c.Inject(ctx, req) // answers once the app listens (or after 30 s)
 ```
 
+In the `app` your backend's `Inject` receives, `spec.source.tarballRef` is already a fetch URL. With the `s3` source backend the controller pre-signs it just before each call, and the stored object keeps the durable `s3://` reference. Send that URL right away and don't cache it, because it expires after `presignTTL`.
+
 `agentclient.NewHTTP(url, token)` is the same for an agent at a plain address. Inline `Files` (text) and `BinaryFiles` (any bytes, base64 in JSON) suit sandboxes that can't reach the source store; keep them to a few MB.
 
 ### Per-sandbox agent tokens

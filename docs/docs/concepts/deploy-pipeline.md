@@ -145,13 +145,13 @@ is audited as `denied` and aborts the deploy. Redeploys skip this step.
 
 ### 8. Store the tarball
 
-The source is written to the tarball store, which returns a **reference URL** the
+The source is written to the tarball store, which returns a **reference** the
 in-sandbox agent will pull from. There are two backends:
 
 | Backend | Where it stores | When |
 | --- | --- | --- |
 | `served` | vibeD's own PVC, served over the in-cluster Service URL | **dev only** |
-| `s3` | S3 / MinIO, handed to the agent as a pre-signed URL | **production** |
+| `s3` | S3 / MinIO; the app stores `s3://<bucket>/<key>` and the controller hands the agent a freshly pre-signed URL on every inject | **production** |
 
 `served` requires the sandbox to reach vibeD over cluster DNS. Once a restrictive
 sandbox NetworkPolicy is in place (production), sandboxes have no cluster DNS or
@@ -180,7 +180,7 @@ the existing one.
 ```yaml
 owner: <request owner>
 source:
-  tarballRef: <store reference URL>   # the pre-signed / in-cluster URL the agent pulls
+  tarballRef: <store reference>       # s3://<bucket>/<key> (signed at inject time) or the in-cluster served URL
 runtime:
   lane: <fast | general>              # override or classifier result
   template: <template>                # override or classifier result

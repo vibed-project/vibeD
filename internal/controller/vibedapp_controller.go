@@ -110,6 +110,10 @@ type AgentProbe interface {
 // it into /workspace and starts the user process. Returns running=true once
 // the process is up. The default DummyInjector reports running without a
 // real agent (tests / no-op); the real HTTPInjector lives in inject.go.
+//
+// The app passed to Inject is a copy whose spec.source.tarballRef has already
+// been resolved to a fetch URL (Reconciler.Sources), so implementations send
+// it as-is and never see the durable stored reference.
 type Injector interface {
 	Inject(ctx context.Context, target string, app *vibedv1.VibedApp) (running bool, err error)
 }
@@ -119,7 +123,8 @@ type Injector interface {
 // in-cluster target ("host:port") the worker is reachable at. Remove tears
 // it back down. The default DummyFastLaneDeployer errors, since the fast
 // lane must be explicitly wired (cmd/vibed-controller supplies the real
-// workerd-backed implementation).
+// workerd-backed implementation). Like Injector, Deploy receives a copy of
+// the app whose tarballRef is already a fetch URL.
 type FastLaneDeployer interface {
 	Deploy(ctx context.Context, app *vibedv1.VibedApp) (target string, err error)
 	Remove(ctx context.Context, app *vibedv1.VibedApp) error
@@ -146,6 +151,12 @@ type Reconciler struct {
 	Services ServiceManager
 	Router   Router
 	FastLane FastLaneDeployer
+
+	// Sources turns the durable spec.source.tarballRef into a fetch URL each
+	// time the source is handed to an agent or the fast lane (for the s3
+	// backend: a freshly pre-signed GET). Nil hands references out unchanged
+	// (tests); vibed-controller always wires one.
+	Sources SourceResolver
 
 	// Gate hard-gates claims on bring-your-own base-image validation; the
 	// default allows everything (no validation wired).
@@ -282,7 +293,13 @@ func (r *Reconciler) applyDefaults() {
 			if err != nil {
 				return false, err
 			}
-			return b.Inject(ctx, target, app)
+			// Resolved per attempt, so a re-inject long after the upload
+			// (pod replacement, resume, rollback) gets a fresh URL.
+			src, err := r.withFetchURL(ctx, app)
+			if err != nil {
+				return false, err
+			}
+			return b.Inject(ctx, target, src)
 		})
 	}
 }
@@ -788,7 +805,11 @@ func (r *Reconciler) reconcileFastLane(ctx context.Context, app *vibedv1.VibedAp
 		log.FromContext(ctx).Info("spec changed; redeploying worker", "observedGeneration", app.Status.ObservedGeneration, "generation", app.Generation)
 	}
 
-	target, err := r.FastLane.Deploy(ctx, app)
+	src, err := r.withFetchURL(ctx, app)
+	var target string
+	if err == nil {
+		target, err = r.FastLane.Deploy(ctx, src)
+	}
 	if err != nil {
 		app.Status.Phase = vibedv1.PhaseClaiming
 		setCondition(app, ConditionReady, metav1.ConditionFalse, ReasonClaimFailed, err.Error())

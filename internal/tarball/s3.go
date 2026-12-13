@@ -4,23 +4,42 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/vibed-project/vibeD/internal/config"
 )
 
-// s3Store streams tarballs to an S3-compatible bucket (AWS S3 or MinIO) and
-// returns pre-signed GET URLs. Pre-signing keeps the control plane stateless:
-// the agent fetches straight from object storage, not through vibeD.
+// s3Scheme prefixes the durable reference the s3 backend persists.
+const s3Scheme = "s3://"
+
+// s3Store streams tarballs to an S3-compatible bucket (AWS S3 or MinIO).
+// Put returns a stable s3://<bucket>/<key> reference; FetchURL mints a fresh
+// pre-signed GET URL from it each time the source is handed out, so the
+// agent fetches straight from object storage (not through vibeD) and no
+// expiring credential is ever persisted.
 type s3Store struct {
-	client     *s3.Client
-	presign    *s3.PresignClient
+	client     s3ObjectAPI
+	presign    s3Presigner
 	bucket     string
 	presignTTL time.Duration
+}
+
+// s3ObjectAPI is the subset of *s3.Client the store uses (fakeable in tests).
+type s3ObjectAPI interface {
+	PutObject(ctx context.Context, in *s3.PutObjectInput, optFns ...func(*s3.Options)) (*s3.PutObjectOutput, error)
+	DeleteObject(ctx context.Context, in *s3.DeleteObjectInput, optFns ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
+}
+
+// s3Presigner is the subset of *s3.PresignClient the store uses.
+type s3Presigner interface {
+	PresignGetObject(ctx context.Context, in *s3.GetObjectInput, optFns ...func(*s3.PresignOptions)) (*v4.PresignedHTTPRequest, error)
 }
 
 func newS3Store(cfg config.S3TarballConfig) (*s3Store, error) {
@@ -72,6 +91,23 @@ func (s *s3Store) Put(ctx context.Context, id string, r io.Reader) (string, erro
 		return "", fmt.Errorf("tarball s3: put %s: %w", key, err)
 	}
 
+	return s3Scheme + s.bucket + "/" + key, nil
+}
+
+// FetchURL pre-signs a GET for ref, valid for presignTTL from now. ref is
+// either the s3://<bucket>/<key> reference Put returns or, for apps deployed
+// before references were made durable, a pre-signed https URL for an object
+// in this store's bucket: that URL's key is re-signed, so its expiry no
+// longer matters. Any other reference (a served URL, a pre-signed URL for
+// another bucket) is returned unchanged.
+func (s *s3Store) FetchURL(ctx context.Context, ref string) (string, error) {
+	key, ok, err := s.keyFor(ref)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return ref, nil
+	}
 	req, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
@@ -80,6 +116,59 @@ func (s *s3Store) Put(ctx context.Context, id string, r io.Reader) (string, erro
 		return "", fmt.Errorf("tarball s3: presign %s: %w", key, err)
 	}
 	return req.URL, nil
+}
+
+// keyFor maps ref to an object key in s.bucket. ok is false for a reference
+// this store does not own and should pass through. Only source tarball keys
+// (*.tar.gz, what Put writes) are signed, so a reference cannot be used to
+// obtain a URL for anything else in a shared bucket.
+func (s *s3Store) keyFor(ref string) (key string, ok bool, err error) {
+	u, perr := url.Parse(ref)
+	if perr != nil {
+		if strings.HasPrefix(ref, s3Scheme) {
+			return "", false, fmt.Errorf("tarball s3: invalid source reference %q: %w", ref, perr)
+		}
+		return "", false, nil
+	}
+	switch u.Scheme {
+	case "s3":
+		if u.Host != s.bucket {
+			return "", false, fmt.Errorf("tarball s3: source reference %q is not in bucket %q", ref, s.bucket)
+		}
+		key = strings.TrimPrefix(u.Path, "/")
+	case "http", "https":
+		// Legacy pre-signed URL (SigV4 query auth). Path-style
+		// (<endpoint>/<bucket>/<key>, MinIO) or virtual-hosted-style
+		// (<bucket>.s3.<region>.amazonaws.com/<key>, AWS).
+		q := u.Query()
+		if q.Get("X-Amz-Signature") == "" && q.Get("X-Amz-Credential") == "" {
+			return "", false, nil
+		}
+		p := strings.TrimPrefix(u.Path, "/")
+		switch {
+		case strings.HasPrefix(u.Hostname(), s.bucket+"."):
+			key = p
+		case strings.HasPrefix(p, s.bucket+"/"):
+			key = strings.TrimPrefix(p, s.bucket+"/")
+		default:
+			return "", false, nil
+		}
+	default:
+		return "", false, nil
+	}
+	if key == "" || !strings.HasSuffix(key, ".tar.gz") || strings.Contains(key, "/") {
+		return "", false, fmt.Errorf("tarball s3: source reference %q does not name a source tarball", redactQuery(ref))
+	}
+	return key, true, nil
+}
+
+// redactQuery drops a URL's query string (a pre-signed URL's signature) so it
+// is not echoed into errors, logs or conditions.
+func redactQuery(ref string) string {
+	if i := strings.IndexByte(ref, '?'); i >= 0 {
+		return ref[:i]
+	}
+	return ref
 }
 
 func (s *s3Store) Delete(ctx context.Context, id string) error {

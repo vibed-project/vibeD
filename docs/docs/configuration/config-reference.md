@@ -209,7 +209,7 @@ Selects how `/v1/deploy` persists the uploaded source tarball so `vibed-agent` c
 | --------- | ------ | -------- | -------------------------------------------------------------- |
 | `backend` | string | `served` | `served` (no extra infra) or `s3`.                             |
 | `served`  | object | none        | `basePath` (default `/data/vibed/sources`; should be a PVC), `publicBaseURL` (in-cluster base the agent dials; the store appends `/internal/sources/<id>.tar.gz`). |
-| `s3`      | object | none        | `endpoint` (empty for AWS, set for MinIO), `bucket`, `region`, `accessKey`, `secretKey`, `presignTTL` (GET URL validity, default `15m`). |
+| `s3`      | object | none        | `endpoint` (empty for AWS, set for MinIO), `bucket`, `region`, `accessKey`, `secretKey`, `presignTTL` (validity of each GET URL the controller signs when it hands the source out, default `15m`; the stored reference is `s3://<bucket>/<key>` and never expires). |
 
 ## `registry`
 

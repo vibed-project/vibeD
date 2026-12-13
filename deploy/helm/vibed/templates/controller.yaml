@@ -110,6 +110,9 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "8081"
         prometheus.io/path: "/metrics"
+        # Restart on config changes: the controller reads storage.tarball
+        # (--source-config) once at startup.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       serviceAccountName: {{ $sa }}
       securityContext:
@@ -130,6 +133,10 @@ spec:
             - --validate-images={{ .Values.templateValidation.enabled | default true }}
             - --template-validation-strict={{ .Values.templateValidation.strict | default false }}
             - --upgrade-crds={{ .Values.controller.upgradeCRDs }}
+            # Same storage.tarball settings as the API server: with the s3
+            # backend the controller pre-signs a fresh GET URL from each app's
+            # stored s3:// reference whenever it hands the source out.
+            - --source-config=/etc/vibed/vibed.yaml
             {{- range $lane, $backend := .Values.controller.laneBackends }}
             - --lane-backend={{ $lane }}={{ $backend }}
             {{- end }}
@@ -180,15 +187,21 @@ spec:
             capabilities: { drop: ["ALL"] }
           resources:
             {{- toYaml .Values.controller.resources | nindent 12 }}
-          {{- if $jwtAuth }}
           volumeMounts:
+            - { name: config, mountPath: /etc/vibed, readOnly: true }
+          {{- if $jwtAuth }}
             {{- if not $agentAuth.signingKey.ref }}
             - { name: agent-signing-key, mountPath: /var/run/secrets/vibed-agent-signing, readOnly: true }
             {{- end }}
             {{- if and $agentAuth.nextSigningKey.existingSecret (not $agentAuth.nextSigningKey.ref) }}
             - { name: agent-signing-key-next, mountPath: /var/run/secrets/vibed-agent-signing-next, readOnly: true }
             {{- end }}
+          {{- end }}
       volumes:
+        - name: config
+          configMap:
+            name: {{ $fullName }}-config
+        {{- if $jwtAuth }}
         {{- if not $agentAuth.signingKey.ref }}
         - name: agent-signing-key
           secret:
