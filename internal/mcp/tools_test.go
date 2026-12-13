@@ -176,6 +176,8 @@ func (f *fakeTarballStore) Put(_ context.Context, id string, r io.Reader) (strin
 
 func (f *fakeTarballStore) Delete(context.Context, string) error { return nil }
 
+func (f *fakeTarballStore) FetchURL(_ context.Context, ref string) (string, error) { return ref, nil }
+
 var _ tarball.Store = (*fakeTarballStore)(nil)
 
 // fakeShareLinkStore is an in-memory store.ShareLinkStore.

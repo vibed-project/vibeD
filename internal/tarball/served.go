@@ -108,6 +108,12 @@ func (s *servedStore) linkInto(f *os.File, dest string) bool {
 	return true
 }
 
+// FetchURL returns ref unchanged: served URLs carry no expiring credential
+// (the blob handler authenticates the agent itself).
+func (s *servedStore) FetchURL(ctx context.Context, ref string) (string, error) {
+	return PassthroughResolver{}.FetchURL(ctx, ref)
+}
+
 func (s *servedStore) Delete(_ context.Context, id string) error {
 	err := os.Remove(filepath.Join(s.basePath, objectName(id)))
 	if err != nil && !os.IsNotExist(err) {

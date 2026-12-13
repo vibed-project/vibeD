@@ -6,30 +6,16 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
-- MCP and dashboard status fixes. A suspended app now reports status
-  `suspended` instead of `running` in `get_artifact_status`,
-  `list_artifacts`, the `status` field of `artifact.status_changed` events
-  and the dashboard (which also shows `Claiming` as `pending` now, matching
-  the server). Clients that match an exact list of status values should add
-  `suspended`. `list_artifacts` now applies `offset`/`limit` as documented,
-  returns the full match count in `total`, and rejects negative values.
-  `deploy_artifact` no longer lists `language`, `target`, `port` or
-  `secret_refs`, and `update_artifact` no longer lists `secret_refs`: the
-  server ignored them, and a call that still sends one now gets an error
-  naming the field.
-- With auth enabled and the default `served` tarball backend, the in-sandbox
-  agent can now pull its source. It sends no vibeD credential, so the pull
-  used to fail with 401. A blob addressed by its unguessable capability key
-  (`<app>.v<N>.<32 hex>`) is now served without a bearer token, like an S3
-  pre-signed URL; older name-derived keys still require authentication.
-- A static API key's `role` now applies only to requests that authenticate
-  with that key, not to any identity (OIDC subject, proxy-forwarded user)
-  whose ID happens to be `apikey-<name>`.
-- API-key user auto-provisioning no longer makes concurrent requests wait on
-  user-store I/O: while one attempt runs, other requests skip it.
-- User/department management (HTTP and MCP) and `GET /v1/audit` now go
-  through a registered authorizer as `user.manage` / `audit.read`. Without one
-  they stay admin-only.
+- With the `s3` source backend, an app's source reference no longer expires.
+  vibeD used to store the pre-signed GET URL (valid for `presignTTL`,
+  default 15 min) as `spec.source.tarballRef` and in the version history,
+  so a re-inject, pod replacement, resume or rollback after that failed.
+  Apps now store `s3://<bucket>/<key>`, and vibed-controller signs a fresh
+  URL each time it hands the source out. The controller now needs the S3
+  settings and credentials too: it reads `storage.tarball` from the vibeD
+  config via the new `--source-config` flag, and the Helm chart mounts the
+  config for it. Apps deployed earlier keep working: their stored
+  pre-signed URLs are re-signed.
 
 - Helm: `config.gc.enabled: false` and `templateValidation.enabled: false`
   now take effect; the chart used to render `true` for an explicit `false`.

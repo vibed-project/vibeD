@@ -199,8 +199,8 @@ type StorageConfig struct {
 
 // TarballConfig selects how /v1/deploy persists the uploaded source tarball
 // so vibed-agent can pull it. "served" (default) keeps the blob on vibeD's
-// own volume and serves it at an in-cluster capability URL (the unguessable
-// key is the authorization, like a pre-signed URL) — no extra infra. "s3" streams to S3/MinIO and hands the agent a pre-signed URL.
+// own volume and serves it over an authenticated in-cluster URL — no extra
+// infra. "s3" streams to S3 (or an S3-compatible store) and hands the agent a pre-signed URL.
 type TarballConfig struct {
 	Backend string              `yaml:"backend"` // "served" (default) | "s3"
 	Served  ServedTarballConfig `yaml:"served"`
@@ -217,12 +217,18 @@ type ServedTarballConfig struct {
 }
 
 type S3TarballConfig struct {
-	Endpoint   string `yaml:"endpoint"` // empty for AWS; set for MinIO
-	Bucket     string `yaml:"bucket"`
-	Region     string `yaml:"region"`
-	AccessKey  string `yaml:"accessKey"`
-	SecretKey  string `yaml:"secretKey"`
-	PresignTTL string `yaml:"presignTTL"` // GET URL validity (default "15m")
+	// Endpoint of an S3-compatible service (SeaweedFS, Ceph RGW, Garage,
+	// SeaweedFS, Cloudflare R2, ...). Empty means AWS S3.
+	Endpoint string `yaml:"endpoint"`
+	// UsePathStyle addresses objects as <endpoint>/<bucket>/<key> instead of
+	// <bucket>.<endpoint>/<key>. Unset means: path-style when Endpoint is set
+	// (what most S3-compatible services expect), virtual-hosted on AWS.
+	UsePathStyle *bool  `yaml:"usePathStyle"`
+	Bucket       string `yaml:"bucket"`
+	Region       string `yaml:"region"`
+	AccessKey    string `yaml:"accessKey"`
+	SecretKey    string `yaml:"secretKey"`
+	PresignTTL   string `yaml:"presignTTL"` // GET URL validity (default "15m")
 }
 
 type RegistryConfig struct {
@@ -368,6 +374,26 @@ func Load(path string) (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// LoadTarball reads only storage.tarball from the vibeD config file at path,
+// on top of the defaults. vibed-controller uses it to resolve stored source
+// references with the same backend settings as the API server, without
+// validating (or needing the secrets of) the server-only sections. Unlike
+// Load, a missing file is an error.
+func LoadTarball(path string) (TarballConfig, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return TarballConfig{}, fmt.Errorf("reading config file: %w", err)
+	}
+	var doc struct {
+		Storage StorageConfig `yaml:"storage"`
+	}
+	doc.Storage = Default().Storage
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return TarballConfig{}, fmt.Errorf("parsing config file: %w", err)
+	}
+	return doc.Storage.Tarball, nil
 }
 
 func applyEnvOverrides(cfg *Config) {

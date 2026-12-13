@@ -78,7 +78,7 @@ func main() {
 	flag.BoolVar(&denyPrivate, "deny-private", false, "ext_authz: also refuse RFC1918/ULA destinations")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "metrics address (0 disables)")
 	flag.StringVar(&namespace, "namespace", "vibed-apps", "workloads namespace to resolve VibedApps in")
-	flag.StringVar(&systemHostsCSV, "system-hosts", "", "comma-separated hosts always allowed (e.g. the S3/MinIO source store)")
+	flag.StringVar(&systemHostsCSV, "system-hosts", "", "comma-separated hosts always allowed (e.g. the S3 source store endpoint)")
 	zapOpts := zap.Options{Development: false}
 	zapOpts.BindFlags(flag.CommandLine)
 	flag.Parse()

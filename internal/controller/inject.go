@@ -7,6 +7,7 @@ import (
 
 	"github.com/vibed-project/vibeD/internal/runneragent"
 	"github.com/vibed-project/vibeD/internal/sandboxauth"
+	"github.com/vibed-project/vibeD/internal/tarball"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
 
@@ -15,6 +16,31 @@ import (
 // extracting the source, so the controller doesn't need to know each
 // template's start command — it just hands the agent this path.
 const TemplateEntrypoint = "/etc/vibed/entrypoint.sh"
+
+// SourceResolver turns a stored source reference (spec.source.tarballRef)
+// into a URL the agent can fetch now. Satisfied by tarball.Resolver; see
+// Reconciler.Sources.
+type SourceResolver = tarball.Resolver
+
+// withFetchURL returns app with spec.source.tarballRef resolved to a fetch
+// URL: a deep copy when the URL differs, app itself otherwise. The stored
+// object is never modified, so a time-limited URL is never persisted.
+func (r *Reconciler) withFetchURL(ctx context.Context, app *vibedv1.VibedApp) (*vibedv1.VibedApp, error) {
+	ref := app.Spec.Source.TarballRef
+	if ref == "" || r.Sources == nil {
+		return app, nil
+	}
+	u, err := r.Sources.FetchURL(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("resolve source: %w", err)
+	}
+	if u == ref {
+		return app, nil
+	}
+	cp := app.DeepCopy()
+	cp.Spec.Source.TarballRef = u
+	return cp, nil
+}
 
 // HTTPInjector is the production Injector. It POSTs the VibedApp's source
 // (spec.source.tarballRef) to the bound sandbox's vibed-agent so the agent

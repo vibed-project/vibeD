@@ -48,6 +48,7 @@ import (
 	"github.com/vibed-project/vibeD/internal/crdupgrade"
 	"github.com/vibed-project/vibeD/internal/meter"
 	"github.com/vibed-project/vibeD/internal/sandboxauth"
+	"github.com/vibed-project/vibeD/internal/tarball"
 	"github.com/vibed-project/vibeD/internal/templatevalidate"
 	"github.com/vibed-project/vibeD/internal/workerd"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
@@ -90,6 +91,7 @@ func Main() {
 		workerdAuth          string
 		workerdResync        time.Duration
 		upgradeCRDs          bool
+		sourceConfig         string
 	)
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8081", "Address the metrics endpoint binds to.")
@@ -131,6 +133,10 @@ func Main() {
 	flag.BoolVar(&upgradeCRDs, "upgrade-crds", true,
 		"At startup, bring the installed vibeD CRDs up to this controller's schema (Helm never upgrades CRDs). "+
 			"Needs get+update on the CRDs; never creates one.")
+	flag.StringVar(&sourceConfig, "source-config", "",
+		"Path to the vibeD config file (the API server's vibed.yaml). Only storage.tarball is read: with the s3 backend the controller "+
+			"pre-signs a fresh GET URL from each app's stored s3:// source reference whenever it hands the source to an agent or the fast lane, "+
+			"so it needs the same bucket and credentials as the API server. Empty = source references are passed through unchanged (served backend).")
 	flag.Var(&laneBackends, "lane-backend",
 		"Runtime backend for new apps on a lane, as lane=backend (repeatable), e.g. general=mybackend. "+
 			"Lanes not listed use the built-in agent-sandbox backend. Plugin backends must be compiled into this controller build.")
@@ -274,6 +280,22 @@ func Main() {
 
 		Backends:     backends,
 		LaneBackends: laneMap,
+	}
+	// Without --source-config only served (http) references work; an s3://
+	// reference then fails the inject with a clear error instead of reaching
+	// the agent as an unfetchable URL.
+	reconciler.Sources = tarball.PassthroughResolver{}
+	if sourceConfig != "" {
+		tcfg, err := config.LoadTarball(sourceConfig)
+		if err != nil {
+			fatal(logger, "source config", err)
+		}
+		sources, err := tarball.NewResolver(tcfg)
+		if err != nil {
+			fatal(logger, "source resolver", err)
+		}
+		reconciler.Sources = sources
+		logger.Info("source references resolved by tarball backend", "backend", tcfg.Backend)
 	}
 	if validateImages {
 		reconciler.Gate = &controller.ConfigMapTemplateGate{

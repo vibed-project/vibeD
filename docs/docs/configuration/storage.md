@@ -27,20 +27,46 @@ Leave `publicBaseURL` empty so it defaults to the Service DNS name. Don't hardco
 
 ## `s3` (production)
 
-vibeD streams the tarball to S3 (or MinIO) and hands the agent a **pre-signed URL** the sandbox reaches over its allowed public egress. This is the only backend that works under a locked-down sandbox NetworkPolicy.
+vibeD streams the tarball to S3 (or any S3-compatible store) and hands the agent a **pre-signed URL** the sandbox reaches over its allowed public egress. This is the only backend that works under a locked-down sandbox NetworkPolicy.
+
+The app records a durable reference, `s3://<bucket>/<key>`, in `spec.source.tarballRef` and in its version history. It never stores a pre-signed URL. Each time `vibed-controller` hands the source to an agent or to the workerd fast lane, it signs a new GET URL from that reference. This covers the first inject, a re-inject after a pod replacement, a resume and a rollback. So `presignTTL` only has to cover one download, and an app can be restarted or rolled back any time after its upload.
 
 ```yaml
 storage:
   tarball:
     backend: "s3"
     s3:
-      endpoint: ""        # empty for AWS S3; set for MinIO
+      endpoint: ""        # empty for AWS S3; set for any S3-compatible service
       bucket: "vibed-sources"
-      region: "us-east-1"
+      region: "us-east-1" # optional; defaults to us-east-1
+      usePathStyle: null  # optional; defaults to true when endpoint is set
       presignTTL: "15m"
 ```
 
-Credentials come from the standard AWS SDK chain (env vars, IRSA, instance profile).
+### S3-compatible services
+
+The `s3` backend works with any service that implements the S3 API with SigV4 signing, for example Ceph RGW, SeaweedFS, Garage, VersityGW, Zenko CloudServer, Cloudflare R2, Backblaze B2, Wasabi, Hetzner or OVH Object Storage, and Google Cloud Storage's XML API. vibeD only uses `PutObject`, `DeleteObject` and pre-signed `GetObject` URLs, and keeps to the parts of the API every implementation supports:
+
+- **Plain signed uploads:** each upload is a single `PUT` with a `Content-Length` and a signed SHA-256 payload hash. vibeD turns off the AWS SDK's default CRC32 checksum headers and `aws-chunked` uploads, which many non-AWS services reject.
+- **Addressing:** with an `endpoint`, objects are addressed path-style (`<endpoint>/<bucket>/<key>`). Set `usePathStyle: false` for a service that only takes virtual-hosted addresses (`<bucket>.<endpoint>/<key>`).
+- **Region:** SigV4 always signs for a region. Leave `region` empty for `us-east-1`, which most services accept, or set what your service expects (R2 takes `auto`).
+
+The agent downloads the source from the pre-signed URL, so the `endpoint` must be reachable from the sandboxes, and its host has to be in the egress `systemHosts` when egress control is on.
+
+The tarball store is tested against SeaweedFS and VersityGW in CI.
+
+Credentials come from the standard AWS SDK chain, which S3-compatible services use too (their access key and secret go in the same `AWS_*` variables): `AWS_*` environment variables, shared config files, web identity (IRSA), or an ECS/EC2 instance role. Static `accessKey`/`secretKey` in the vibeD config take precedence when set. With the Helm chart, use one of:
+
+- **A Secret:** set `config.storage.tarball.s3.credentialsSecret` to the name of a Secret with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The chart loads it into both the API server and the controller.
+- **A role (IRSA / workload identity):** annotate both ServiceAccounts with `serviceAccount.annotations` and `controller.serviceAccount.annotations`, for example `eks.amazonaws.com/role-arn`.
+
+Earlier versions only used static keys from the config file, so the documented chain didn't apply.
+
+Because the controller does the signing, it needs the same `storage.tarball` settings and S3 credentials as the API server. It reads them from the vibeD config file passed with `--source-config`. The Helm chart mounts the release's `vibed.yaml` ConfigMap into the controller and sets that flag, so the two can't drift apart. A config change restarts the controller. If you give the API server S3 credentials some other way (environment variables, a service-account role), give the controller's pod the same. A controller started without `--source-config` hands out `served` URLs unchanged and fails `s3://` sources with a "needs the s3 tarball backend" error instead of injecting them.
+
+:::note Apps deployed by earlier versions
+Earlier versions stored the pre-signed URL itself, and that URL expired after `presignTTL`. The controller still accepts such a URL. If it points at the configured bucket, the controller re-signs its key. If it points anywhere else, the controller hands it out unchanged, as before. Old apps and old version records work without a migration. The controller only signs `*.tar.gz` source keys in the configured bucket.
+:::
 
 ## Why the dev/prod split exists
 

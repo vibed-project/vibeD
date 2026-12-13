@@ -29,10 +29,10 @@ func TestMatch(t *testing.T) {
 }
 
 func TestAuthorize(t *testing.T) {
-	system := []string{"minio.vibed-system.svc"}
+	system := []string{"seaweedfs.vibed-system.svc"}
 	allowed := []string{"api.openai.com"}
 
-	if !Authorize(system, allowed, "minio.vibed-system.svc:9000") {
+	if !Authorize(system, allowed, "seaweedfs.vibed-system.svc:8333") {
 		t.Error("system host must always be allowed")
 	}
 	if !Authorize(system, allowed, "api.openai.com") {

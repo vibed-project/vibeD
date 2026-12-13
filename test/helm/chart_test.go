@@ -207,6 +207,37 @@ func TestDefaultsAreSafe(t *testing.T) {
 	)
 }
 
+// TestS3CredentialsWiring: with the s3 tarball backend the API server and the
+// controller both need S3 access. credentialsSecret is loaded into both pods,
+// and both ServiceAccounts take annotations (IRSA / workload identity).
+func TestS3CredentialsWiring(t *testing.T) {
+	r := helmTemplate(t,
+		"config.storage.tarball.backend=s3",
+		"config.storage.tarball.s3.bucket=b",
+		"config.storage.tarball.s3.credentialsSecret=s3creds",
+		"serviceAccount.annotations.irsa=server-role",
+		"controller.serviceAccount.annotations.irsa=controller-role",
+	)
+	if n := strings.Count(r, "name: s3creds"); n != 2 {
+		t.Errorf("credentialsSecret loaded into %d pods, want 2 (API server + controller)", n)
+	}
+	containsAll(t, "service account annotations", r, "irsa: server-role", "irsa: controller-role")
+
+	if d := helmTemplate(t); strings.Contains(d, "secretRef:\n                name: s3creds") || strings.Contains(d, "irsa:") {
+		t.Error("default render must not reference S3 credentials or annotations")
+	}
+}
+
+// TestS3UsePathStyleRendering: usePathStyle is left out unless set, so the
+// binary's default (path-style for a custom endpoint) applies; an explicit
+// false must reach the config for virtual-hosted-only services.
+func TestS3UsePathStyleRendering(t *testing.T) {
+	if strings.Contains(helmTemplate(t), "usePathStyle") {
+		t.Error("default render sets usePathStyle; it must be left to the binary's default")
+	}
+	containsAll(t, "explicit false", helmTemplate(t, "config.storage.tarball.s3.usePathStyle=false"), "usePathStyle: false")
+}
+
 // TestBooleanSwitchesHonourFalse pins that boolean values can be turned off
 // as well as on. `x | default true` renders true for an explicit false
 // (Sprig treats false as empty), which once made these switches impossible

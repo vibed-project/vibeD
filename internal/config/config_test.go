@@ -46,3 +46,37 @@ func TestIdentityCacheTTL_Load(t *testing.T) {
 		t.Errorf("absent field should keep the 30s default: got %v", cfg.Auth.IdentityCacheTTL)
 	}
 }
+
+// LoadTarball (vibed-controller's view of the server config) reads only
+// storage.tarball: sections the controller cannot satisfy, such as auth that
+// needs a secret only the server has, must not make it fail.
+func TestLoadTarball(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vibed.yaml")
+	data := `
+auth:
+  enabled: true
+  mode: apikey
+storage:
+  tarball:
+    backend: s3
+    s3:
+      endpoint: http://seaweedfs:8333
+      bucket: sources
+`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadTarball(path)
+	if err != nil {
+		t.Fatalf("LoadTarball: %v", err)
+	}
+	if got.Backend != "s3" || got.S3.Bucket != "sources" || got.S3.Endpoint != "http://seaweedfs:8333" {
+		t.Fatalf("tarball config = %+v", got)
+	}
+	if got.S3.PresignTTL != "15m" {
+		t.Errorf("PresignTTL = %q, want the 15m default", got.S3.PresignTTL)
+	}
+	if _, err := LoadTarball(filepath.Join(t.TempDir(), "missing.yaml")); err == nil {
+		t.Error("a missing file must be an error")
+	}
+}

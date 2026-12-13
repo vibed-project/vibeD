@@ -57,7 +57,7 @@ storage:
       basePath: "/data/vibed/sources"
       publicBaseURL: ""        # empty -> in-cluster Service DNS
     s3:
-      endpoint: ""             # empty for AWS; set for MinIO
+      endpoint: ""             # empty for AWS; set for an S3-compatible store
       bucket: ""
       region: ""
       presignTTL: "15m"
@@ -106,7 +106,7 @@ tracing:
 ```
 
 :::info `served` vs `s3`
-`served` keeps the source tarball on vibeD's PVC and serves it over the in-cluster Service URL (**dev only**). Once a restrictive sandbox NetworkPolicy is in place (production), sandboxes have no cluster DNS or cluster-internal egress, so the agent can only pull from a **pre-signed `s3` URL**. Use `s3` (S3 or MinIO) in production.
+`served` keeps the source tarball on vibeD's PVC and serves it over the in-cluster Service URL (**dev only**). Once a restrictive sandbox NetworkPolicy is in place (production), sandboxes have no cluster DNS or cluster-internal egress, so the agent can only pull from a **pre-signed `s3` URL**. Use `s3` (AWS S3 or any S3-compatible service) in production.
 :::
 
 ## `organization`
@@ -209,7 +209,7 @@ Selects how `/v1/deploy` persists the uploaded source tarball so `vibed-agent` c
 | --------- | ------ | -------- | -------------------------------------------------------------- |
 | `backend` | string | `served` | `served` (no extra infra) or `s3`.                             |
 | `served`  | object | none        | `basePath` (default `/data/vibed/sources`; should be a PVC), `publicBaseURL` (in-cluster base the agent dials; the store appends `/internal/sources/<id>.tar.gz`). |
-| `s3`      | object | none        | `endpoint` (empty for AWS, set for MinIO), `bucket`, `region`, `accessKey`, `secretKey`, `presignTTL` (GET URL validity, default `15m`). |
+| `s3`      | object | none        | `endpoint` (empty for AWS, set for any S3-compatible service), `bucket`, `region` (default `us-east-1`), `usePathStyle` (default `true` when `endpoint` is set), `accessKey`, `secretKey`, `presignTTL` (validity of each GET URL the controller signs when it hands the source out, default `15m`; the stored reference is `s3://<bucket>/<key>` and never expires). |
 
 ## `registry`
 

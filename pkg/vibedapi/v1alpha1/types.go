@@ -61,7 +61,9 @@ type EnvVar struct {
 // TarballRef or GitRef is expected; the controller rejects specs that set
 // both or neither.
 type Source struct {
-	// TarballRef is an S3 URL to the gzipped tarball of the app source.
+	// TarballRef references the gzipped tarball of the app source: an
+	// s3://<bucket>/<key> reference (s3 backend; vibed-controller pre-signs a
+	// GET URL from it at inject time) or an in-cluster served URL.
 	TarballRef string `json:"tarballRef,omitempty"`
 
 	// GitRef is an optional git URL + commit used instead of a tarball.
