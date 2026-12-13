@@ -6,6 +6,16 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+- Deploying an app with a root `spin.toml` now fails at once with a `400`
+  ("Spin apps (spin.toml) are not supported"). No Spin template ever shipped,
+  so the classifier used to route such apps to a template that doesn't exist,
+  and they failed later with a less clear reason. Classifier rule 4 is retired;
+  the other rule numbers are unchanged.
+- The `list_versions` and `rollback_artifact` MCP tools, and their docs, now
+  say what a version is: the stored source (`storage_ref`), redeployed on the
+  version's runtime template. They used to describe restoring an "image
+  reference". `image_ref` stays in the output, always empty, for compatibility.
+
 - Local stack (`testbed/stack`, `make stack-up`): StewarD joins the stack
   and the demo. It is built from a StewarD checkout next to vibeD, runs in
   local mode on port 8805, and a new `demo-steward` step shows a narrow

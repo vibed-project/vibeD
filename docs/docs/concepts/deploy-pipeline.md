@@ -84,14 +84,15 @@ field).
 
 The classifier is deterministic and does not build, install, or execute anything.
 It streams the gzipped tarball, reads **file names** (plus a few top-level keys of a
-root `package.json`), and applies a **9-rule decision tree, first match wins**. It
+root `package.json`), and applies a **decision tree, first match wins**. An upload with a root `spin.toml` is
+rejected before that with a `400` ("Spin apps are not supported"): no Spin
+template ships, and rule 4, which used to route them, is retired. It
 must not buffer the whole archive and is bounded by the same 50 MB limit.
 
 The rules, in the priority order they are evaluated:
 
 | # | Rule | Trigger (at tarball root unless noted) | Lane | Template |
 | --- | --- | --- | --- | --- |
-| 4 | Spin | `spin.toml` | `fast` | `spin` |
 | 3 | workerd | `wrangler.toml`, `worker.js`, or `worker.ts` | `fast` | `workerd` |
 | 2 | Browser bundle | `package.json` with a `build` script that looks like an SPA bundler (output `dist/`/`build/`, or vite/parcel/webpack/rollup/esbuild/`@angular/cli` dep) | `fast` | `static` |
 | 5 | Node with deps | any other root `package.json` | `general` | `node-24` |

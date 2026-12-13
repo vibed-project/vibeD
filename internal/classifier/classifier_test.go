@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -108,16 +109,6 @@ func TestNineRules(t *testing.T) {
 			wantTpl:  TemplateWorkerd,
 		},
 		{
-			name: "rule 4: spin.toml → Spin",
-			files: map[string]string{
-				"spin.toml":  `spin_manifest_version = "1"`,
-				"src/lib.rs": "fn main(){}",
-			},
-			wantRule: RuleSpin,
-			wantLane: vibedv1.LaneFast,
-			wantTpl:  TemplateSpin,
-		},
-		{
 			name: "rule 5: package.json with deps + no SPA build",
 			files: map[string]string{
 				"package.json": `{
@@ -202,16 +193,6 @@ func TestNineRules(t *testing.T) {
 // when both signals are present. Locks in the rule ordering against
 // regressions where someone re-arranges the decide() switch.
 func TestPriority(t *testing.T) {
-	t.Run("spin.toml + package.json → Spin wins", func(t *testing.T) {
-		d := classify(t, map[string]string{
-			"spin.toml":    `spin_manifest_version = "1"`,
-			"package.json": `{"dependencies": {}}`,
-		})
-		if d.Rule != RuleSpin {
-			t.Errorf("rule = %d, want %d", d.Rule, RuleSpin)
-		}
-	})
-
 	t.Run("wrangler.toml + package.json → workerd wins", func(t *testing.T) {
 		d := classify(t, map[string]string{
 			"wrangler.toml": `name="x"`,
@@ -312,5 +293,30 @@ func TestMacOSMetadataIgnored(t *testing.T) {
 	}
 	if d.Rule != RuleStaticOnly {
 		t.Errorf("rule = %d, want %d (static-only); macOS metadata must not invalidate rule 1", d.Rule, RuleStaticOnly)
+	}
+}
+
+// TestSpinIsRejected: no Spin template ships, so a root spin.toml must fail
+// classification with ErrUnsupportedSource (a 400 at the deploy API) instead
+// of routing the app to a template that doesn't exist. It wins over any other
+// marker, as the retired rule 4 did.
+func TestSpinIsRejected(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"spin.toml alone":          {"spin.toml": `spin_manifest_version = "1"`, "src/lib.rs": "fn main(){}"},
+		"spin.toml + package.json": {"spin.toml": `spin_manifest_version = "1"`, "package.json": `{"dependencies": {}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Classifier{}.Classify(context.Background(), bytes.NewReader(makeTarball(t, files)))
+			if !errors.Is(err, ErrUnsupportedSource) {
+				t.Fatalf("err = %v, want ErrUnsupportedSource", err)
+			}
+			if !strings.Contains(err.Error(), "spin.toml") {
+				t.Errorf("error %q does not name spin.toml", err)
+			}
+		})
+	}
+	// A spin.toml below the root is just a file.
+	if d := classify(t, map[string]string{"sub/spin.toml": "x", "index.html": "<h1>hi</h1>"}); d.Template == "" {
+		t.Errorf("nested spin.toml: no template picked")
 	}
 }
