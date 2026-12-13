@@ -1,0 +1,91 @@
+{{- /*
+VibedJobs: the controller creates one Pod per job. Creating Pods is granted
+only in the namespaces jobs run in (namespaces.apps plus jobs.extraNamespaces),
+never cluster-wide. The NetworkPolicy gives job Pods no ingress at all (a job
+serves nothing) and the same egress as sandboxes.
+*/ -}}
+{{- if .Values.jobs.enabled }}
+{{- $root := . }}
+{{- $fullName := include "vibed.fullname" . }}
+{{- range (concat (list .Values.namespaces.apps) (.Values.jobs.extraNamespaces | default list)) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullName }}-controller-jobs
+  namespace: {{ . }}
+  labels:
+    {{- include "vibed.labels" $root | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullName }}-controller-jobs
+  namespace: {{ . }}
+  labels:
+    {{- include "vibed.labels" $root | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullName }}-controller-jobs
+subjects:
+  - kind: ServiceAccount
+    name: {{ $fullName }}-controller
+    namespace: {{ $root.Release.Namespace }}
+{{- if $root.Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullName }}-jobs
+  namespace: {{ . }}
+  labels:
+    {{- include "vibed.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: vibed.dev/job, operator: Exists }
+  policyTypes: [Ingress, Egress]
+  # No ingress rules: nothing may connect to a job.
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml $root.Values.networkPolicy.dnsSelector.namespaceLabels | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $root.Values.networkPolicy.dnsSelector.podLabels | nindent 14 }}
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    {{- if $root.Values.egressControl.enabled }}
+    # Egress control ON: jobs are not yet matched by the egress authorizer, so
+    # the proxy denies their requests. Jobs reach nothing outside the cluster.
+    {{- else }}
+    # Egress control OFF: public internet allowed, cluster-internal denied,
+    # as for sandboxes.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.100.100.200/32
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - fd00::/8
+              - fe80::/10
+              - ::1/128
+              - 64:ff9b::a9fe:0/112
+              - 64:ff9b::6464:64c8/128
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

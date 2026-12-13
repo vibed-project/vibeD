@@ -27,30 +27,72 @@ func (e AppRuntimeLane) Valid() bool {
 	}
 }
 
+// Defines values for CapabilitiesJobsIsolation.
+const (
+	None CapabilitiesJobsIsolation = "none"
+	Vm   CapabilitiesJobsIsolation = "vm"
+)
+
+// Valid indicates whether the value is a known member of the CapabilitiesJobsIsolation enum.
+func (e CapabilitiesJobsIsolation) Valid() bool {
+	switch e {
+	case None:
+		return true
+	case Vm:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for JobPhase.
+const (
+	JobPhaseFailed    JobPhase = "Failed"
+	JobPhasePending   JobPhase = "Pending"
+	JobPhaseRunning   JobPhase = "Running"
+	JobPhaseSucceeded JobPhase = "Succeeded"
+)
+
+// Valid indicates whether the value is a known member of the JobPhase enum.
+func (e JobPhase) Valid() bool {
+	switch e {
+	case JobPhaseFailed:
+		return true
+	case JobPhasePending:
+		return true
+	case JobPhaseRunning:
+		return true
+	case JobPhaseSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Phase.
 const (
-	Claiming  Phase = "Claiming"
-	Failed    Phase = "Failed"
-	Pending   Phase = "Pending"
-	Ready     Phase = "Ready"
-	Starting  Phase = "Starting"
-	Suspended Phase = "Suspended"
+	PhaseClaiming  Phase = "Claiming"
+	PhaseFailed    Phase = "Failed"
+	PhasePending   Phase = "Pending"
+	PhaseReady     Phase = "Ready"
+	PhaseStarting  Phase = "Starting"
+	PhaseSuspended Phase = "Suspended"
 )
 
 // Valid indicates whether the value is a known member of the Phase enum.
 func (e Phase) Valid() bool {
 	switch e {
-	case Claiming:
+	case PhaseClaiming:
 		return true
-	case Failed:
+	case PhaseFailed:
 		return true
-	case Pending:
+	case PhasePending:
 		return true
-	case Ready:
+	case PhaseReady:
 		return true
-	case Starting:
+	case PhaseStarting:
 		return true
-	case Suspended:
+	case PhaseSuspended:
 		return true
 	default:
 		return false
@@ -115,6 +157,25 @@ type App struct {
 
 // AppRuntimeLane defines model for App.Runtime.Lane.
 type AppRuntimeLane string
+
+// Capabilities defines model for Capabilities.
+type Capabilities struct {
+	// Features Names of the optional features this installation serves. "jobs" when /v1/jobs is enabled; "jobs.labels", "jobs.stop", "jobs.logs-after-exit" and "jobs.exit-code" with it.
+	Features []string `json:"features"`
+	Jobs     *struct {
+		Enabled *bool `json:"enabled,omitempty"`
+
+		// Isolation "vm" when job Pods run under a RuntimeClass (Kata), "none" when they run under the cluster default.
+		Isolation         *CapabilitiesJobsIsolation `json:"isolation,omitempty"`
+		MaxActiveDeadline *string                    `json:"max_active_deadline,omitempty"`
+		RequireDigest     *bool                      `json:"require_digest,omitempty"`
+		RuntimeClass      *string                    `json:"runtime_class,omitempty"`
+	} `json:"jobs,omitempty"`
+	Version string `json:"version"`
+}
+
+// CapabilitiesJobsIsolation "vm" when job Pods run under a RuntimeClass (Kata), "none" when they run under the cluster default.
+type CapabilitiesJobsIsolation string
 
 // DeployMetadata defines model for DeployMetadata.
 type DeployMetadata struct {
@@ -194,6 +255,66 @@ type Error struct {
 	Message string `json:"message"`
 }
 
+// Job defines model for Job.
+type Job struct {
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+
+	// ExitCode The container's exit code, once it has exited.
+	ExitCode   *int               `json:"exit_code,omitempty"`
+	FinishedAt *time.Time         `json:"finished_at,omitempty"`
+	Image      string             `json:"image"`
+	JobId      string             `json:"job_id"`
+	Labels     *map[string]string `json:"labels,omitempty"`
+	Message    *string            `json:"message,omitempty"`
+	OomKilled  *bool              `json:"oom_killed,omitempty"`
+	Owner      *string            `json:"owner,omitempty"`
+	Phase      JobPhase           `json:"phase"`
+
+	// Reason Why the job is in its phase: Exited, OOMKilled, Stopped, DeadlineExceeded, Invalid, PodFailed, PodLost, ImagePullFailed or Unschedulable.
+	Reason        *string    `json:"reason,omitempty"`
+	StartedAt     *time.Time `json:"started_at,omitempty"`
+	StopRequested *bool      `json:"stop_requested,omitempty"`
+	Stopped       *bool      `json:"stopped,omitempty"`
+}
+
+// JobCreate defines model for JobCreate.
+type JobCreate struct {
+	// ActiveDeadline Longest the job may run, as a Go duration ("30m"). At most the operator's maximum, which is also the default.
+	ActiveDeadline *string `json:"active_deadline,omitempty"`
+
+	// Args Replaces the image's arguments.
+	Args *[]string `json:"args,omitempty"`
+
+	// Command Replaces the image's entrypoint.
+	Command *[]string `json:"command,omitempty"`
+	Env     *[]EnvVar `json:"env,omitempty"`
+
+	// Image OCI image reference, which must start with a prefix the operator allows.
+	Image string `json:"image"`
+
+	// Labels Kubernetes labels for the job and its Pod, for listing by selector. Keys under vibed.dev/, agents.x-k8s.io/ or kubernetes.io/ are refused.
+	Labels *map[string]string `json:"labels,omitempty"`
+
+	// Name Chosen by the client. Creating the same job again returns it.
+	Name      string        `json:"name"`
+	Resources *JobResources `json:"resources,omitempty"`
+
+	// StopGracePeriod Time between SIGTERM and SIGKILL when the job is stopped, as a Go duration. Default 10s, at most 5m.
+	StopGracePeriod *string `json:"stop_grace_period,omitempty"`
+}
+
+// JobPhase defines model for JobPhase.
+type JobPhase string
+
+// JobResources defines model for JobResources.
+type JobResources struct {
+	// Cpu Kubernetes quantity, such as "500m".
+	Cpu *string `json:"cpu,omitempty"`
+
+	// Memory Kubernetes quantity, such as "256Mi".
+	Memory *string `json:"memory,omitempty"`
+}
+
 // Phase defines model for Phase.
 type Phase string
 
@@ -258,14 +379,26 @@ type Version struct {
 // AppID defines model for AppID.
 type AppID = string
 
+// JobID defines model for JobID.
+type JobID = string
+
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
+
+// Conflict defines model for Conflict.
+type Conflict = Error
+
+// Forbidden defines model for Forbidden.
+type Forbidden = Error
 
 // Internal defines model for Internal.
 type Internal = Error
 
 // NotFound defines model for NotFound.
 type NotFound = Error
+
+// NotImplemented defines model for NotImplemented.
+type NotImplemented = Error
 
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = Error
@@ -316,6 +449,23 @@ type DeployAppMultipartBody struct {
 	Source openapi_types.File `json:"source"`
 }
 
+// ListJobsParams defines parameters for ListJobs.
+type ListJobsParams struct {
+	// Selector A Kubernetes label selector, such as `hived.dev/run=r1,hived.dev/hive=h`.
+	Selector *string `form:"selector,omitempty" json:"selector,omitempty"`
+
+	// Limit Maximum number of jobs to return. Omitted or <= 0 returns all.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of jobs to skip, by name order.
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// StreamJobLogsParams defines parameters for StreamJobLogs.
+type StreamJobLogsParams struct {
+	Follow *bool `form:"follow,omitempty" json:"follow,omitempty"`
+}
+
 // RedeployAppMultipartRequestBody defines body for RedeployApp for multipart/form-data ContentType.
 type RedeployAppMultipartRequestBody RedeployAppMultipartBody
 
@@ -327,3 +477,6 @@ type CreateShareLinkJSONRequestBody CreateShareLinkJSONBody
 
 // DeployAppMultipartRequestBody defines body for DeployApp for multipart/form-data ContentType.
 type DeployAppMultipartRequestBody DeployAppMultipartBody
+
+// CreateJobJSONRequestBody defines body for CreateJob for application/json ContentType.
+type CreateJobJSONRequestBody = JobCreate

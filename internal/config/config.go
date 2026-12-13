@@ -25,6 +25,39 @@ type Config struct {
 	GC           GCConfig           `yaml:"gc"`
 	Tracing      TracingConfig      `yaml:"tracing"`
 	Egress       EgressConfig       `yaml:"egress"`
+	Jobs         JobsConfig         `yaml:"jobs"`
+}
+
+// JobsConfig controls VibedJobs, container images run to completion once
+// (/v1/jobs). Off by default, and with no AllowedImages every image is refused.
+type JobsConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// AllowedImages are prefixes an image reference must start with, such as
+	// "ghcr.io/acme/". End a registry or path with "/" so that it does not
+	// also match a longer name.
+	AllowedImages []string `yaml:"allowedImages"`
+	// RequireDigest refuses image references not pinned by @sha256: digest.
+	RequireDigest bool `yaml:"requireDigest"`
+	// MaxActivePerOwner caps the jobs of one owner that have not finished.
+	MaxActivePerOwner int `yaml:"maxActivePerOwner"`
+	// MaxActiveDeadline caps spec.activeDeadline, and is the deadline of a job
+	// that sets none. 0 means no cap.
+	MaxActiveDeadline time.Duration `yaml:"maxActiveDeadline"`
+	// DefaultResources fill a job's unset CPU and memory.
+	DefaultResources JobResourcesConfig `yaml:"defaultResources"`
+	// MaxResources caps a job's CPU and memory.
+	MaxResources JobResourcesConfig `yaml:"maxResources"`
+	// RuntimeClass is the RuntimeClass vibed-controller runs job Pods with
+	// (--job-runtime-class); /v1/capabilities reports isolation from it.
+	RuntimeClass string `yaml:"runtimeClass"`
+	// MaxLogBytes caps one /v1/jobs/{id}/logs response.
+	MaxLogBytes int64 `yaml:"maxLogBytes"`
+}
+
+// JobResourcesConfig is a CPU and memory pair in Kubernetes quantity syntax.
+type JobResourcesConfig struct {
+	CPU    string `yaml:"cpu"`
+	Memory string `yaml:"memory"`
 }
 
 // EgressConfig is the deploy-side view of egress control: what the deploy API
@@ -337,6 +370,13 @@ func Default() *Config {
 		},
 		Tracing: TracingConfig{
 			SampleRate: 1.0,
+		},
+		Jobs: JobsConfig{
+			MaxActivePerOwner: 20,
+			MaxActiveDeadline: 24 * time.Hour,
+			DefaultResources:  JobResourcesConfig{CPU: "500m", Memory: "256Mi"},
+			MaxResources:      JobResourcesConfig{CPU: "4", Memory: "8Gi"},
+			MaxLogBytes:       10 << 20,
 		},
 		Audit: AuditConfig{
 			// Default fail-open: dev clusters and the default Helm install

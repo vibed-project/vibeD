@@ -21,6 +21,7 @@ package controllerapp
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -92,6 +93,10 @@ func Main() {
 		workerdResync        time.Duration
 		upgradeCRDs          bool
 		sourceConfig         string
+		jobsEnabled          bool
+		jobRuntimeClass      string
+		jobNodeSelector      stringList
+		jobTolerations       string
 	)
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8081", "Address the metrics endpoint binds to.")
@@ -137,6 +142,14 @@ func Main() {
 		"Path to the vibeD config file (the API server's vibed.yaml). Only storage.tarball is read: with the s3 backend the controller "+
 			"pre-signs a fresh GET URL from each app's stored s3:// source reference whenever it hands the source to an agent or the fast lane, "+
 			"so it needs the same bucket and credentials as the API server. Empty = source references are passed through unchanged (served backend).")
+	flag.BoolVar(&jobsEnabled, "jobs", false,
+		"Run VibedJobs: container images run to completion once, each in its own Pod. Needs the VibedJob CRD (deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml).")
+	flag.StringVar(&jobRuntimeClass, "job-runtime-class", "",
+		"RuntimeClass of every job Pod, such as kata-qemu. Empty runs jobs under the cluster default, without VM isolation.")
+	flag.Var(&jobNodeSelector, "job-node-selector",
+		"Node label every job Pod must match, as key=value (repeatable), such as the label of the nodes that can run Kata.")
+	flag.StringVar(&jobTolerations, "job-tolerations", "",
+		"Tolerations of every job Pod, as a JSON list of Kubernetes Toleration objects.")
 	flag.Var(&laneBackends, "lane-backend",
 		"Runtime backend for new apps on a lane, as lane=backend (repeatable), e.g. general=mybackend. "+
 			"Lanes not listed use the built-in agent-sandbox backend. Plugin backends must be compiled into this controller build.")
@@ -336,6 +349,32 @@ func Main() {
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		fatal(logger, "reconciler setup", err)
+	}
+	if jobsEnabled {
+		gk := vibedv1.GroupVersion.WithKind("VibedJob").GroupKind()
+		if _, err := mgr.GetRESTMapper().RESTMapping(gk, vibedv1.GroupVersion.Version); err != nil {
+			fatal(logger, "jobs", fmt.Errorf("--jobs needs the VibedJob CRD; install it with kubectl apply -f deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml: %w", err))
+		}
+		jobs := &controller.JobReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), RuntimeClass: jobRuntimeClass}
+		if len(jobNodeSelector) > 0 {
+			jobs.NodeSelector = map[string]string{}
+			for _, kv := range jobNodeSelector {
+				k, v, ok := strings.Cut(kv, "=")
+				if !ok || k == "" {
+					fatal(logger, "flags", fmt.Errorf("--job-node-selector %q: want key=value", kv))
+				}
+				jobs.NodeSelector[k] = v
+			}
+		}
+		if jobTolerations != "" {
+			if err := json.Unmarshal([]byte(jobTolerations), &jobs.Tolerations); err != nil {
+				fatal(logger, "flags", fmt.Errorf("--job-tolerations: %w", err))
+			}
+		}
+		if err := jobs.SetupJobsWithManager(mgr); err != nil {
+			fatal(logger, "job controller setup", err)
+		}
+		logger.Info("jobs enabled", "runtimeClass", jobRuntimeClass)
 	}
 
 	// Periodically validate the base image backing each warm-pool slot (BYO

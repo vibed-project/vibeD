@@ -30,6 +30,7 @@ import (
 
 	vibedauth "github.com/vibed-project/vibeD/internal/auth"
 	"github.com/vibed-project/vibeD/internal/deploy"
+	"github.com/vibed-project/vibeD/internal/jobs"
 	"github.com/vibed-project/vibeD/pkg/api"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
@@ -50,6 +51,9 @@ type Server struct {
 	// endpoints return 501 (the pre-wired A2 behavior), so the server is
 	// usable for ops-only mode without a K8s connection.
 	Deploy *deploy.Service
+	// Jobs backs /v1/jobs. nil when jobs are not enabled: those endpoints
+	// then return 501 and /v1/capabilities reports jobs as off.
+	Jobs *jobs.Service
 
 	// MaxConcurrentLogStreamsPerUser caps simultaneous /v1/logs SSE
 	// connections per authenticated user. <=0 falls back to

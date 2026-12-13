@@ -29,6 +29,10 @@ tags:
     description: Deploy + lifecycle endpoints.
   - name: apps
     description: Read + manage existing apps.
+  - name: jobs
+    description: >-
+      Container images run to completion once, each in its own Pod. Off unless
+      the operator enables jobs; then 501 otherwise.
   - name: templates
     description: Available runtime templates.
   - name: ops
@@ -386,6 +390,179 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/jobs:
+    post:
+      tags: [jobs]
+      operationId: createJob
+      summary: Run a container image to completion.
+      description: |
+        Creates a job by the name the client chooses. Creating it again with
+        the same spec and labels returns the existing job (200); anything
+        different under that name is a conflict (409). The image must start
+        with one of the operator's allowed prefixes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobCreate' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '200':
+          description: The job existed with this spec already.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429':
+          description: The owner has too many jobs that have not finished.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+    get:
+      tags: [jobs]
+      operationId: listJobs
+      summary: List the caller's jobs, optionally by label.
+      parameters:
+        - name: selector
+          in: query
+          required: false
+          schema: { type: string }
+          description: >-
+            A Kubernetes label selector, such as
+            `hived.dev/run=r1,hived.dev/hive=h`.
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer }
+          description: Maximum number of jobs to return. Omitted or <= 0 returns all.
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer }
+          description: Number of jobs to skip, by name order.
+      responses:
+        '200':
+          description: Jobs, sorted by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Job' }
+                  total: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+
+  /v1/jobs/{job_id}:
+    parameters:
+      - $ref: '#/components/parameters/JobID'
+    get:
+      tags: [jobs]
+      operationId: getJob
+      summary: Get a job, with its exit code once it has exited.
+      responses:
+        '200':
+          description: The job.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+    delete:
+      tags: [jobs]
+      operationId: deleteJob
+      summary: Delete a job and its Pod, with its logs.
+      responses:
+        '204':
+          description: Deleted.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+
+  /v1/jobs/{job_id}/stop:
+    parameters:
+      - $ref: '#/components/parameters/JobID'
+    post:
+      tags: [jobs]
+      operationId: stopJob
+      summary: Stop a job, keeping its logs and exit code.
+      description: |
+        The container gets SIGTERM, and SIGKILL after the job's stop grace
+        period. The job and its Pod stay until the job is deleted. Stopping a
+        job that has finished or was stopped already changes nothing.
+      responses:
+        '202':
+          description: Stop requested.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+
+  /v1/jobs/{job_id}/logs:
+    parameters:
+      - $ref: '#/components/parameters/JobID'
+    get:
+      tags: [jobs]
+      operationId: streamJobLogs
+      summary: Stream a job's stdout and stderr via SSE, from the start.
+      description: |
+        Without `follow` the stream ends at the output so far. With
+        `follow=true` it stays open until the container exits. The output is
+        readable after the job finishes, until it is deleted, up to the
+        operator's `jobs.maxLogBytes`.
+      parameters:
+        - name: follow
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Server-Sent Events stream of log lines.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The job has no Pod or no started container yet.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
+
+  /v1/capabilities:
+    get:
+      tags: [ops]
+      operationId: getCapabilities
+      summary: What this vibeD supports.
+      description: |
+        Lets a client check, before it relies on them, which optional
+        features this installation has turned on.
+      responses:
+        '200':
+          description: Capabilities.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Capabilities' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /v1/templates:
     get:
       tags: [templates]
@@ -447,6 +624,13 @@ components:
       description: OIDC bearer token issued by vibed-api after OIDC login.
 
   parameters:
+    JobID:
+      name: job_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-z0-9-]{1,63}$'
     AppID:
       name: app_id
       in: path
@@ -608,6 +792,106 @@ components:
             template:   { type: string }
         last_deployed_at: { type: string, format: date-time }
 
+    JobResources:
+      type: object
+      properties:
+        cpu:    { type: string, description: 'Kubernetes quantity, such as "500m".' }
+        memory: { type: string, description: 'Kubernetes quantity, such as "256Mi".' }
+
+    JobCreate:
+      type: object
+      required: [name, image]
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+          description: Chosen by the client. Creating the same job again returns it.
+        image:
+          type: string
+          description: OCI image reference, which must start with a prefix the operator allows.
+        command:
+          type: array
+          items: { type: string }
+          description: Replaces the image's entrypoint.
+        args:
+          type: array
+          items: { type: string }
+          description: Replaces the image's arguments.
+        env:
+          type: array
+          items: { $ref: '#/components/schemas/EnvVar' }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+          description: >-
+            Kubernetes labels for the job and its Pod, for listing by selector.
+            Keys under vibed.dev/, agents.x-k8s.io/ or kubernetes.io/ are refused.
+        resources: { $ref: '#/components/schemas/JobResources' }
+        active_deadline:
+          type: string
+          description: Longest the job may run, as a Go duration ("30m"). At most the operator's maximum, which is also the default.
+        stop_grace_period:
+          type: string
+          description: Time between SIGTERM and SIGKILL when the job is stopped, as a Go duration. Default 10s, at most 5m.
+
+    JobPhase:
+      type: string
+      enum: [Pending, Running, Succeeded, Failed]
+
+    Job:
+      type: object
+      required: [job_id, phase, image]
+      properties:
+        job_id:     { type: string }
+        owner:      { type: string }
+        image:      { type: string }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+        phase:      { $ref: '#/components/schemas/JobPhase' }
+        reason:
+          type: string
+          description: >-
+            Why the job is in its phase: Exited, OOMKilled, Stopped,
+            DeadlineExceeded, Invalid, PodFailed, PodLost, ImagePullFailed or
+            Unschedulable.
+        message:    { type: string }
+        exit_code:
+          type: integer
+          description: The container's exit code, once it has exited.
+        oom_killed: { type: boolean }
+        stop_requested: { type: boolean }
+        stopped:    { type: boolean }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+
+    Capabilities:
+      type: object
+      required: [version, features]
+      properties:
+        version: { type: string }
+        features:
+          type: array
+          items: { type: string }
+          description: >-
+            Names of the optional features this installation serves. "jobs"
+            when /v1/jobs is enabled; "jobs.labels", "jobs.stop",
+            "jobs.logs-after-exit" and "jobs.exit-code" with it.
+        jobs:
+          type: object
+          properties:
+            enabled: { type: boolean }
+            isolation:
+              type: string
+              enum: [vm, none]
+              description: >-
+                "vm" when job Pods run under a RuntimeClass (Kata), "none" when
+                they run under the cluster default.
+            runtime_class: { type: string }
+            require_digest: { type: boolean }
+            max_active_deadline: { type: string }
+
     Template:
       type: object
       required: [name, lane]
@@ -635,6 +919,21 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     Unauthorized:
       description: Missing or invalid auth.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Not allowed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Conflicts with what exists.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotImplemented:
+      description: Not enabled on this installation.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

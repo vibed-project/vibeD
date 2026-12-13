@@ -1,0 +1,182 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.18.0
+  name: vibedjobs.vibed.dev
+spec:
+  group: vibed.dev
+  names:
+    kind: VibedJob
+    listKind: VibedJobList
+    plural: vibedjobs
+    shortNames:
+    - vjob
+    singular: vibedjob
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.reason
+      name: Reason
+      type: string
+    - jsonPath: .status.exitCode
+      name: Exit
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: VibedJob is a container image run to completion once.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              VibedJobSpec is the desired state of a VibedJob. Everything but Stop is
+              fixed once the job exists.
+            properties:
+              activeDeadline:
+                description: |-
+                  ActiveDeadline is the longest the job may run, in Go duration syntax
+                  ("30m"). Empty means the operator's maximum, if any.
+                type: string
+              args:
+                description: Args replaces the image's arguments when set.
+                items:
+                  type: string
+                maxItems: 256
+                type: array
+              command:
+                description: Command replaces the image's entrypoint when set.
+                items:
+                  type: string
+                maxItems: 64
+                type: array
+              env:
+                description: Env are environment variables of the container, with
+                  literal values.
+                items:
+                  description: EnvVar is a single environment variable passed to the
+                    user process.
+                  properties:
+                    name:
+                      type: string
+                    value:
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 128
+                type: array
+              image:
+                description: |-
+                  Image is the OCI image to run, by tag or digest. The operator limits
+                  which images may run (jobs.allowedImages).
+                maxLength: 512
+                minLength: 1
+                type: string
+              owner:
+                description: Owner is the authenticated identity that created the
+                  job.
+                type: string
+              resources:
+                description: |-
+                  Resources limits the container. Empty fields take the operator's
+                  defaults; nothing is ever unlimited.
+                properties:
+                  cpu:
+                    type: string
+                  memory:
+                    type: string
+                type: object
+              stop:
+                description: |-
+                  Stop asks the controller to stop the job: SIGTERM, then SIGKILL after
+                  StopGracePeriod. The job and its Pod stay, with their logs and exit
+                  code, until the job is deleted. It cannot be undone.
+                type: boolean
+              stopGracePeriod:
+                description: |-
+                  StopGracePeriod is how long the container has between SIGTERM and
+                  SIGKILL when it is stopped, in Go duration syntax. Default 10s, at most
+                  5m.
+                type: string
+            required:
+            - image
+            - owner
+            type: object
+          status:
+            description: VibedJobStatus is the observed state of a VibedJob.
+            properties:
+              exitCode:
+                description: ExitCode is the container's exit code, once it has exited.
+                format: int32
+                type: integer
+              finishedAt:
+                description: FinishedAt is when the container exited.
+                format: date-time
+                type: string
+              message:
+                description: Message explains Reason for people.
+                type: string
+              observedGeneration:
+                description: ObservedGeneration is the generation this status was
+                  written for.
+                format: int64
+                type: integer
+              oomKilled:
+                description: |-
+                  OOMKilled is true when the container was killed for exceeding its
+                  memory limit.
+                type: boolean
+              phase:
+                description: JobPhase is the coarse lifecycle of a VibedJob.
+                enum:
+                - Pending
+                - Running
+                - Succeeded
+                - Failed
+                type: string
+              podName:
+                description: PodName is the Pod running the job.
+                type: string
+              reason:
+                description: Reason is a CamelCase word for why the job is in its
+                  phase.
+                type: string
+              startedAt:
+                description: StartedAt is when the container started.
+                format: date-time
+                type: string
+              stopped:
+                description: Stopped is true once the controller has acted on spec.stop.
+                type: boolean
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

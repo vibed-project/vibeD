@@ -33,6 +33,10 @@ const (
 	ActionAppShare    Action = "app.share"    // share/unshare, manage share links
 	ActionUserManage  Action = "user.manage"  // manage users/departments
 	ActionAuditRead   Action = "audit.read"   // read the audit trail
+	ActionJobGet      Action = "job.get"      // read a job or list jobs
+	ActionJobCreate   Action = "job.create"   // create a job
+	ActionJobStop     Action = "job.stop"     // stop a job
+	ActionJobDelete   Action = "job.delete"   // delete a job
 )
 
 // Resource describes the object an action targets. For app actions it is the

@@ -68,6 +68,12 @@ rules:
   - apiGroups: ["vibed.dev"]
     resources: ["vibedapps/status"]
     verbs: ["get"]
+  {{- if .Values.jobs.enabled }}
+  # --- VibedJob: /v1/jobs creates, stops (patch spec.stop) and deletes these.
+  - apiGroups: ["vibed.dev"]
+    resources: ["vibedjobs"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  {{- end }}
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1

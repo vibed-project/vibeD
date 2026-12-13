@@ -67,9 +67,30 @@ type ServerInterface interface {
 	// GetAppVersions List the app's deploy history (newest first).
 	// (GET /v1/apps/{app_id}/versions)
 	GetAppVersions(w http.ResponseWriter, r *http.Request, appId AppID)
+	// GetCapabilities What this vibeD supports.
+	// (GET /v1/capabilities)
+	GetCapabilities(w http.ResponseWriter, r *http.Request)
 	// DeployApp Deploy a new app.
 	// (POST /v1/deploy)
 	DeployApp(w http.ResponseWriter, r *http.Request)
+	// ListJobs List the caller's jobs, optionally by label.
+	// (GET /v1/jobs)
+	ListJobs(w http.ResponseWriter, r *http.Request, params ListJobsParams)
+	// CreateJob Run a container image to completion.
+	// (POST /v1/jobs)
+	CreateJob(w http.ResponseWriter, r *http.Request)
+	// DeleteJob Delete a job and its Pod, with its logs.
+	// (DELETE /v1/jobs/{job_id})
+	DeleteJob(w http.ResponseWriter, r *http.Request, jobId JobID)
+	// GetJob Get a job, with its exit code once it has exited.
+	// (GET /v1/jobs/{job_id})
+	GetJob(w http.ResponseWriter, r *http.Request, jobId JobID)
+	// StreamJobLogs Stream a job's stdout and stderr via SSE, from the start.
+	// (GET /v1/jobs/{job_id}/logs)
+	StreamJobLogs(w http.ResponseWriter, r *http.Request, jobId JobID, params StreamJobLogsParams)
+	// StopJob Stop a job, keeping its logs and exit code.
+	// (POST /v1/jobs/{job_id}/stop)
+	StopJob(w http.ResponseWriter, r *http.Request, jobId JobID)
 	// ListTemplates List available runtime templates.
 	// (GET /v1/templates)
 	ListTemplates(w http.ResponseWriter, r *http.Request)
@@ -461,11 +482,218 @@ func (siw *ServerInterfaceWrapper) GetAppVersions(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetCapabilities operation middleware
+func (siw *ServerInterfaceWrapper) GetCapabilities(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCapabilities(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeployApp operation middleware
 func (siw *ServerInterfaceWrapper) DeployApp(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeployApp(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListJobs operation middleware
+func (siw *ServerInterfaceWrapper) ListJobs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListJobsParams
+
+	// ------------- Optional query parameter "selector" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "selector", r.URL.Query(), &params.Selector, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "selector"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "selector", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListJobs(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateJob operation middleware
+func (siw *ServerInterfaceWrapper) CreateJob(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateJob(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteJob operation middleware
+func (siw *ServerInterfaceWrapper) DeleteJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId JobID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteJob(w, r, jobId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetJob operation middleware
+func (siw *ServerInterfaceWrapper) GetJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId JobID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetJob(w, r, jobId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StreamJobLogs operation middleware
+func (siw *ServerInterfaceWrapper) StreamJobLogs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId JobID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StreamJobLogsParams
+
+	// ------------- Optional query parameter "follow" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "follow", r.URL.Query(), &params.Follow, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "follow"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "follow", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StreamJobLogs(w, r, jobId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StopJob operation middleware
+func (siw *ServerInterfaceWrapper) StopJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "job_id" -------------
+	var jobId JobID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "job_id", r.PathValue("job_id"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "job_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopJob(w, r, jobId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -621,6 +849,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/apps/{app_id}/rollback", wrapper.RollbackApp)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/apps/{app_id}/share-links", wrapper.ListShareLinks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/apps/{app_id}/share-links", wrapper.CreateShareLink)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/jobs", wrapper.ListJobs)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/jobs", wrapper.CreateJob)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/jobs/{job_id}", wrapper.DeleteJob)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/jobs/{job_id}", wrapper.GetJob)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/jobs/{job_id}/stop", wrapper.StopJob)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/jobs/{job_id}/logs", wrapper.StreamJobLogs)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/capabilities", wrapper.GetCapabilities)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/templates", wrapper.ListTemplates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz", wrapper.Healthz)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/readyz", wrapper.Readyz)
@@ -631,9 +866,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 type BadRequestJSONResponse Error
 
+type ConflictJSONResponse Error
+
+type ForbiddenJSONResponse Error
+
 type InternalJSONResponse Error
 
 type NotFoundJSONResponse Error
+
+type NotImplementedJSONResponse Error
 
 type UnauthorizedJSONResponse Error
 
@@ -1360,6 +1601,41 @@ func (response GetAppVersions404JSONResponse) VisitGetAppVersionsResponse(w http
 	return err
 }
 
+type GetCapabilitiesRequestObject struct {
+}
+
+type GetCapabilitiesResponseObject interface {
+	VisitGetCapabilitiesResponse(w http.ResponseWriter) error
+}
+
+type GetCapabilities200JSONResponse Capabilities
+
+func (response GetCapabilities200JSONResponse) VisitGetCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCapabilities401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetCapabilities401JSONResponse) VisitGetCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeployAppRequestObject struct {
 	Body *multipart.Reader
 }
@@ -1452,6 +1728,515 @@ func (response DeployApp500JSONResponse) VisitDeployAppResponse(w http.ResponseW
 	return err
 }
 
+type ListJobsRequestObject struct {
+	Params ListJobsParams
+}
+
+type ListJobsResponseObject interface {
+	VisitListJobsResponse(w http.ResponseWriter) error
+}
+
+type ListJobs200JSONResponse struct {
+	Items []Job `json:"items"`
+	Total int   `json:"total"`
+}
+
+func (response ListJobs200JSONResponse) VisitListJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListJobs400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListJobs400JSONResponse) VisitListJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListJobs401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListJobs401JSONResponse) VisitListJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListJobs501JSONResponse struct{ NotImplementedJSONResponse }
+
+func (response ListJobs501JSONResponse) VisitListJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJobRequestObject struct {
+	Body *CreateJobJSONRequestBody
+}
+
+type CreateJobResponseObject interface {
+	VisitCreateJobResponse(w http.ResponseWriter) error
+}
+
+type CreateJob200JSONResponse Job
+
+func (response CreateJob200JSONResponse) VisitCreateJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJob201JSONResponse Job
+
+func (response CreateJob201JSONResponse) VisitCreateJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJob400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateJob400JSONResponse) VisitCreateJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJob401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateJob401JSONResponse) VisitCreateJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJob403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateJob403JSONResponse) VisitCreateJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJob409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateJob409JSONResponse) VisitCreateJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJob429JSONResponse Error
+
+func (response CreateJob429JSONResponse) VisitCreateJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJob501JSONResponse struct{ NotImplementedJSONResponse }
+
+func (response CreateJob501JSONResponse) VisitCreateJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteJobRequestObject struct {
+	JobId JobID `json:"job_id"`
+}
+
+type DeleteJobResponseObject interface {
+	VisitDeleteJobResponse(w http.ResponseWriter) error
+}
+
+type DeleteJob204Response struct {
+}
+
+func (response DeleteJob204Response) VisitDeleteJobResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteJob401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteJob401JSONResponse) VisitDeleteJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteJob403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteJob403JSONResponse) VisitDeleteJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteJob404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeleteJob404JSONResponse) VisitDeleteJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteJob501JSONResponse struct{ NotImplementedJSONResponse }
+
+func (response DeleteJob501JSONResponse) VisitDeleteJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobRequestObject struct {
+	JobId JobID `json:"job_id"`
+}
+
+type GetJobResponseObject interface {
+	VisitGetJobResponse(w http.ResponseWriter) error
+}
+
+type GetJob200JSONResponse Job
+
+func (response GetJob200JSONResponse) VisitGetJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJob401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetJob401JSONResponse) VisitGetJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJob404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetJob404JSONResponse) VisitGetJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJob501JSONResponse struct{ NotImplementedJSONResponse }
+
+func (response GetJob501JSONResponse) VisitGetJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamJobLogsRequestObject struct {
+	JobId  JobID `json:"job_id"`
+	Params StreamJobLogsParams
+}
+
+type StreamJobLogsResponseObject interface {
+	VisitStreamJobLogsResponse(w http.ResponseWriter) error
+}
+
+type StreamJobLogs200TexteventStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response StreamJobLogs200TexteventStreamResponse) VisitStreamJobLogsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// If w doesn't support flushing, fall back to io.Copy.
+		_, err := io.Copy(w, response.Body)
+		return err
+	}
+	// text/event-stream messages are typically small; use a
+	// modest buffer and flush after each chunk so clients see
+	// events immediately instead of waiting on OS buffering.
+	buf := make([]byte, 4096)
+	for {
+		n, err := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return writeErr
+			}
+			flusher.Flush()
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+type StreamJobLogs401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response StreamJobLogs401JSONResponse) VisitStreamJobLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamJobLogs404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response StreamJobLogs404JSONResponse) VisitStreamJobLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamJobLogs409JSONResponse Error
+
+func (response StreamJobLogs409JSONResponse) VisitStreamJobLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamJobLogs501JSONResponse struct{ NotImplementedJSONResponse }
+
+func (response StreamJobLogs501JSONResponse) VisitStreamJobLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopJobRequestObject struct {
+	JobId JobID `json:"job_id"`
+}
+
+type StopJobResponseObject interface {
+	VisitStopJobResponse(w http.ResponseWriter) error
+}
+
+type StopJob202JSONResponse Job
+
+func (response StopJob202JSONResponse) VisitStopJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopJob401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response StopJob401JSONResponse) VisitStopJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopJob403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response StopJob403JSONResponse) VisitStopJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopJob404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response StopJob404JSONResponse) VisitStopJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopJob501JSONResponse struct{ NotImplementedJSONResponse }
+
+func (response StopJob501JSONResponse) VisitStopJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotImplementedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListTemplatesRequestObject struct {
 }
 
@@ -1519,9 +2304,30 @@ type StrictServerInterface interface {
 	// GetAppVersions List the app's deploy history (newest first).
 	// (GET /v1/apps/{app_id}/versions)
 	GetAppVersions(ctx context.Context, request GetAppVersionsRequestObject) (GetAppVersionsResponseObject, error)
+	// GetCapabilities What this vibeD supports.
+	// (GET /v1/capabilities)
+	GetCapabilities(ctx context.Context, request GetCapabilitiesRequestObject) (GetCapabilitiesResponseObject, error)
 	// DeployApp Deploy a new app.
 	// (POST /v1/deploy)
 	DeployApp(ctx context.Context, request DeployAppRequestObject) (DeployAppResponseObject, error)
+	// ListJobs List the caller's jobs, optionally by label.
+	// (GET /v1/jobs)
+	ListJobs(ctx context.Context, request ListJobsRequestObject) (ListJobsResponseObject, error)
+	// CreateJob Run a container image to completion.
+	// (POST /v1/jobs)
+	CreateJob(ctx context.Context, request CreateJobRequestObject) (CreateJobResponseObject, error)
+	// DeleteJob Delete a job and its Pod, with its logs.
+	// (DELETE /v1/jobs/{job_id})
+	DeleteJob(ctx context.Context, request DeleteJobRequestObject) (DeleteJobResponseObject, error)
+	// GetJob Get a job, with its exit code once it has exited.
+	// (GET /v1/jobs/{job_id})
+	GetJob(ctx context.Context, request GetJobRequestObject) (GetJobResponseObject, error)
+	// StreamJobLogs Stream a job's stdout and stderr via SSE, from the start.
+	// (GET /v1/jobs/{job_id}/logs)
+	StreamJobLogs(ctx context.Context, request StreamJobLogsRequestObject) (StreamJobLogsResponseObject, error)
+	// StopJob Stop a job, keeping its logs and exit code.
+	// (POST /v1/jobs/{job_id}/stop)
+	StopJob(ctx context.Context, request StopJobRequestObject) (StopJobResponseObject, error)
 	// ListTemplates List available runtime templates.
 	// (GET /v1/templates)
 	ListTemplates(ctx context.Context, request ListTemplatesRequestObject) (ListTemplatesResponseObject, error)
@@ -1952,6 +2758,30 @@ func (sh *strictHandler) GetAppVersions(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// GetCapabilities operation middleware
+func (sh *strictHandler) GetCapabilities(w http.ResponseWriter, r *http.Request) {
+	var request GetCapabilitiesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCapabilities(ctx, request.(GetCapabilitiesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCapabilities")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCapabilitiesResponseObject); ok {
+		if err := validResponse.VisitGetCapabilitiesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeployApp operation middleware
 func (sh *strictHandler) DeployApp(w http.ResponseWriter, r *http.Request) {
 	var request DeployAppRequestObject
@@ -1976,6 +2806,168 @@ func (sh *strictHandler) DeployApp(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeployAppResponseObject); ok {
 		if err := validResponse.VisitDeployAppResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListJobs operation middleware
+func (sh *strictHandler) ListJobs(w http.ResponseWriter, r *http.Request, params ListJobsParams) {
+	var request ListJobsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListJobs(ctx, request.(ListJobsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListJobs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListJobsResponseObject); ok {
+		if err := validResponse.VisitListJobsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateJob operation middleware
+func (sh *strictHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
+	var request CreateJobRequestObject
+
+	var body CreateJobJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateJob(ctx, request.(CreateJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateJobResponseObject); ok {
+		if err := validResponse.VisitCreateJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteJob operation middleware
+func (sh *strictHandler) DeleteJob(w http.ResponseWriter, r *http.Request, jobId JobID) {
+	var request DeleteJobRequestObject
+
+	request.JobId = jobId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteJob(ctx, request.(DeleteJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteJobResponseObject); ok {
+		if err := validResponse.VisitDeleteJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetJob operation middleware
+func (sh *strictHandler) GetJob(w http.ResponseWriter, r *http.Request, jobId JobID) {
+	var request GetJobRequestObject
+
+	request.JobId = jobId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetJob(ctx, request.(GetJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetJobResponseObject); ok {
+		if err := validResponse.VisitGetJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StreamJobLogs operation middleware
+func (sh *strictHandler) StreamJobLogs(w http.ResponseWriter, r *http.Request, jobId JobID, params StreamJobLogsParams) {
+	var request StreamJobLogsRequestObject
+
+	request.JobId = jobId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StreamJobLogs(ctx, request.(StreamJobLogsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StreamJobLogs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StreamJobLogsResponseObject); ok {
+		if err := validResponse.VisitStreamJobLogsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StopJob operation middleware
+func (sh *strictHandler) StopJob(w http.ResponseWriter, r *http.Request, jobId JobID) {
+	var request StopJobRequestObject
+
+	request.JobId = jobId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StopJob(ctx, request.(StopJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopJobResponseObject); ok {
+		if err := validResponse.VisitStopJobResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -2012,78 +3004,109 @@ func (sh *strictHandler) ListTemplates(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"rv5nAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

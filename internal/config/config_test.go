@@ -80,3 +80,23 @@ storage:
 		t.Error("a missing file must be an error")
 	}
 }
+
+func TestLoadJobs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vibed.yaml")
+	data := []byte("jobs:\n  enabled: true\n  allowedImages: [\"ghcr.io/acme/\"]\n  requireDigest: true\n  maxActiveDeadline: \"30m\"\n  maxResources: {cpu: \"2\", memory: \"1Gi\"}\n")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := cfg.Jobs
+	if !j.Enabled || j.AllowedImages[0] != "ghcr.io/acme/" || !j.RequireDigest || j.MaxActiveDeadline != 30*time.Minute {
+		t.Fatalf("jobs %+v", j)
+	}
+	// Unset fields keep their defaults.
+	if j.MaxActivePerOwner != 20 || j.DefaultResources.CPU != "500m" || j.MaxResources.Memory != "1Gi" || j.MaxLogBytes != 10<<20 {
+		t.Fatalf("defaults %+v", j)
+	}
+}
