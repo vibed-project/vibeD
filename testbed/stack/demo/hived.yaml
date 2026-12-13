@@ -1,0 +1,37 @@
+# hiveD demo resources: a Colony, an Agent and its first AgentVersion.
+apiVersion: hived/v1alpha1
+kind: Colony
+metadata:
+  name: acme
+spec:
+  displayName: Acme Corp
+  quotas:
+    maxConcurrentRuns: 4
+    tokenBudget: 1000000
+    costBudget: "25.00"
+  memoryRoot: colony/acme
+---
+apiVersion: hived/v1alpha1
+kind: Agent
+metadata:
+  name: report-writer
+  colony: acme
+spec:
+  description: Summarises quarterly reports for the finance team
+---
+apiVersion: hived/v1alpha1
+kind: AgentVersion
+metadata:
+  name: report-writer-v1
+  colony: acme
+spec:
+  agent: report-writer
+  version: v1
+  instructions: "Summarise the report in three bullet points. Keep customer data in the EU."
+  model:
+    provider: routed
+    name: auto
+  limits:
+    maxSteps: 8
+    maxTokens: 20000
+    timeout: 300s

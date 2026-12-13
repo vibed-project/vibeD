@@ -27,7 +27,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 #
 # nginxinc/nginx-unprivileged ships nginx configured to listen on :8080 and
 # run as UID 101 so we don't need a setcap dance or root for binding.
-FROM nginxinc/nginx-unprivileged:alpine
+FROM docker.io/nginxinc/nginx-unprivileged:alpine
 
 USER root
 
