@@ -145,9 +145,11 @@ All values, with comments:
   outbound traffic is limited to DNS and the TCP ports in
   `networkPolicy.egressPorts` (443 and 5432 by default). Narrow it with
   `networkPolicy.ingressFrom` (for example your ingress controller's
-  namespace) and `networkPolicy.egressTo`. The policy has only been
-  rendered and linted so far; check that your cluster's network plugin
-  enforces it.
+  namespace) and `networkPolicy.egressTo`. Your network plugin must
+  enforce NetworkPolicies. Many plugins, kind's among them, start
+  filtering a new pod's traffic only about a second after it starts,
+  and connections opened before are not filtered afterwards; stewardd
+  opens its database and issuer connections at startup and keeps them.
 
 A changed configuration rolls the pods.
 
@@ -162,6 +164,7 @@ new pods start; they are forward only, so take a database backup first
 `make kind-smoke` builds the image and installs the chart in a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster, next to Postgres
 and Dex. It signs in through Dex, writes an entry, issues a key and
-resolves over `/mcp`, all with `curl`. `KEEP=1 make kind-smoke` keeps
+resolves over `/mcp`, all with `curl`. It then checks the NetworkPolicy
+from a probe pod: Postgres and Dex reachable, the Kubernetes API not. `KEEP=1 make kind-smoke` keeps
 the cluster afterwards. Its values are a working example:
 [`examples/kind-values.yaml`](https://github.com/vibed-project/StewarD/blob/main/deploy/helm/steward/examples/kind-values.yaml).

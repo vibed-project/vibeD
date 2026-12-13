@@ -6,6 +6,8 @@ title: Introduction
 
 # StewarD
 
+![StewarD logo](img/steward.png)
+
 StewarD is an open, user-owned profile and consent layer for AI agents.
 You tell StewarD once how agents should talk to you, what you like, what
 outcomes you expect and what agents must never do. Every agent that
