@@ -84,7 +84,7 @@ HTTP paths are normalized to prevent high cardinality (e.g., `/v1/apps/:id` inst
 |--------|------|--------|-------------|
 | `vibed_sse_connections_active` | Gauge | - | Number of active Server-Sent Events connections |
 
-The SSE endpoint (`GET /api/events`) streams real-time artifact lifecycle events to connected dashboard clients. This gauge tracks how many clients are currently connected.
+The SSE endpoint (`GET /api/events`) streams real-time artifact lifecycle events to connected dashboard clients. This gauge tracks how many clients are currently connected. vibeD allows at most 10 concurrent streams per user and 100 in total, and closes a stream whose client stops reading (a write that does not complete within 10 seconds).
 
 ### Rate Limiting Metrics
 

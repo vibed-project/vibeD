@@ -54,8 +54,8 @@ not synonyms.
 
 ## Status today
 
-**v0.1.0 is released.** It is the first tagged release and it is pre-alpha.
-Be clear about what that means.
+**v0.2.0 is released.** It is the second tagged release and it is
+pre-alpha. Be clear about what that means.
 
 What works:
 
@@ -63,28 +63,40 @@ What works:
   Agent, AgentVersion, Run and Tool, plus an append-only Event log.
 - A Postgres-backed resource store with optimistic concurrency, pagination,
   and a List-then-Watch cursor handoff.
+- Authentication with PASETO tokens and default-deny authorization (see the
+  [Quickstart](./quickstart.md#authentication)). Colony scoping is enforced:
+  colony-scoped requests must name a colony, writes check that the Colony and
+  any referenced Agent or Run exist, and names must be DNS-1123 subdomains.
+- With an [executor configured](./quickstart.md#running-cells), a Scheduler
+  that creates Cells with `local-docker` and tracks their Runs, mindD tokens
+  for them, the Model Gateway and the Tool Broker.
 - The `hived` CLI: `apply`, `get`, `watch`, `events`, `run`, `version`.
 - A docker-compose dev stack (Keeper plus Postgres) and released binaries
   and a container image.
 
+On `main`, not released yet:
+
+- The Drone, `hived-drone`, which runs the agent loop inside a Cell and
+  resumes a Run from its last checkpoint in a new Cell. With the compose
+  overlay `deploy/compose/cells.yaml` an agent runs end to end.
+- Child Runs: the Tool Broker serves `spawn_run`, `wait_run` and `AGENT`
+  Tools.
+- `hived logs <run> --follow`, across every attempt's Cell.
+- `examples/hello-agent`, the smallest complete Agent, and M1's acceptance
+  test, which kills Cells mid-run and checks that the Run resumes.
+- Releases signed with Sigstore cosign.
+
 What does not work yet:
 
-- **There is no Scheduler and no Executor.** A Run you create is persisted in
-  `RUN_PHASE_PENDING` and stays there forever. Nothing picks it up, nothing
-  provisions a Cell, nothing calls a model.
-- The `hived-drone` binary does not exist. Neither does the Model Gateway or
-  the Tool Broker. The Drone and Tool Broker proto contracts are defined; the
-  implementations are not.
-- Authentication is a no-op stub. Every request is accepted with a fixed dev
-  principal. In v0.1.0, `List` returns every Colony's resources when no colony
-  is given. On `main` (unreleased, since v0.1.0) Colony scoping is enforced:
-  colony-scoped requests must name a colony, writes check that the Colony and
-  any referenced Agent or Run exist, and names must be DNS-1123 subdomains.
-  The stub principal can still name any colony, so do not expose a Keeper to
-  untrusted callers.
+- **No agent runs end to end in v0.2.0.** The Drone that works inside a Cell
+  is not part of it; it is on `main`.
+- v0.1.0 had no authentication and `List` returned every Colony's resources
+  when no colony was given. Do not expose a v0.1.0 Keeper to untrusted
+  callers.
 - Policy is stored but never evaluated. `Tool.spec.riskClass` is recorded and
   not enforced.
-- `hived logs` and `hived approve` exit non-zero on purpose.
+- `hived approve` exits non-zero on purpose. So does `hived logs` in v0.2.0;
+  on `main` it works with a Keeper that runs Cells.
 
 The full list is in [Roadmap and known limitations](./roadmap.md).
 

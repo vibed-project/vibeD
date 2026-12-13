@@ -61,7 +61,7 @@ The `token` helper signs with the dev private key set in `docker-compose.yml`
 
 ### Prerequisites
 
-- Go 1.26+
+- Go 1.27+
 - [buf](https://buf.build/docs/installation), only if you want to regenerate
   the stubs; the checked-in `gen/` already has them.
 
@@ -86,7 +86,7 @@ You'll see structured JSON logs on stderr reporting each listener:
 ```json
 {"msg":"listening","transport":"tcp","addr":"127.0.0.1:7777","security":"plaintext"}
 {"msg":"listening","transport":"unix","addr":"/tmp/mindd.sock"}
-{"msg":"mindd ready","version":"v0.1.0","commit":"..."}
+{"msg":"mindd ready","version":"v0.3.0","commit":"..."}
 ```
 
 ### Mint a capability token
@@ -124,7 +124,7 @@ mindctl episodic tail events --historical      # live stream; Ctrl-C to stop
 mindctl ns ls                                  # namespaces + live item counts
 ```
 
-That is the whole data-plane surface of the CLI in v0.1.0: `kv get`, `kv put`,
+That is the whole data-plane surface of the CLI in v0.3.0: `kv get`, `kv put`,
 `semantic search`, `episodic tail`, `graph neighbors` and `ns ls`. Everything
 else (artifact, lease, kv scan and delete, episodic append and range) goes
 through the SDKs, raw gRPC, or the HTTP gateway.

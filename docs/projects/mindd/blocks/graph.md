@@ -23,6 +23,7 @@ service Graph {
   rpc GetNode(GetNodeRequest) returns (Node);
   rpc Neighbors(NeighborsRequest) returns (NeighborsResponse);  // 1-hop, filtered
   rpc Traverse(TraverseRequest) returns (Subgraph);             // bounded multi-hop
+  rpc ListDerived(ListDerivedRequest) returns (ListDerivedResponse);  // reverse lineage
   rpc DeleteNode(DeleteNodeRequest) returns (DeleteNodeResponse);
   rpc DeleteEdge(DeleteEdgeRequest) returns (DeleteEdgeResponse);
 }
@@ -32,6 +33,7 @@ message Node {
   repeated string labels = 2;          // entity types, e.g. ["Person"]
   map<string, string> props = 3;
   google.protobuf.Timestamp created_at = 4;
+  repeated mindd.common.v1.Ref derived_from = 11;  // sources; see Lineage
 }
 
 message Edge {
@@ -43,6 +45,25 @@ message Edge {
   google.protobuf.Timestamp created_at = 6;
   google.protobuf.Timestamp valid_from = 7;  // bitemporal validity (default reads skip
   google.protobuf.Timestamp valid_to = 8;    //   edges not valid now; both unset = always)
+  repeated mindd.common.v1.Ref derived_from = 10;
+}
+
+message ListDerivedRequest {
+  string namespace = 1;
+  mindd.common.v1.Ref ref = 2;  // matched on block, namespace and id
+  uint32 limit = 3;             // nodes and edges together; default 100, max 1000
+  string page_token = 4;
+  bool include_records = 5;
+  google.protobuf.Timestamp as_of = 6;  // edges only
+  bool include_invalidated = 7;         // edges only
+}
+
+message ListDerivedResponse {
+  repeated string node_ids = 1;
+  repeated string edge_ids = 2;
+  repeated Node nodes = 3;      // with include_records
+  repeated Edge edges = 4;
+  string next_page_token = 5;
 }
 
 enum Direction { DIRECTION_UNSPECIFIED = 0; DIRECTION_OUT = 1; DIRECTION_IN = 2; DIRECTION_BOTH = 3; }
@@ -168,7 +189,7 @@ print([n.id for n in sub.nodes])
 |---|---|
 | `graph.upsert` | `Graph/UpsertNodes`, `Graph/UpsertEdges` |
 | `graph.get` | `Graph/GetNode` |
-| `graph.query` | `Graph/Neighbors`, `Graph/Traverse` |
+| `graph.query` | `Graph/Neighbors`, `Graph/Traverse`, `Graph/ListDerived` ([lineage](../concepts/lineage.md)) |
 | `graph.delete` | `Graph/DeleteNode`, `Graph/DeleteEdge` |
 
 ## Notes

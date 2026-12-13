@@ -6,6 +6,17 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+- Helm: `config.gc.enabled: false` and `templateValidation.enabled: false`
+  now take effect; the chart used to render `true` for an explicit `false`.
+  The Squid egress helper's per-connection debug log is now off by default
+  and controlled by the new `egressControl.debug` value (it was always on,
+  with no way to turn it off).
+- Helm: the chart now refuses `caddy.replicaCount` above 1. Each Caddy
+  replica keeps its own route table, and vibed-router reaches only one of
+  them per call, so replicas served only some apps.
+- The base-al2023 runner template checks the tini binary it downloads
+  against a pinned sha256 per architecture.
+
 - Redeploys no longer take an app offline: vibed-router used to drop an
   app's route as soon as it left Ready, so it was unreachable for the whole
   re-inject. An app that has served before keeps its route while Starting.

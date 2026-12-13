@@ -70,6 +70,10 @@ Span attributes:
 
 ## Metrics
 
+This section covers the `mindd` server. The [ingest](./ingest.md#metrics)
+worker serves its own `mindd_ingest_*` series on a separate address (`:9092` in
+the examples).
+
 ```yaml
 observability:
   metrics:

@@ -47,6 +47,8 @@ Update an existing deployed artifact with new source files. vibeD stores the new
 2. **Stores** the new source tarball (replaces the previous source)
 3. **Re-injects** the new source into the app's sandbox, with no rebuild
 
+The app stays reachable at its URL while the new source is injected: its route is kept during the re-inject, and the app reports `Ready` again once the new process accepts connections on its port.
+
 :::note
 Redeploy (`POST /v1/apps/{id}/redeploy`) is not yet fully wired. The supported update path is to deploy again under the same name.
 :::
