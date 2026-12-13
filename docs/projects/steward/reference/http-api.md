@@ -68,6 +68,7 @@ answer 403 `forbidden`.
 | `GET /v1/entries/{id}/versions/{version}` | An entry as it was at a version (what a ledger record delivered) |
 | `PUT /v1/entries/{id}` | Replace an entry's content; the body names the `version` it replaces |
 | `DELETE /v1/entries/{id}?version=N` | Delete an entry (it stays in the history) |
+| `DELETE /v1/entries/{id}?version=N&forget=true` | Forget an entry, live or deleted, with every version, for good. `N` is its current version. Answers `{"forgotten": {"id", "version"}, "scrubbed": true}` and adds a `forget` record. See [Forget an entry](../guides/export-your-data.md#forget-an-entry) |
 
 Create:
 
@@ -151,9 +152,11 @@ See [Review suggestions](../guides/review-suggestions.md).
 
 | Route | Does |
 |---|---|
-| `GET /v1/ledger` | Records, oldest first. Filters: `agent`, `entry`, `kind` (`read`, `check` or `export`), `from`, `to` (RFC 3339) |
-| `GET /v1/ledger/verify` | Verify the chain; optional `head_seq` and `head_hash` |
+| `GET /v1/ledger` | Records, oldest first. Filters: `agent`, `entry`, `kind` (`read`, `check`, `export`, `forget` or `import`), `from`, `to` (RFC 3339) |
+| `GET /v1/ledger/verify` | Verify the chain, and that each import record names an imported ledger; optional `head_seq` and `head_hash` |
 | `POST /v1/export` | All your data as a `steward-export/1` file (`Content-Disposition: attachment`). Adds an `export` record first. See [Export your data](../guides/export-your-data.md) |
+| `POST /v1/import` | Import an export (the body is the file) into your empty profile. Answers `{"from", "entries", "versions", "skipped", "ledgers", "import_head", "event"}`; `400` if the file is not valid or a ledger does not verify, `409` if your profile is not empty or an id exists. See [Import an export](../guides/export-your-data.md#import-an-export) |
+| `GET /v1/ledger/imported` | Ledgers brought in by your import: `{"ledgers": [{"owner_id", "imported_at", "count", "head", "verify"}]}` |
 
 ```sh
 curl -s -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:7474/v1/ledger?agent=claude-code&kind=check'
@@ -180,13 +183,17 @@ comes from the path). They cannot be `restricted`.
 | Route | Who | Does |
 |---|---|---|
 | `GET`, `POST /v1/org/entries` | read: everyone; write: org admins | Org entries |
-| `GET`, `PUT`, `DELETE /v1/org/entries/{id}`, `GET .../versions/{version}` | as above | One org entry |
-| `GET`, `POST /v1/teams/{team}/entries` and `.../{id}`, `.../{id}/versions/{version}` | read: the team's members and org admins; write: the team's admins | Team entries |
+| `GET`, `PUT`, `DELETE /v1/org/entries/{id}`, `GET .../versions/{version}` | as above | One org entry; `DELETE ...?forget=true` forgets it (no ledger record) |
+| `GET`, `POST /v1/teams/{team}/entries` and `.../{id}`, `.../{id}/versions/{version}` | read: the team's members and org admins; write: the team's admins | Team entries; `DELETE ...?forget=true` forgets one |
 | `POST /v1/org/export` | org admins | Every version of the org entries, as an export file without a ledger |
 | `POST /v1/teams/{team}/export` | the team's admins | The same for a team |
+| `POST /v1/org/import` | org admins | Import the `org` entries of an export (the body) into the empty org space. No ledger record |
+| `POST /v1/teams/{team}/import` | the team's admins | The same for a team's `team` entries |
 | `POST /v1/agents/hived` | any user | Bind a hiveD agent; see [Bind hiveD agents](../guides/hived-agents.md) |
 | `GET /v1/users` | org admins | All users |
 | `POST /v1/users/{owner_id}/disable`, `/enable` | org admins | Disable or enable a user (not yourself) |
+| `POST /v1/users/{owner_id}/erase` | org admins | Erase a disabled user's account. Body `{"confirm": "<owner_id>"}`; `204`, `409` if the user is not disabled |
+| `POST /v1/me/erase` | any user | Erase your own account and sign out. Body `{"confirm": "<your owner_id>"}`; `204`. See [Erase your account](../guides/export-your-data.md#erase-your-account-shared-mode) |
 
 ## Health
 

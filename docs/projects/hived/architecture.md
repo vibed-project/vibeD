@@ -36,7 +36,7 @@ Dotted edges are not wired in hiveD but work over standard APIs: the Model
 Gateway's provider can be any OpenAI-compatible endpoint, so routeD can sit in
 front of an LLM gateway, and StewarD accepts hiveD run tokens for agents a
 user has bound to their profile, though nothing in a Cell sends one to it yet.
-Policy and approvals are the M2 work (ADR-0009) and are not built.
+Policy and approvals (ADR-0009) are enforced in the Keeper since v0.4.0.
 
 The diagram shows `main`. v0.1.0 implemented only the API server and the
 Postgres-backed resource store, and accepted any token. The Drone and Tool
@@ -260,6 +260,37 @@ is away. On cancel, or when it finds it has been replaced, it exits without
 `limits.timeout`. It makes no policy decisions.
 
 The image is `ghcr.io/vibed-project/hived-drone`, built from `Dockerfile.drone`.
+
+## Policy
+
+New in v0.4.0. Policies (ADR-0009) are evaluated only in the
+Keeper, at the points every request already passes through:
+
+- The **Scheduler** resolves the Policies that govern a Run when it first
+  schedules it: its Colony's, its AgentVersion's and, for a child, its
+  parent's. It stores a copy in `status.policy` and fails the Run if a Policy
+  denies its model, a limit is over a ceiling, or a named Policy is missing.
+- The **Tool Broker** leaves denied tools out of the list a Run gets and
+  refuses a call to one, and caps child Runs at the Policies' `maxChildren`.
+- The **Model Gateway** refuses a denied model and enforces the effective
+  `maxTokens`.
+- **Bootstrap** gives the Drone the effective `maxSteps` and `timeout`, which
+  it already enforces. The Drone itself decides nothing.
+
+Every check reads the copy stored with the Run, so a Policy changed later
+reaches only Runs scheduled after the change. Each refusal is a
+`PolicyDenied` Event. See [Policy](./resources.md#policy).
+
+**Approval gates.** A call an approval rule matches is held by the Tool
+Broker: recorded with its arguments, not sent, and an Approval is created.
+The Broker answers the Drone that the call is pending; the Drone asks again
+with the same call id, as it would retry any call, and the Run is
+`WAITING_FOR_APPROVAL`. An operator decides with `hived approve`. On approval
+the Broker sends the held call at the next ask; on denial or expiry it answers
+with an error the model sees. The Scheduler expires Approvals past their
+deadline and those of a Run that ends. Nothing waits in an open request, so a
+lost Cell or a restarted Keeper changes nothing: the next ask finds the call
+where it was. See [Approval gates](./resources.md#approval-gates).
 
 ## How the store works
 

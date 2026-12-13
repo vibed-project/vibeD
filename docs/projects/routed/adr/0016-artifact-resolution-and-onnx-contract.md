@@ -66,7 +66,8 @@ sequence classifier cannot produce them), and the reported risk score is
 never loosen, what the heuristics already catch. Dedicated PII / injection
 detector models (`security.piiDetector` / `injectionDetector`) ride the
 same session-and-artifact plumbing in a later increment; until then those
-references are accepted and unused.
+references are accepted and unused. *Implemented by
+[ADR-0027](0027-detector-models.md).*
 
 ### Build and packaging
 

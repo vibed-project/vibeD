@@ -1,5 +1,5 @@
 ---
-sidebar_position: 8
+sidebar_position: 9
 title: Deploy on Kubernetes
 ---
 
@@ -11,13 +11,20 @@ and an OIDC provider; the chart deploys StewarD only.
 
 ## The image
 
-There is no published image yet. Build it from the repository with
-podman:
+The chart runs `ghcr.io/vibed-project/stewardd` at its own
+`appVersion` (0.1.0 for this chart) unless you set `image.repository`
+and `image.tag`. Each release publishes it for linux/amd64 and
+linux/arm64, signed with cosign
+([check the signature](../install.md#container-image)). Install the
+chart from the same release's tag:
 
 ```sh
-make image   # tags localhost/stewardd:<version>, the git version
-podman push localhost/stewardd:<version> registry.example.org/stewardd:<version>
+git clone --branch v0.1.0 --depth 1 https://github.com/vibed-project/StewarD.git
 ```
+
+To run your own build instead, `make image` builds
+`localhost/stewardd:<version>`; push it to your registry and set
+`image.repository` and `image.tag`.
 
 The image
 ([`Containerfile`](https://github.com/vibed-project/StewarD/blob/main/Containerfile))
@@ -47,9 +54,6 @@ writable path. The web UI is built in.
 A minimal `values.yaml`:
 
 ```yaml
-image:
-  repository: registry.example.org/stewardd
-  tag: "<version>"
 publicURL: https://steward.example.org
 database:
   existingSecret: steward-db        # key "url"
@@ -64,10 +68,12 @@ roles:
     platform:
       members: [team-platform]
       admins: [team-platform-leads]
-ingress:
+gateway:                            # or ingress, see "Expose StewarD"
   enabled: true
-  className: nginx
-  tlsSecret: steward-tls
+  parentRefs:
+    - name: eg
+      namespace: envoy-gateway-system
+      sectionName: https
 ```
 
 To see the configuration file the chart will generate before you
@@ -126,11 +132,156 @@ All values, with comments:
 | `oidc.*` | Issuer, client id, the client secret's Secret, groups claim, allowed groups, extra scopes. |
 | `roles.orgAdmin`, `roles.teams` | Groups that make org admins and team members or admins. |
 | `trustedIssuers` | hiveD Keepers whose run tokens are accepted: `hive` and `keys` (`kid`, `publicKeyHex`). |
+| `gateway.*` | A Gateway API HTTPRoute for `publicURL`'s host, attached to your Gateway or to one the chart creates. See [Expose StewarD](#expose-steward). |
 | `ingress.*` | An Ingress for `publicURL`'s host, with an optional TLS Secret. |
-| `tls.existingSecret` | Let the pod serve TLS itself from a `kubernetes.io/tls` Secret, instead of an ingress. |
+| `tls.existingSecret` | Let the pod serve TLS itself from a `kubernetes.io/tls` Secret, instead of a Gateway or an ingress. |
 | `extraCA.configMap` | A ConfigMap of CA certificates to trust, for an OIDC provider with a private CA. |
 | `networkPolicy.*` | See below. |
 | `replicaCount`, `resources`, `nodeSelector`, … | As usual. Sessions live in Postgres, so several replicas work. |
+
+## Expose StewarD
+
+People and agents reach StewarD at `publicURL`. The chart can route
+there through the [Gateway API](https://gateway-api.sigs.k8s.io/)
+(`gateway.*`, recommended) or an Ingress (`ingress.*`); both are off by
+default, and you can also route to the Service yourself. When a Gateway
+or an ingress terminates TLS, leave `tls.existingSecret` empty: the
+route sends plain HTTP to the Service.
+
+**ingress-nginx is retired.** The Kubernetes community ingress-nginx
+controller was retired in March 2026 and has had no fixes or security
+patches since. Kubernetes recommends the Gateway API instead. The
+chart works with any conformant Gateway API implementation; this guide
+uses [Envoy Gateway](https://gateway.envoyproxy.io/) as the example.
+
+### Gateway API
+
+`gateway.enabled: true` renders an `HTTPRoute`
+(`gateway.networking.k8s.io/v1`) for `publicURL`'s host that sends every
+path to StewarD. The cluster needs the Gateway API CRDs; Envoy
+Gateway's chart installs them.
+
+| Value | What it does |
+|---|---|
+| `gateway.parentRefs` | The Gateway, and optionally its listener (`sectionName`), the route attaches to. Required unless `gateway.create.enabled`. |
+| `gateway.hostnames` | The route's hostnames. Default: `publicURL`'s host. |
+| `gateway.annotations` | Annotations on the HTTPRoute. |
+| `gateway.create.enabled` | Also create a Gateway for this release, in its namespace, and attach the route to it. |
+| `gateway.create.gatewayClassName` | That Gateway's GatewayClass. Required with `create`. |
+| `gateway.create.tlsSecret` | A `kubernetes.io/tls` Secret for `publicURL`'s host: the Gateway listens with HTTPS on `publicURL`'s port (443 if none). Empty: it listens with HTTP on port 80, for TLS terminated in front of it. |
+| `gateway.create.annotations` | Annotations on that Gateway. |
+
+Rendering fails with `gateway.enabled needs gateway.parentRefs (the
+Gateway to attach to) or gateway.create.enabled` if neither is set.
+
+**1. Install Envoy Gateway.** Its chart brings the Gateway API CRDs:
+
+```sh
+helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.1 \
+  -n envoy-gateway-system --create-namespace --wait
+```
+
+**2. Create a GatewayClass and a Gateway** with an HTTPS listener for
+StewarD's host in `gateway.yaml`. The certificate's Secret lives next
+to the Gateway:
+
+```sh
+kubectl -n envoy-gateway-system create secret tls steward-tls \
+  --cert steward.example.org.crt --key steward.example.org.key
+kubectl apply -f gateway.yaml
+```
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: eg
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: eg
+  namespace: envoy-gateway-system
+spec:
+  gatewayClassName: eg
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: steward.example.org
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: steward-tls
+      allowedRoutes:
+        namespaces:
+          from: All   # or a selector for StewarD's namespace
+```
+
+**3. Attach StewarD** in `values.yaml`, and let only the Envoy proxies
+reach the pod:
+
+```yaml
+gateway:
+  enabled: true
+  parentRefs:
+    - name: eg
+      namespace: envoy-gateway-system
+      sectionName: https
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: envoy-gateway-system
+```
+
+After `helm install`, the Gateway has accepted the route:
+
+```sh
+kubectl -n steward get httproute steward \
+  -o jsonpath='{range .status.parents[*].conditions[*]}{.type}={.status} {end}{"\n"}'
+```
+
+```text
+Accepted=True ResolvedRefs=True
+```
+
+Point `steward.example.org` at the Gateway's address
+(`kubectl -n envoy-gateway-system get gateway eg`), then
+`curl https://steward.example.org/readyz`.
+
+For a simple install without a shared Gateway, skip the Gateway in step
+2 (keep the GatewayClass) and let the chart create one in StewarD's
+namespace, with the certificate's Secret there too:
+
+```yaml
+gateway:
+  enabled: true
+  create:
+    enabled: true
+    gatewayClassName: eg
+    tlsSecret: steward-tls
+```
+
+### Ingress
+
+`ingress.enabled: true` renders an Ingress for `publicURL`'s host. Set
+`className` to the IngressClass of the controller you run, and its
+settings in `annotations`:
+
+```yaml
+ingress:
+  enabled: true
+  className: example        # your controller's IngressClass
+  tlsSecret: steward-tls    # kubernetes.io/tls Secret for publicURL's host
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: example-ingress   # your controller's namespace
+```
 
 ## What the chart sets up
 
@@ -140,14 +291,19 @@ All values, with comments:
 - Probes: `/healthz` for startup and liveness, `/readyz` (database
   reachable) for readiness. StewarD exits at startup if migrations or
   OIDC discovery fail, so a ready pod has both.
-- A Service, and the Ingress if enabled.
+- A Service, and, if enabled, the HTTPRoute (with its own Gateway
+  under `gateway.create`) and the Ingress.
 - A NetworkPolicy (on by default): only the HTTP port is reachable, and
   outbound traffic is limited to DNS and the TCP ports in
   `networkPolicy.egressPorts` (443 and 5432 by default). Narrow it with
-  `networkPolicy.ingressFrom` (for example your ingress controller's
-  namespace) and `networkPolicy.egressTo`. Your network plugin must
-  enforce NetworkPolicies. Many plugins, kind's among them, start
-  filtering a new pod's traffic only about a second after it starts,
+  `networkPolicy.ingressFrom` and `networkPolicy.egressTo`.
+  `ingressFrom` must match the pods that forward requests to StewarD,
+  that is the proxies of whichever Gateway API implementation or
+  Ingress controller you run: the namespace `envoy-gateway-system` for
+  Envoy Gateway's default deployment, or your controller's namespace.
+  Your network plugin must enforce NetworkPolicies. Many plugins,
+  kind's among them, start filtering a new pod's traffic only about a
+  second after it starts,
   and connections opened before are not filtered afterwards; stewardd
   opens its database and issuer connections at startup and keeps them.
 
@@ -155,7 +311,9 @@ A changed configuration rolls the pods.
 
 ## Upgrades
 
-Install the new image tag with `helm upgrade`. Migrations run when the
+Check out the new release's tag and run `helm upgrade` with the chart
+from it; the chart's `appVersion` selects the matching image. If you
+pin `image.tag`, change it too. Migrations run when the
 new pods start; they are forward only, so take a database backup first
 (see [Data, backups and upgrades](../operations/data.md)).
 

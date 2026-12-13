@@ -37,6 +37,7 @@ const sidebars: SidebarsConfig = {
         'guides/verify-ledger',
         'guides/export-your-data',
         'guides/shared-mode',
+        'guides/move-to-shared',
         'guides/deploy-kubernetes',
         'guides/hived-agents',
       ],

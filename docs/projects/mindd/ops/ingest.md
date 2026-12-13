@@ -18,7 +18,8 @@ do not include it. Until then, build it from a checkout (`make build` produces
 :::
 
 :::note Preview
-Two connectors ship, [`fs`](#fs-a-directory-tree) and [`s3`](#s3-a-bucket), and
+Four connectors ship, [`fs`](#fs-a-directory-tree), [`s3`](#s3-a-bucket),
+[`git`](#git-a-repository) and [`push`](#push-documents-sent-over-http), and
 one pipeline, [`text`](#the-text-pipeline), for plain text, Markdown, HTML, PDF,
 DOCX and PPTX. The binary ships in the release archives and in the container
 image, and the Helm chart can run it (see below).
@@ -66,7 +67,9 @@ mindd-ingest --config ingest.yaml run
   kept for the next run. `--retry-failed` also retries items that were parked.
 - **`run`** syncs every source at start and then every `interval`, with a little
   jitter, until stopped by SIGINT or SIGTERM. A source held by another replica
-  is skipped; one that fails does not stop the others.
+  is skipped; one that fails does not stop the others. It also serves the
+  `push` sources on `listen.http`; those are never synced, and `sync` refuses
+  them.
 
 ## Configuration
 
@@ -83,6 +86,9 @@ state:
 observability:
   logging: { level: info, format: json }
   metrics: { addr: ":9092" }           # Prometheus; leave out to turn off
+listen:                                # only for push sources
+  http: ":8082"
+  tls: { cert_file: /etc/tls/tls.crt, key_file: /etc/tls/tls.key }   # without it, plaintext
 sources:
   - name: docs                         # lower case, digits, - and _, up to 32
     connector: <name>
@@ -110,16 +116,19 @@ revision and the raw artifacts for good, for erasure requests.
 
 ## Connectors
 
-Neither connector has a change feed: each pass lists every file or object, and
-an unchanged one costs one state read and nothing else. An item that is no
-longer listed is processed as deleted (see `on_delete`). Both list in path or
-key order and resume a pass cut short by `max_items_per_run` where it stopped.
+The `fs`, `s3` and `git` connectors read a source that has no change feed:
+each pass lists every file or object, and an unchanged one costs one state read
+and nothing else. An item that is no longer listed is processed as deleted (see
+`on_delete`). They list in path or key order and resume a pass cut short by
+`max_items_per_run` where it stopped. The `push` connector is the other way
+round: the source sends each change itself.
 
 A pass that lists **nothing** while items are indexed fails instead of deleting
 them all: an empty listing is more often a missing mount or a wrong prefix than
 a source emptied on purpose. To really empty a source, remove it from the config.
 
-Both take the same filters, matched on the path below the root or prefix:
+The three take the same filters, matched on the path below the root, prefix or
+`path`:
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -177,6 +186,96 @@ object's ETag, and an item's id is its full key. Works with AWS S3, Cloudflare
 R2, SeaweedFS, Garage and other S3-compatible stores. Without `path_style`,
 buckets are addressed virtual-hosted style on AWS S3, Google Cloud Storage and
 Aliyun OSS endpoints and path style on every other host.
+
+### `git`: a repository
+
+```yaml
+connector: git
+options:
+  url: https://github.com/acme/handbook.git   # required: https://, http://, ssh://, git@host:path or file://
+  ref: main                                   # a branch or tag; default: the remote's HEAD
+  path: docs/                                 # only files under it
+  include: ["*.md"]                           # as for fs, matched below path
+  exclude: ["drafts"]
+  hidden: false
+  token_env: HANDBOOK_GIT_TOKEN               # HTTPS: an access token, from the environment
+  username: ""                                # with token_env; default "git"
+  ssh_key_file: /etc/git/id_ed25519           # SSH: an unencrypted private key
+  ssh_known_hosts_file: /etc/git/known_hosts  # required with an SSH URL
+  cache_dir: ""                               # where fetched objects are kept; default: a temporary directory
+  uri_base: https://github.com/acme/handbook/blob/main/   # default: <url>#<path>
+```
+
+Each pass fetches the newest commit of `ref` (a shallow fetch: no history) and
+lists every file of its tree. A file's id is its path in the repository and
+its revision is its **blob hash**, so a commit that leaves a file unchanged
+does not reprocess it, and a file removed or renamed in a commit is retired.
+The bytes are read by that hash, so what is stored always matches the
+revision listed. Each item's metadata records the commit it was listed at.
+
+No git binary is needed: the connector is pure Go, and `file://` URLs (a
+bare repository or a working copy, mounted into the container) are read in
+process. Symbolic links and submodules are skipped, and Git LFS files are read
+as their pointer files.
+
+Credentials come from the environment or mounted files only: an HTTPS token
+from `token_env` (GitHub and GitLab accept any user name with a token), or an
+SSH key and a `known_hosts` file. The server's SSH key is always checked; there
+is no option to skip it. A password in the URL is refused. With `cache_dir` on
+a volume, a restart does not fetch again what it already has.
+
+### `push`: documents sent over HTTP
+
+```yaml
+listen: { http: ":8082" }                 # required for a push source
+sources:
+  - name: wiki
+    connector: push
+    options:
+      token_env: WIKI_PUSH_TOKEN          # required: the sender's secret, at least 16 characters
+      uri_base: https://wiki.example.com/pages/   # default: push://<source>/<id>
+    pipeline: { name: text }
+    targets: { artifact: raw, semantic: docs }
+```
+
+For a system that knows when its documents change, such as a wiki, a CMS or a
+build pipeline, and sends them. `mindd-ingest run` serves two routes on
+`listen.http`:
+
+```bash
+# create or replace an item; the id is the rest of the path, slashes included
+curl -X PUT --data-binary @guide.md \
+  -H "Authorization: Bearer $WIKI_PUSH_TOKEN" -H "Content-Type: text/markdown" \
+  http://ingest:8082/v1/sources/wiki/items/handbook/guide.md
+# remove it
+curl -X DELETE -H "Authorization: Bearer $WIKI_PUSH_TOKEN" \
+  http://ingest:8082/v1/sources/wiki/items/handbook/guide.md
+```
+
+A push is processed while the sender waits, and the answer says what happened:
+
+| Status | `outcome` | Meaning |
+|---|---|---|
+| 200 | `indexed`, `unchanged`, `deleted` | done: the content is stored and searchable, or removed |
+| 422 | `failed` | the pipeline cannot read the content; sending it again will not help |
+| 503 | `retry` | something on the way failed (mindd, the embedder); send it again after `Retry-After` |
+| 400, 401, 404, 413 | | a bad id, a missing or wrong secret, no such push source, content over `max_item_bytes` |
+
+The body is JSON: `{"source", "id", "revision", "outcome", "error"}`.
+`mindd-ingest` keeps no queue: a push that did not get a 200 is the sender's to
+retry, as with any webhook. Pushing the same item again is always safe.
+
+The revision is the SHA-256 of the content, so the same bytes pushed twice
+change nothing; send `X-Mindd-Revision` to use the source's own version
+instead. `Content-Type` names the format (without it, or with
+`application/octet-stream`, the id's extension does), and `X-Mindd-Uri` sets
+the item's link. Each source has its own secret, compared in constant time.
+Without `listen.tls` the secret crosses the network in plaintext: use TLS
+outside a trusted network. At most `limits.workers` pushes per source are
+processed at once; others wait their turn.
+
+`validate` fails a push source when `listen.http` is not set. Any replica can
+take any push.
 
 ## The `text` pipeline
 
@@ -311,7 +410,10 @@ ingest:
   extraVolumeMounts: [{ name: docs, mountPath: /data/docs, readOnly: true }]
 ```
 
-Leave
+For `push` sources, set `ingest.config.listen.http` (for example `":8082"`):
+the chart then adds a container port, a readiness probe on `/healthz` and an
+ingest Service (`ingest.service.type`, `ingest.service.port`, default 8082)
+for senders to reach. Leave
 `ingest.config.mindd.addr` empty to point at the release's own `mindd` Service.
 The three state namespaces must exist on the server. The chart refuses to render
 with no sources or no token. More than one replica only buys failover: a lease

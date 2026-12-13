@@ -16,6 +16,8 @@ prints a summary; every command takes `-h` for its flags.
 | [`agents`](#agents) | Lists, approves, adds and revokes agents |
 | [`ledger verify`](#ledger-verify) | Recomputes the ledger hash chain, in the database or in an export file |
 | [`export`](#export) | Writes all your data as one JSON file |
+| [`import`](#import) | Brings an export into an empty profile |
+| [`forget`](#forget) | Removes one entry and every version of it for good |
 | `version` | Prints version, commit and build date |
 
 **Exit status:** 0 on success, 1 on an error (and when
@@ -23,7 +25,7 @@ prints a summary; every command takes `-h` for its flags.
 unknown flag.
 
 **`--db PATH`** is accepted by `serve`, `mcp`, `ui`, `agents`,
-`ledger verify` and `export` and names the local database file. The default is
+`ledger verify`, `export`, `import` and `forget` and names the local database file. The default is
 `$XDG_DATA_HOME/steward/steward.db`, otherwise
 `~/Library/Application Support/steward/steward.db` on macOS and
 `~/.local/share/steward/steward.db` elsewhere. The admin token is the
@@ -127,9 +129,11 @@ stewardd ledger verify  [--db PATH | --file EXPORT] [--head-seq N --head-hash HE
 |---|---|
 | `--file` | Verify every chain in an export file instead of the database, offline. Not with `--db`. |
 | `--head-seq`, `--head-hash` | A head you recorded earlier. Verification fails if that record is missing or has another hash. Give both; the hash is 64 hex characters. |
-| `--json` | Print `{"ok", "count", "head": {"seq", "hash"}}`, or `broken_seq` and `reason` when broken. |
+| `--json` | Print `{"ok", "count", "head": {"seq", "hash"}}`, or `broken_seq` and `reason` when broken, plus `imported`: one result per imported ledger with `owner_id` and `imported_at`. |
 
-Exit status 1 if a chain is broken. Reads the local database or an
+Verifies your ledger and every ledger you imported, and that each
+import record names exactly the imported ledger it brought in. Exit
+status 1 if a chain is broken. Reads the local database or an
 export file, never a server. With `--file`, `--json` prints `{"ok",
 "owner_id", "space", "chains": [...]}` with one result per chain, and
 the recorded head applies to the file's own ledger. See
@@ -151,6 +155,32 @@ entry version, keys (without hashes), grants, requests, suggestions and
 the ledger. Appends an `export` record to the ledger first, so the file
 ends with it. With `--out`, prints a summary on stderr. See
 [Export your data](../guides/export-your-data.md).
+
+## import
+
+```
+stewardd import  FILE [--db PATH]
+```
+
+Imports a `steward-export/1` file into the local profile, which must
+have no entries and no earlier import; creates the database if there is
+none. Checks every ledger in the file and every entry version first,
+then writes entries with all versions, keeps the file's ledgers
+read-only, and adds an `import` record. Keys, grants, requests and
+suggestions are not imported. See
+[Import an export](../guides/export-your-data.md#import-an-export).
+
+## forget
+
+```
+stewardd forget  ENTRY_ID [--db PATH]
+```
+
+Shows the entry and asks you to type `forget`. It refuses without a
+terminal, like `agents approve`. Removes the entry (live or deleted),
+every version and the suggestions about it, adds a `forget` record to
+the ledger and empties SQLite's write-ahead log. See
+[Forget an entry](../guides/export-your-data.md#forget-an-entry).
 
 ## version
 

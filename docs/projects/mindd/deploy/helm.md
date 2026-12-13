@@ -70,6 +70,7 @@ helm install mindd deploy/helm/mindd \
 | `Secret` (type `kubernetes.io/tls`) | when `tls.enabled=true` and no `existingSecret` is set |
 | `ServiceMonitor` | when `serviceMonitor.enabled=true` |
 | `ConfigMap` and `Deployment` for `mindd-ingest` | when `ingest.enabled=true` (off by default) |
+| `Service` for `mindd-ingest` | when `ingest.config.listen.http` is set, for `push` sources |
 | `ConfigMap`, `Deployment` and `Service` for `mindd-context` | when `context.enabled=true` (off by default) |
 
 ## Default config
@@ -197,7 +198,9 @@ point those namespaces at Postgres or S3.
 refuses to render without at least one source in `ingest.config.sources`, or
 without `ingest.token.existingSecret` (a Secret you create holding the ingest
 token under `ingest.token.key`, default `token`). Leave
-`ingest.config.mindd.addr` empty to reach this release's `mindd` Service.
+`ingest.config.mindd.addr` empty to reach this release's `mindd` Service, in
+plaintext unless `tls.enabled`; then set `ingest.config.mindd.tls.ca_file` to
+the CA that signed mindd's certificate.
 
 | Value | Default | Meaning |
 |---|---|---|
@@ -208,6 +211,8 @@ token under `ingest.token.key`, default `token`). Leave
 | `ingest.extraEnv` | `[]` | connector credentials, e.g. an `s3` source's key variables |
 | `ingest.extraVolumes`, `ingest.extraVolumeMounts` | `[]` | files for `fs` sources; mount them read-only |
 | `ingest.config` | no sources | rendered into `ingest.yaml`; see [Ingest](../ops/ingest.md#configuration) |
+| `ingest.config.listen.http` | unset | where `push` sources receive pushes; adds a container port, a readiness probe and the ingest Service |
+| `ingest.service.type`, `ingest.service.port` | `ClusterIP`, `8082` | the ingest Service |
 
 The chart's default image (v0.3.0) does not contain `mindd-ingest`; it ships
 in the next release. Until then set `image.tag` to an image built from `main`.
@@ -285,8 +290,9 @@ namespaces, exporters and encryption keys. See
 - **Configure the gateway with TLS.** The HTTP gateway has no TLS option in
   this release. Terminate at your ingress.
 - **Restrict network reach.** The gRPC reflection service is unauthenticated
-  (see [Security](../security.md)); keep the Service `ClusterIP` and add a
-  NetworkPolicy.
+  (see [Security](../security.md)); keep the Service `ClusterIP`, add a
+  NetworkPolicy, and set `config.server.grpc.reflection: false` on a shared
+  cluster.
 
 See
 [`deploy/helm/mindd/README.md`](https://github.com/vibed-project/mindD/blob/main/deploy/helm/mindd/README.md)

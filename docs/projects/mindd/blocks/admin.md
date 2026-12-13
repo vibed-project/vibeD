@@ -52,14 +52,11 @@ mindctl token issue --tenant acme --agent ops \
 
 (`--ns` is required by `mindctl` even though `Admin` ignores it.)
 
-:::warning A verb-only op reaches this service
-Op matching accepts the bare verb as well as the dotted form, so a token minted
-with `--ops inspect` for the lease block **also** satisfies `admin.inspect`, and
-therefore gains cross-namespace introspection of every namespace this server
-serves.
-
-Mint `lease.inspect`, not `inspect`. Tracked as a known limitation for v0.3.0;
-see [Security](../security.md).
+:::note Only a qualified grant reaches this service
+`admin.inspect` needs `admin.inspect`, `admin.*` or `*`. A bare `inspect`,
+meant for `lease.inspect`, does not reach it. Up to v0.3.0 it did, and so gave
+cross-namespace introspection; check tokens minted with `--ops inspect` against
+an older server. See [Security](../security.md).
 :::
 
 Note also that `admin.inspect` is not affected by
