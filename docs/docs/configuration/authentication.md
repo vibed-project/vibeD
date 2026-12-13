@@ -194,44 +194,33 @@ The self-signed certificate covers `localhost`, `127.0.0.1`, `::1`, and the syst
 Do **not** use `autoTLS` in production. Use proper certificates from a trusted CA.
 :::
 
-### TLS Termination at Ingress (Kubernetes)
+### TLS Termination at the Gateway (Kubernetes)
 
-In Kubernetes, TLS is typically terminated at the Ingress controller. In this case, disable TLS in vibeD and configure your Ingress:
+In Kubernetes, TLS is typically terminated in front of vibeD, at a Gateway API Gateway or an Ingress controller. In this case, disable TLS in vibeD:
 
 ```yaml
-# vibed.yaml: no TLS needed, Ingress handles it
+# vibed.yaml: no TLS needed, the Gateway handles it
 auth:
   enabled: true
   mode: "apikey"
-  # tls not enabled; Ingress terminates TLS
+  # tls not enabled; the Gateway terminates TLS
 ```
 
+With the Helm chart, attach vibeD to an HTTPS listener of your Gateway (see [Gateway API](../deployment/gateway-api.md) for a full Envoy Gateway example):
+
 ```yaml
-# Kubernetes Ingress with cert-manager
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: vibed
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod
-spec:
-  ingressClassName: nginx
-  tls:
-    - hosts:
-        - vibed.example.com
-      secretName: vibed-tls
-  rules:
-    - host: vibed.example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: vibed
-                port:
-                  number: 8080
+gateway:
+  enabled: true
+  parentRefs:
+    - name: eg                       # your Gateway
+      namespace: envoy-gateway-system
+      sectionName: https             # listener with tls.mode: Terminate
+  hostnames: [vibed.example.com]
+  timeouts:
+    request: 0s                      # keep SSE and MCP streams open
 ```
+
+Any conformant Gateway API implementation works. If you use an `Ingress` (`ingress.enabled` in the chart), pick a maintained controller: the community ingress-nginx controller was retired in March 2026 and no longer gets security patches.
 
 ## Helm Chart Setup
 
