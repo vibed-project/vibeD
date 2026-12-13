@@ -289,6 +289,14 @@ func crdDrift(t *testing.T, c client.Client) []string {
 		got := &unstructured.Unstructured{}
 		got.SetGroupVersionKind(crdupgrade.CRDGVK)
 		if err := c.Get(context.Background(), types.NamespacedName{Name: w.GetName()}, got); err != nil {
+			// Helm installs crds/ only on first install, and the controller
+			// never creates a CRD, so a CRD newer than the installed release
+			// (vibedjobs) stays absent until the operator applies it. Only
+			// vibedapps must exist.
+			if apierrors.IsNotFound(err) && w.GetName() != "vibedapps.vibed.dev" {
+				t.Logf("%s is not installed (an operator applies it on upgrade)", w.GetName())
+				continue
+			}
 			drift = append(drift, fmt.Sprintf("%s: %v", w.GetName(), err))
 			continue
 		}
