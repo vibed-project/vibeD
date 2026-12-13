@@ -40,6 +40,9 @@
 .routed rect {
   stroke: var(--stack-routed);
 }
+.steward rect {
+  stroke: var(--stack-steward);
+}
 
 .box:not(.dim):not(.container) rect {
   stroke-width: 2;

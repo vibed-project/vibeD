@@ -26,10 +26,10 @@ const PROJECTS = [
     role: 'Agent control plane',
     accent: 'var(--stack-hived)',
     logo: '/img/stack/hived-logo.png',
-    status: 'v0.1.0, pre-alpha',
+    status: 'v0.2.0, pre-alpha',
     docs: '/hived/',
     repo: 'hiveD',
-    body: 'Defines, schedules, governs and observes AI agents per tenant (a Colony). Each run is meant to live in its own vibeD sandbox, with scoped memory in mindD.',
+    body: 'Defines, schedules, governs and observes AI agents per tenant (a Colony). Each run lives in its own sandbox, a Cell, with scoped memory in mindD. Cells run in local Docker today; vibeD Cells are next.',
   },
   {
     id: 'mindd',
@@ -37,7 +37,7 @@ const PROJECTS = [
     role: 'Agent memory',
     accent: 'var(--stack-mindd)',
     logo: '/img/stack/mindd-logo.png',
-    status: 'v0.1.0',
+    status: 'v0.3.0',
     docs: '/mindd/',
     repo: 'mindD',
     body: 'A framework-agnostic memory sidecar. Agents use one gRPC API for kv, episodic, semantic, artifact, lease and graph memory over pluggable backends.',
@@ -48,7 +48,7 @@ const PROJECTS = [
     role: 'Model routing',
     accent: 'var(--stack-routed)',
     logo: '/img/stack/routed-logo.png',
-    status: 'v0.1.3',
+    status: 'v0.1.6',
     docs: '/routed/',
     repo: 'routeD',
     body: 'A Kubernetes-native semantic router that decides which model serves a request. Data sovereignty and cost come first, and every decision is explained. Works in front of any OpenAI-compatible gateway.',
@@ -58,6 +58,7 @@ const PROJECTS = [
     name: 'StewarD',
     role: 'Profile and consent',
     accent: 'var(--stack-steward)',
+    logo: '/img/stack/steward-logo.png',
     status: 'pre-alpha',
     docs: '/steward/',
     repo: 'StewarD',
@@ -118,13 +119,13 @@ function Stack() {
   return (
     <section id="stack" className={styles.section}>
       <div className="container">
-        <h2 className={styles.sectionTitle}>How the four fit together</h2>
+        <h2 className={styles.sectionTitle}>How the five fit together</h2>
         <p className={styles.sectionLead}>
           vibeD runs untrusted code in isolated sandboxes. hiveD decides which agents run, where,
           and under which policy. mindD gives those agents durable memory. routeD picks the model
-          for each call. Every project works on its own and talks to the others only through
-          documented APIs, so you can swap any of them out. StewarD, the user's profile and consent
-          layer, is not in the diagram yet: today it works on its own with any MCP client.
+          for each call. StewarD holds each user's profile and consent, and hands agents only what
+          the user granted. Every project works on its own and talks to the others only through
+          documented APIs, so you can swap any of them out.
         </p>
         <StackDiagram />
       </div>
@@ -138,7 +139,7 @@ function Projects() {
       <div className="container">
         <h2 className={styles.sectionTitle}>The projects</h2>
         <p className={styles.sectionLead}>
-          Each project has its own repository, releases and documentation. All four sets of docs
+          Each project has its own repository, releases and documentation. All five sets of docs
           are on this site, one tab per project.
         </p>
         <div className={styles.cards}>
@@ -158,31 +159,36 @@ function Flow() {
       <div className="container">
         <h2 className={styles.sectionTitle}>One agent run, end to end</h2>
         <p className={styles.sectionLead}>
-          The target flow once the integration milestones land. Today vibeD, mindD and routeD each
-          work on their own. hiveD's resource API works, but its scheduler and executors are not
-          built yet (see the <Link to="/hived/roadmap">hiveD roadmap</Link>).
+          On hiveD's main branch (not released yet) a Run already goes end to end, with mindD for
+          its memory. Two pieces are still missing: Cells run as local Docker containers until the
+          vibeD Executor lands in hiveD's next milestone, and routeD is not wired in (see the{' '}
+          <Link to="/hived/roadmap">hiveD roadmap</Link>).
         </p>
         <ol className={styles.steps}>
           <li style={step('var(--stack-hived)')}>
             <strong>Define.</strong> A team applies a Colony, an Agent and a Run to the hiveD
-            Keeper. The Keeper stores them and owns every policy decision.
+            Keeper. The Keeper stores them and its Scheduler picks the Run up.
           </li>
           <li style={step('var(--stack-vibed)')}>
-            <strong>Isolate.</strong> hiveD asks vibeD for a Cell: a warm sandbox with egress
-            denied by default. vibeD injects the hiveD Drone and the agent code.
+            <strong>Isolate.</strong> The Scheduler asks an Executor for a Cell and the hiveD Drone
+            starts in it. Today that is a hardened local Docker container; with the vibeD Executor
+            it becomes a warm vibeD sandbox with egress denied by default.
           </li>
           <li style={step('var(--stack-mindd)')}>
-            <strong>Remember.</strong> The Drone reads and writes memory in mindD with a
-            capability token scoped to that Colony and Agent.
+            <strong>Remember.</strong> The Drone saves a checkpoint to mindD after every model
+            reply, with a capability token scoped to its Colony, so a Run resumes in a new Cell if
+            its Cell is lost.
           </li>
           <li style={step('var(--stack-routed)')}>
-            <strong>Route.</strong> Model calls go out OpenAI-compatible. routeD classifies each
-            call, applies data-class, jurisdiction and cost constraints, and picks a model. Your
-            LLM gateway makes the call.
+            <strong>Route.</strong> Model calls go through the Keeper's Model Gateway, which keeps
+            the provider keys and speaks OpenAI-compatible HTTP to your LLM gateway or model server.
+            Put routeD in front, and it classifies each call, applies data-class, jurisdiction and
+            cost constraints, and picks the model.
           </li>
           <li style={step('var(--stack-hived)')}>
-            <strong>Observe.</strong> Events stream back to the Keeper's append-only log, and every
-            routing decision is explained in an OpenTelemetry span.
+            <strong>Observe.</strong> The Keeper records the Run's events in its append-only log
+            and <code>hived logs</code> shows the Cell's output. routeD explains every routing
+            decision in an OpenTelemetry span.
           </li>
         </ol>
       </div>
