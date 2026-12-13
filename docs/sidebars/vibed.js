@@ -28,6 +28,7 @@ const sidebars = {
       label: 'Deployment',
       items: [
         'deployment/production-guide',
+        'deployment/gateway-api',
         'deployment/monitoring',
         'deployment/troubleshooting',
       ],

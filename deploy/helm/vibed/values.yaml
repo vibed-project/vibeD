@@ -32,6 +32,48 @@ ingress:
     #   hosts:
     #     - vibed.example.com
 
+# -- Gateway API routes (gateway.networking.k8s.io/v1), the successor to
+#    Ingress. Off by default. Any conformant implementation works; the docs
+#    use Envoy Gateway. May be on together with ingress.enabled while you
+#    migrate: both send traffic to the same Services.
+gateway:
+  enabled: false
+  # -- Gateway(s) the routes attach to. Required unless gateway.create.enabled
+  #    (then the routes attach to the chart's Gateway when this is empty).
+  parentRefs: []
+    # - name: eg
+    #   namespace: envoy-gateway-system
+    #   sectionName: https
+  # -- Hostnames for the vibeD API, web UI and MCP endpoint. Empty matches
+  #    every hostname the Gateway listener accepts.
+  hostnames: []
+    # - vibed.example.com
+  # -- Annotations on the routes (and the Gateway, when created).
+  annotations: {}
+  # -- HTTPRoute rule timeouts (request, backendRequest), e.g.
+  #    { request: 0s } to turn off an implementation's default request
+  #    timeout for long-lived MCP and /api/events streams.
+  timeouts: {}
+  # -- Also route the per-app wildcard hosts *.{controller.domain} to Caddy.
+  #    With caddy.tls.dns01.enabled this renders a TLSRoute to Caddy :443
+  #    (the listener must be TLS Passthrough; Caddy keeps terminating TLS).
+  #    Otherwise an HTTPRoute to Caddy :80 (the Gateway terminates TLS with
+  #    a wildcard cert).
+  apps:
+    enabled: false
+    # -- Gateway(s) for the app route. Empty uses gateway.parentRefs.
+    parentRefs: []
+  # -- Create a Gateway for simple installs. Usually the platform team owns
+  #    the Gateway; leave this off and set parentRefs instead.
+  create:
+    enabled: false
+    # -- GatewayClass of your implementation, e.g. eg for Envoy Gateway.
+    gatewayClassName: ""
+    listeners:
+      - name: http
+        port: 80
+        protocol: HTTP
+
 resources:
   limits:
     cpu: 500m
