@@ -26,6 +26,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(GroupVersion,
 		&VibedApp{},
 		&VibedAppList{},
+		&VibedJob{},
+		&VibedJobList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

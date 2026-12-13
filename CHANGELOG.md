@@ -6,6 +6,22 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+### Added
+
+- **Jobs** (`VibedJob`, ADR-0002): run a container image to completion once,
+  in its own Pod under the general lane's RuntimeClass, with no inbound
+  traffic. `/v1/jobs` creates a job by a client-chosen name (the same spec
+  again returns it), lists by label selector, gets its phase and exit code
+  (including a kill for memory), stops it with SIGTERM and then SIGKILL while
+  keeping its logs, deletes it, and streams its logs, which stay readable
+  after it exits. Off by default: enable with `jobs.enabled`, list the image
+  prefixes that may run in `jobs.allowedImages`, and on an upgraded install
+  apply `deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml` first.
+  vibed-controller gains `--jobs`, `--job-runtime-class`,
+  `--job-node-selector` and `--job-tolerations`; the authorizer seam gains
+  `job.get`, `job.create`, `job.stop` and `job.delete`.
+- `GET /v1/capabilities`: which optional features this installation serves.
+
 ## v0.8.0 — 2026-12-13
 
 Apps can now call third-party APIs without ever holding the API key: the

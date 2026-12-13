@@ -338,6 +338,31 @@ controller:
     requests: { cpu: 50m, memory: 64Mi }
     limits:   { cpu: 500m, memory: 256Mi }
 
+# -- VibedJobs (/v1/jobs): container images run to completion once, each in
+#    its own Pod under runtime.defaultClass (Kata in production), placed with
+#    runtime.nodeSelector and runtime.tolerations. Off by default. On an
+#    upgrade from a release without jobs, install the CRD first:
+#      kubectl apply -f deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml
+jobs:
+  enabled: false
+  # -- Image reference prefixes a job may run, such as "ghcr.io/acme/". End
+  #    each with "/" so it does not match a longer name. Empty refuses every
+  #    image.
+  allowedImages: []
+  # -- Refuse image references not pinned by an @sha256: digest.
+  requireDigest: true
+  # -- Jobs of one owner that have not finished.
+  maxActivePerOwner: 20
+  # -- Longest a job may run; also the deadline of a job that sets none.
+  maxActiveDeadline: 24h
+  defaultResources: { cpu: 500m, memory: 256Mi }
+  maxResources: { cpu: "4", memory: 8Gi }
+  # -- Largest log one /v1/jobs/{id}/logs response returns.
+  maxLogBytes: 10485760
+  # -- Namespaces besides namespaces.apps the controller may run job Pods in,
+  #    for a multi-tenant resolver that maps tenants to their own namespaces.
+  extraNamespaces: []
+
 # -- vibed-router: watches VibedApp status, programs Caddy routes.
 router:
   enabled: true

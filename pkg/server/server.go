@@ -37,6 +37,7 @@ import (
 	"github.com/vibed-project/vibeD/internal/gc"
 	"github.com/vibed-project/vibeD/internal/health"
 	"github.com/vibed-project/vibeD/internal/httproutes"
+	"github.com/vibed-project/vibeD/internal/jobs"
 	"github.com/vibed-project/vibeD/internal/k8s"
 	mcppkg "github.com/vibed-project/vibeD/internal/mcp"
 	"github.com/vibed-project/vibeD/internal/meter"
@@ -391,6 +392,27 @@ func runHTTPServer(ctx context.Context, cfg *config.Config, mcpServer *mcp.Serve
 	// Wire the VibedApp deploy path (POST /v1/deploy + /v1/apps), built once
 	// in main() and shared with the MCP server. nil = prerequisites absent;
 	// the endpoints stay 501 and the rest of vibeD still boots.
+	// Jobs (/v1/jobs) are off unless the operator turns them on. They share
+	// the deploy service's client, tenancy, authorizer and audit trail.
+	if cfg.Jobs.Enabled {
+		if deploySvc == nil {
+			logger.Error("jobs.enabled needs the /v1 deploy service and its Kubernetes client, which is unavailable")
+			os.Exit(1)
+		}
+		jobSvc, jerr := jobs.New(cfg.Jobs)
+		if jerr != nil {
+			logger.Error("invalid jobs configuration", "error", jerr)
+			os.Exit(1)
+		}
+		jobSvc.Client = deploySvc.Client
+		jobSvc.Clientset = deploySvc.Clientset
+		jobSvc.Namespace = deploySvc.Namespace
+		jobSvc.Tenants = deploySvc.Tenants
+		jobSvc.Authz = deploySvc.Authz
+		jobSvc.Audit = auditRec
+		vibedAPI.Jobs = jobSvc
+		logger.Info("jobs enabled", "allowedImages", cfg.Jobs.AllowedImages, "runtimeClass", cfg.Jobs.RuntimeClass)
+	}
 	if deploySvc != nil {
 		vibedAPI.Deploy = deploySvc
 		vibedAPI.MaxConcurrentLogStreamsPerUser = cfg.Limits.MaxConcurrentLogStreamsPerUser

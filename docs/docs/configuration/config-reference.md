@@ -279,6 +279,24 @@ The resource garbage collector. It keys off `VibedApp` custom resources; live-pa
 | `maxAge`       | duration | `24h`   | Age threshold for orphaned resources. Must be a valid duration.  |
 | `dryRun`       | bool     | `false` | Log candidates without deleting.                                 |
 
+## `jobs`
+
+[Jobs](../concepts/jobs.md): container images run to completion once
+(`/v1/jobs`). Off by default. In Helm these come from the top-level `jobs`
+values, and `runtimeClass` from `runtime.defaultClass`.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | bool | `false` | Serve `/v1/jobs`. vibed-controller needs `--jobs` too. |
+| `allowedImages` | list | `[]` | Image reference prefixes a job may run. End each with `/`. Empty refuses every image. |
+| `requireDigest` | bool | `false` | Refuse references not pinned by `@sha256:`. The chart's default is `true`. |
+| `maxActivePerOwner` | int | `20` | Jobs of one owner that have not finished. |
+| `maxActiveDeadline` | duration | `24h` | Longest a job may run; also the deadline of a job that sets none. `0` = no cap. |
+| `defaultResources` | `{cpu, memory}` | `500m`, `256Mi` | A job's CPU and memory when it sets none. |
+| `maxResources` | `{cpu, memory}` | `4`, `8Gi` | The most a job may ask for. |
+| `runtimeClass` | string | `""` | The RuntimeClass vibed-controller runs job Pods with; `/v1/capabilities` reports isolation from it. |
+| `maxLogBytes` | int | `10485760` | The most one `/v1/jobs/{id}/logs` response returns. |
+
 ## `tracing`
 
 OpenTelemetry distributed tracing.

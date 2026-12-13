@@ -11,7 +11,7 @@ const sidebars = {
     {
       type: 'category',
       label: 'Concepts',
-      items: ['concepts/architecture', 'concepts/control-plane', 'concepts/deploy-pipeline', 'concepts/lanes-and-templates', 'concepts/sandbox-isolation', 'concepts/app-lifecycle'],
+      items: ['concepts/architecture', 'concepts/control-plane', 'concepts/deploy-pipeline', 'concepts/lanes-and-templates', 'concepts/sandbox-isolation', 'concepts/app-lifecycle', 'concepts/jobs'],
     },
     {
       type: 'category',

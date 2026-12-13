@@ -260,6 +260,83 @@ List an app's share links (owner or admin only). Returns `{items, total}`. Respo
 
 Revoke a share link by token (owner or admin). The link returns `404` afterwards. Responses: `204`/`200`, `401`, `404`.
 
+## Jobs
+
+Container images run to completion once, each in its own Pod. See
+[Jobs](../concepts/jobs.md). Off by default: until the operator sets
+`jobs.enabled`, every `/v1/jobs` endpoint returns `501` (code ending in
+`_not_implemented`).
+
+### `POST /v1/jobs`
+
+Create a job. JSON body:
+
+| Field | Required | Description |
+|---|---|---|
+| `name` | yes | DNS label, at most 63 characters, chosen by the client. |
+| `image` | yes | OCI image reference. Must start with a prefix in `jobs.allowedImages`, and be pinned by `@sha256:` when `jobs.requireDigest` is set. |
+| `command` | no | Replaces the image's entrypoint. |
+| `args` | no | Replaces the image's arguments. |
+| `env` | no | `[{name, value}]`, literal values. |
+| `labels` | no | Labels for the job and its Pod. Keys under `vibed.dev/`, `agents.x-k8s.io/` and `kubernetes.io/` are refused. |
+| `resources` | no | `{cpu, memory}`, Kubernetes quantities; requests equal limits. Defaults and maximums from `jobs.defaultResources` and `jobs.maxResources`. |
+| `active_deadline` | no | Longest the job may run, as a Go duration. At most `jobs.maxActiveDeadline`, which is also the default. |
+| `stop_grace_period` | no | SIGTERM to SIGKILL on stop. Default `10s`, at most `5m`. |
+
+Responses: `201` (created), `200` (a job of that name exists with the same
+spec and labels; it is returned), `400` (`invalid_job`), `401`, `403`, `409`
+(a job of that name exists with a different spec), `429` (the owner has
+`jobs.maxActivePerOwner` jobs that have not finished), `501`.
+
+A job has the fields `job_id`, `owner`, `image`, `labels` (the client's),
+`phase` (`Pending`, `Running`, `Succeeded`, `Failed`), `reason`, `message`,
+`exit_code`, `oom_killed`, `stop_requested`, `stopped`, `created_at`,
+`started_at` and `finished_at`.
+
+### `GET /v1/jobs`
+
+The caller's jobs, sorted by name, as `{items, total}`. Query parameters:
+`selector` (a Kubernetes label selector, such as `acme.dev/batch=november`),
+`limit` and `offset`. A malformed selector is `400`.
+
+### `GET /v1/jobs/{id}`
+
+One job. `404` when it does not exist or is not the caller's.
+
+### `POST /v1/jobs/{id}/stop`
+
+Stop the job: SIGTERM, then SIGKILL after its stop grace period. The job and
+its Pod stay, with their logs and exit code. `202` with the job; stopping a
+finished or stopped job changes nothing.
+
+### `DELETE /v1/jobs/{id}`
+
+Delete the job and its Pod, with its logs. `204`.
+
+### `GET /v1/jobs/{id}/logs`
+
+The job's stdout and stderr from the start, as Server-Sent Events, up to
+`jobs.maxLogBytes`. With `follow=true` the stream stays open until the
+container exits. Readable after the job finishes, until it is deleted. `409`
+(`no_pod`) before the container has started.
+
+### `GET /v1/capabilities`
+
+What this installation serves, for clients that check before they rely on a
+feature:
+
+```json
+{
+  "version": "0.9.0",
+  "features": ["jobs", "jobs.exit-code", "jobs.labels", "jobs.logs-after-exit", "jobs.stop"],
+  "jobs": {"enabled": true, "isolation": "vm", "runtime_class": "kata-qemu",
+           "require_digest": true, "max_active_deadline": "24h0m0s"}
+}
+```
+
+`isolation` is `vm` when job Pods run under a RuntimeClass and `none` when
+they run under the cluster default. Needs an authenticated caller.
+
 ## Governance
 
 ### `GET /v1/audit`

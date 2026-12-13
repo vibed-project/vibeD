@@ -114,6 +114,25 @@ data:
     audit:
       failClosed: {{ .failClosed | default false }}
     {{- end }}
+    {{- if .Values.jobs.enabled }}
+    jobs:
+      enabled: true
+      allowedImages:
+        {{- range (.Values.jobs.allowedImages | default list) }}
+        - {{ . | quote }}
+        {{- end }}
+      requireDigest: {{ .Values.jobs.requireDigest }}
+      maxActivePerOwner: {{ int .Values.jobs.maxActivePerOwner }}
+      maxActiveDeadline: {{ .Values.jobs.maxActiveDeadline | quote }}
+      defaultResources:
+        cpu: {{ .Values.jobs.defaultResources.cpu | quote }}
+        memory: {{ .Values.jobs.defaultResources.memory | quote }}
+      maxResources:
+        cpu: {{ .Values.jobs.maxResources.cpu | quote }}
+        memory: {{ .Values.jobs.maxResources.memory | quote }}
+      maxLogBytes: {{ int64 .Values.jobs.maxLogBytes }}
+      runtimeClass: {{ .Values.runtime.defaultClass | default "" | quote }}
+    {{- end }}
     {{- if include "vibed.egressCredentials" . }}
     # Egress credentials (alpha): what the deploy API accepts. The gateway
     # (vibed-egress-authz --allowed-refs) enforces the same list again.

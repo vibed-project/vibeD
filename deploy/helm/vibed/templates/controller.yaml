@@ -37,7 +37,7 @@ rules:
   # a CRD or touch anyone else's.
   - apiGroups: ["apiextensions.k8s.io"]
     resources: ["customresourcedefinitions"]
-    resourceNames: ["vibedapps.vibed.dev"]
+    resourceNames: ["vibedapps.vibed.dev", "vibedjobs.vibed.dev"]
     verbs: ["get", "update"]
   {{- end }}
   # Services: one per-app ClusterIP Service gives the router a stable upstream
@@ -66,6 +66,19 @@ rules:
   - apiGroups: ["agents.x-k8s.io"]
     resources: ["sandboxes"]
     verbs: ["get", "list", "watch"]
+  {{- if .Values.jobs.enabled }}
+  # VibedJob: the controller runs each as one Pod and writes its status. The
+  # Pods themselves are created by the Role below, in the apps namespaces only.
+  - apiGroups: ["vibed.dev"]
+    resources: ["vibedjobs"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["vibed.dev"]
+    resources: ["vibedjobs/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["vibed.dev"]
+    resources: ["vibedjobs/finalizers"]
+    verbs: ["update"]
+  {{- end }}
   # Leader election.
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
@@ -141,6 +154,18 @@ spec:
             # backend the controller pre-signs a fresh GET URL from each app's
             # stored s3:// reference whenever it hands the source out.
             - --source-config=/etc/vibed/vibed.yaml
+            {{- if .Values.jobs.enabled }}
+            - --jobs=true
+            {{- with .Values.runtime.defaultClass }}
+            - --job-runtime-class={{ . }}
+            {{- end }}
+            {{- range $k, $v := .Values.runtime.nodeSelector }}
+            - --job-node-selector={{ $k }}={{ $v }}
+            {{- end }}
+            {{- with .Values.runtime.tolerations }}
+            - --job-tolerations={{ toJson . }}
+            {{- end }}
+            {{- end }}
             {{- range $lane, $backend := .Values.controller.laneBackends }}
             - --lane-backend={{ $lane }}={{ $backend }}
             {{- end }}
