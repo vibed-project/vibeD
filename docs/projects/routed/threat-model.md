@@ -124,7 +124,8 @@ and off by default. The decision journal carries closed-vocabulary labels
 only (tested). Feedback never changes routing online (ADR-0018); poisoned
 feedback can only degrade a *future, offline-trained* model, which ships
 through the same review-and-pin pipeline as any artifact and still cannot
-loosen hard constraints. Journal writes are bounded and drop-not-block.
+loosen hard constraints. Journal writes are bounded and drop-not-block, and optional rotation
+(ADR-0025) bounds the journal's disk use.
 Client-controlled strings are length-capped before reaching logs or spans.
 
 Residual: feedback is unauthenticated by default, beyond the platform's

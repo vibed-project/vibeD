@@ -16,8 +16,10 @@ title: Data, backups and upgrades
 | Shared mode: users, sessions, login states | Sessions and login states as hashes; expired ones are deleted every 10 minutes. |
 
 Entries are not encrypted at rest. In local mode everything is in one
-SQLite file readable only by you; in shared mode, in Postgres. There is
-no export or delete-my-data function yet.
+SQLite file readable only by you; in shared mode, in Postgres. Each user can
+[export their data](../guides/export-your-data.md) as one JSON file;
+deleting single entries for good and erasing an account are not
+available yet.
 
 ## Back up local mode
 

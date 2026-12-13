@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1062" role="img" aria-labelledby="mindd-arch-title mindd-arch-desc">
+<title id="mindd-arch-title">mindD architecture</title>
+<desc id="mindd-arch-desc">Clients reach the mindd sidecar over gRPC or its HTTP/JSON gateway: the Go, Python and TypeScript SDKs, mindctl (whose mcp command serves LLM hosts over stdio), hiveD Runs with a token per Run, and the context plane, where mindd-ingest turns documents from a directory or an S3 bucket into artifacts and semantic passages and mindd-context answers Recall with the caller's token. Inside the sidecar every call passes recovery, observability, auth and policy interceptors, then a block service for kv, episodic, lease, graph, semantic or artifact, whose drivers store data in PostgreSQL, a filesystem or an S3-compatible store. Records point at their sources with derived_from. Metrics and traces go to Prometheus and OpenTelemetry. MCP over HTTP is planned, not built.</desc>
+<style>
+  text { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); }
+  .own { fill: var(--ifm-background-surface-color, #ffffff); stroke: var(--stack-mindd, #3f74e0); stroke-width: 2; }
+  .hived { fill: var(--ifm-color-emphasis-100, #f5f6f7); stroke: var(--stack-hived, #a8790a); stroke-width: 2; }
+  .dim { fill: var(--ifm-color-emphasis-100, #f5f6f7); stroke: var(--ifm-color-emphasis-300, #dadde1); stroke-width: 1.5; }
+  .boundary { fill: var(--stack-mindd-wash, rgba(63, 116, 224, 0.06)); stroke: var(--stack-mindd, #3f74e0); stroke-width: 2; }
+  .planned { fill: none; stroke: var(--stack-mindd, #3f74e0); stroke-width: 1.8; stroke-dasharray: 7 5; }
+  .title { font-size: 17px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+  .accent { font-size: 17px; font-weight: 700; fill: var(--stack-mindd, #3f74e0); }
+  .sub { font-size: 14px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+  .line { font-size: 12.5px; fill: var(--ifm-color-emphasis-800, #444950); }
+  .caption { font-size: 12px; font-style: italic; fill: var(--ifm-color-emphasis-700, #606770); }
+  .edge { fill: none; stroke: var(--ifm-color-emphasis-700, #606770); stroke-width: 1.8; }
+  .dashed { stroke-dasharray: 7 5; }
+  .head { fill: var(--ifm-color-emphasis-700, #606770); stroke: none; }
+  .elabel { font-size: 11.5px; font-weight: 600; fill: var(--ifm-color-emphasis-800, #444950); paint-order: stroke; stroke: var(--ifm-background-color, #ffffff); stroke-width: 4px; stroke-linejoin: round; }
+  .legend { font-size: 12px; fill: var(--ifm-color-emphasis-800, #444950); }
+</style>
+<rect class="dim" x="20" y="20" width="135" height="86" rx="10"/>
+<text class="title" x="34" y="48">HTTP clients</text>
+<text class="line" x="34" y="70">curl, browsers,</text>
+<text class="line" x="34" y="87">any language</text>
+<rect class="dim" x="170" y="20" width="170" height="86" rx="10"/>
+<text class="title" x="184" y="48">LLM hosts</text>
+<text class="line" x="184" y="70">Claude Desktop, Cursor;</text>
+<text class="line" x="184" y="87">operators in a shell</text>
+<rect class="hived" x="355" y="20" width="165" height="86" rx="10"/>
+<text class="title" x="369" y="48">hiveD Runs</text>
+<text class="line" x="369" y="70">Keeper: one token per</text>
+<text class="line" x="369" y="87">Run, exact ns and ops</text>
+<rect class="dim" x="535" y="20" width="245" height="86" rx="10"/>
+<text class="title" x="549" y="48">Agents and apps</text>
+<text class="line" x="549" y="70">LangGraph, CrewAI, Vercel AI</text>
+<text class="line" x="549" y="87">SDK or your own code</text>
+<rect class="dim" x="795" y="20" width="185" height="86" rx="10"/>
+<text class="title" x="809" y="48">Document sources</text>
+<text class="line" x="809" y="70">a directory tree,</text>
+<text class="line" x="809" y="87">an S3 bucket</text>
+<rect class="own" x="170" y="185" width="170" height="132" rx="10"/>
+<text class="title" x="184" y="213">mindctl</text>
+<text class="line" x="184" y="235">mcp: MCP on stdio,</text>
+<text class="line" x="184" y="252">8 tools, 4 blocks</text>
+<text class="line" x="184" y="269">token issue,</text>
+<text class="line" x="184" y="286">gen-keypair</text>
+<text class="line" x="184" y="303">data-plane verbs</text>
+<rect class="own" x="390" y="185" width="170" height="132" rx="10"/>
+<text class="title" x="404" y="213">SDKs</text>
+<text class="line" x="404" y="235">Go (pkg/client)</text>
+<text class="line" x="404" y="252">Python (grpcio):</text>
+<text class="line" x="404" y="269">LangGraph, CrewAI</text>
+<text class="line" x="404" y="286">TypeScript (Connect):</text>
+<text class="line" x="404" y="303">Vercel AI SDK</text>
+<rect class="boundary" x="585" y="150" width="395" height="222" rx="14"/>
+<text class="accent" x="600" y="172">Context plane</text>
+<text class="caption" x="722" y="365" text-anchor="middle">on main, not in a release yet</text>
+<rect class="own" x="600" y="185" width="175" height="165" rx="10"/>
+<text class="title" x="614" y="213">mindd-context</text>
+<text class="line" x="614" y="235">Recall: gRPC, HTTP/JSON</text>
+<text class="line" x="614" y="252">lanes: semantic, graph,</text>
+<text class="line" x="614" y="269">episodic, kv</text>
+<text class="line" x="614" y="286">fused by rank (RRF),</text>
+<text class="line" x="614" y="303">packed to a budget</text>
+<rect class="planned" x="610" y="314" width="155" height="26" rx="8"/>
+<text class="line" x="687.5" y="331" text-anchor="middle">MCP over HTTP: planned</text>
+<rect class="own" x="790" y="185" width="175" height="165" rx="10"/>
+<text class="title" x="804" y="213">mindd-ingest</text>
+<text class="line" x="804" y="235">connectors: fs, s3</text>
+<text class="line" x="804" y="252">text, Markdown, HTML,</text>
+<text class="line" x="804" y="269">PDF, DOCX, PPTX</text>
+<text class="line" x="804" y="286">→ artifact + passages</text>
+<text class="line" x="804" y="303">(+ graph), derived_from</text>
+<text class="line" x="804" y="320">state: kv, lease, audit</text>
+<rect class="boundary" x="20" y="442" width="795" height="434" rx="14"/>
+<rect class="own" x="40" y="462" width="140" height="54" rx="10"/>
+<text class="sub" x="54" y="484">HTTP gateway</text>
+<text class="line" x="54" y="502">not graph, admin</text>
+<rect class="own" x="195" y="462" width="485" height="54" rx="10"/>
+<text class="sub" x="209" y="484">gRPC API</text>
+<text class="line" x="209" y="502">TCP (TLS, mTLS optional) or Unix socket · token in x-mindd-capability</text>
+<rect class="own" x="695" y="462" width="100" height="54" rx="10"/>
+<text class="sub" x="709" y="484">/metrics</text>
+<text class="line" x="709" y="502">Prometheus</text>
+<rect class="own" x="40" y="548" width="170" height="98" rx="10"/>
+<text class="title" x="54" y="576">recovery</text>
+<text class="line" x="54" y="598">a panic becomes</text>
+<text class="line" x="54" y="615">Internal, process lives</text>
+<rect class="own" x="235" y="548" width="170" height="98" rx="10"/>
+<text class="title" x="249" y="576">observability</text>
+<text class="line" x="249" y="598">OTel span, slog line,</text>
+<text class="line" x="249" y="615">latency, op metrics</text>
+<path class="edge solid" d="M210,597 L229.0,597.0"/>
+<path class="head" d="M235.0,597.0 L226.0,601.5 L226.0,592.5 z"/>
+<rect class="own" x="430" y="548" width="170" height="98" rx="10"/>
+<text class="title" x="444" y="576">auth</text>
+<text class="line" x="444" y="598">PASETO v4 or JWT →</text>
+<text class="line" x="444" y="615">Capability: tenant,</text>
+<text class="line" x="444" y="632">agent, ns, ops</text>
+<path class="edge solid" d="M405,597 L424.0,597.0"/>
+<path class="head" d="M430.0,597.0 L421.0,601.5 L421.0,592.5 z"/>
+<rect class="own" x="625" y="548" width="170" height="98" rx="10"/>
+<text class="title" x="639" y="576">policy</text>
+<text class="line" x="639" y="598">YAML rules: allow,</text>
+<text class="line" x="639" y="615">deny, rate_limit, cap</text>
+<path class="edge solid" d="M600,597 L619.0,597.0"/>
+<path class="head" d="M625.0,597.0 L616.0,601.5 L616.0,592.5 z"/>
+<text class="accent" x="40" y="668">mindD sidecar</text>
+<text class="caption" x="168" y="668">mindd: one Go binary beside the agents (same pod, VM or host)</text>
+<text class="caption" x="40" y="754">SIGHUP reloads verifier, policy and log level</text>
+<rect class="own" x="40" y="680" width="755" height="50" rx="10"/>
+<text class="sub" x="54" y="702">Block services</text>
+<text class="line" x="54" y="720">re-check namespace and op · registry: namespace → driver · AES-256-GCM at rest for kv, episodic</text>
+<rect class="own" x="40" y="768" width="115" height="88" rx="10"/>
+<text class="title" x="54" y="796">kv</text>
+<text class="line" x="54" y="818">typed, TTL'd</text>
+<text class="line" x="54" y="835">mem, postgres</text>
+<rect class="own" x="168" y="768" width="115" height="88" rx="10"/>
+<text class="title" x="182" y="796">episodic</text>
+<text class="line" x="182" y="818">append, tail</text>
+<text class="line" x="182" y="835">mem, postgres</text>
+<rect class="own" x="296" y="768" width="115" height="88" rx="10"/>
+<text class="title" x="310" y="796">lease</text>
+<text class="line" x="310" y="818">locks with TTL</text>
+<text class="line" x="310" y="835">mem, postgres</text>
+<rect class="own" x="424" y="768" width="115" height="88" rx="10"/>
+<text class="title" x="438" y="796">graph</text>
+<text class="line" x="438" y="818">bounded walks</text>
+<text class="line" x="438" y="835">mem, postgres</text>
+<rect class="own" x="552" y="768" width="115" height="88" rx="10"/>
+<text class="title" x="566" y="796">semantic</text>
+<text class="line" x="566" y="818">hybrid search</text>
+<text class="line" x="566" y="835">mem, pgvector</text>
+<rect class="own" x="680" y="768" width="115" height="88" rx="10"/>
+<text class="title" x="694" y="796">artifact</text>
+<text class="line" x="694" y="818">blobs, streamed</text>
+<text class="line" x="694" y="835">mem, fs, s3</text>
+<path class="edge solid" d="M504,768 Q545.5,736 582.2,764.3"/>
+<path class="head" d="M587.0,768.0 L577.1,766.1 L582.6,758.9 z"/>
+<text class="elabel" x="545.5" y="749" text-anchor="middle">derived_from</text>
+<path class="edge solid" d="M632,768 Q673.5,736 710.2,764.3"/>
+<path class="head" d="M715.0,768.0 L705.1,766.1 L710.6,758.9 z"/>
+<text class="elabel" x="673.5" y="749" text-anchor="middle">derived_from</text>
+<path class="edge solid" d="M88,106 L88.0,454.0"/>
+<path class="head" d="M88.0,460.0 L83.5,451.0 L92.5,451.0 z"/>
+<text class="elabel" x="96" y="140" text-anchor="start">HTTP/JSON</text>
+<path class="edge solid" d="M255,106 L255.0,177.0"/>
+<path class="head" d="M255.0,183.0 L250.5,174.0 L259.5,174.0 z"/>
+<text class="elabel" x="263" y="148" text-anchor="start">MCP (stdio)</text>
+<path class="edge solid" d="M255,317 L255.0,454.0"/>
+<path class="head" d="M255.0,460.0 L250.5,451.0 L259.5,451.0 z"/>
+<text class="elabel" x="263" y="395" text-anchor="start">gRPC</text>
+<path class="edge solid" d="M370,106 L370.0,454.0"/>
+<path class="head" d="M370.0,460.0 L365.5,451.0 L374.5,451.0 z"/>
+<text class="elabel" x="378" y="134" text-anchor="start">checkpoint (kv),</text>
+<text class="elabel" x="378" y="148" text-anchor="start">transcript (episodic)</text>
+<path class="edge solid" d="M550,106 L550.0,177.0"/>
+<path class="head" d="M550.0,183.0 L545.5,174.0 L554.5,174.0 z"/>
+<path class="edge solid" d="M750,106 L750.0,177.0"/>
+<path class="head" d="M750.0,183.0 L745.5,174.0 L754.5,174.0 z"/>
+<text class="elabel" x="758" y="134" text-anchor="start">Recall</text>
+<path class="edge solid" d="M880,106 L880.0,177.0"/>
+<path class="head" d="M880.0,183.0 L875.5,174.0 L884.5,174.0 z"/>
+<text class="elabel" x="888" y="134" text-anchor="start">list, read</text>
+<path class="edge solid" d="M475,317 L475.0,454.0"/>
+<path class="head" d="M475.0,460.0 L470.5,451.0 L479.5,451.0 z"/>
+<text class="elabel" x="483" y="378" text-anchor="start">gRPC (TCP or UDS)</text>
+<path class="edge solid" d="M630,350 L630.0,454.0"/>
+<path class="head" d="M630.0,460.0 L625.5,451.0 L634.5,451.0 z"/>
+<text class="elabel" x="622" y="414" text-anchor="end">caller's token</text>
+<path class="edge solid" d="M830,350 L830,400 L670,400 L670.0,454.0"/>
+<path class="head" d="M670.0,460.0 L665.5,451.0 L674.5,451.0 z"/>
+<text class="elabel" x="750" y="393" text-anchor="middle">own scoped token</text>
+<path class="edge solid" d="M180,489 L189.0,489.0"/>
+<path class="head" d="M195.0,489.0 L186.0,493.5 L186.0,484.5 z"/>
+<path class="edge solid" d="M205,516 L205.0,542.0"/>
+<path class="head" d="M205.0,548.0 L200.5,539.0 L209.5,539.0 z"/>
+<path class="edge solid" d="M717,646 L717.0,674.0"/>
+<path class="head" d="M717.0,680.0 L712.5,671.0 L721.5,671.0 z"/>
+<rect class="dim" x="835" y="462" width="145" height="150" rx="10"/>
+<text class="title" x="849" y="490">Observability</text>
+<text class="line" x="849" y="512">Prometheus scrapes</text>
+<text class="line" x="849" y="529">mindd :9090,</text>
+<text class="line" x="849" y="546">ingest, context</text>
+<text class="line" x="849" y="563">OTel traces: stdout</text>
+<text class="line" x="849" y="580">or OTLP collector</text>
+<path class="edge solid" d="M795,489 L829.0,489.0"/>
+<path class="head" d="M835.0,489.0 L826.0,493.5 L826.0,484.5 z"/>
+<rect class="dim" x="835" y="760" width="145" height="116" rx="10"/>
+<text class="title" x="849" y="788">Object store</text>
+<text class="line" x="849" y="810">S3-compatible: AWS</text>
+<text class="line" x="849" y="827">S3, R2, SeaweedFS,</text>
+<text class="line" x="849" y="844">Garage; or a</text>
+<text class="line" x="849" y="861">filesystem (fs)</text>
+<path class="edge solid" d="M795,812 L829.0,812.0"/>
+<path class="head" d="M835.0,812.0 L826.0,816.5 L826.0,807.5 z"/>
+<rect class="dim" x="40" y="912" width="560" height="70" rx="10"/>
+<text class="title" x="54" y="940">PostgreSQL</text>
+<text class="line" x="54" y="962">kv, episodic, lease and graph tables; pgvector for semantic; embedded migrations</text>
+<rect class="dim" x="615" y="912" width="180" height="70" rx="10"/>
+<text class="title" x="629" y="940">Embedding model</text>
+<text class="line" x="629" y="962">Ollama or OpenAI API</text>
+<path class="edge solid" d="M97,856 L97.0,906.0"/>
+<path class="head" d="M97.0,912.0 L92.5,903.0 L101.5,903.0 z"/>
+<path class="edge solid" d="M225,856 L225.0,906.0"/>
+<path class="head" d="M225.0,912.0 L220.5,903.0 L229.5,903.0 z"/>
+<path class="edge solid" d="M353,856 L353.0,906.0"/>
+<path class="head" d="M353.0,912.0 L348.5,903.0 L357.5,903.0 z"/>
+<path class="edge solid" d="M481,856 L481.0,906.0"/>
+<path class="head" d="M481.0,912.0 L476.5,903.0 L485.5,903.0 z"/>
+<path class="edge solid" d="M577,856 L577.0,906.0"/>
+<path class="head" d="M577.0,912.0 L572.5,903.0 L581.5,903.0 z"/>
+<path class="edge solid" d="M642,856 L642.0,906.0"/>
+<path class="head" d="M642.0,912.0 L637.5,903.0 L646.5,903.0 z"/>
+<text class="elabel" x="650" y="890" text-anchor="start">embed</text>
+<text class="caption" x="40" y="1004">Every block also has an in-process memory driver for tests and dev. The narrow driver interface leaves room for Redis, Qdrant or a graph engine; none exist yet.</text>
+<path class="edge solid" d="M40,1038 L80,1038"/>
+<text class="legend" x="88" y="1042">works on main (the context plane is not released yet)</text>
+<path class="edge dashed" d="M440,1038 L480,1038"/>
+<text class="legend" x="488" y="1042">planned, not built yet</text>
+</svg>

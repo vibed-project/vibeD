@@ -6,7 +6,7 @@ title: Quickstart
 # Quickstart
 
 This page takes you from nothing to a running Keeper with a Colony, an Agent
-and a Run. Everything here works against v0.2.0.
+and a Run. Everything here works against v0.3.0.
 
 Read the honest ending first: the Run you create at the end will sit in
 `RUN_PHASE_PENDING` and never execute, because the compose stack configures
@@ -26,9 +26,9 @@ Three options.
 
 **Release binaries.** Every [release](https://github.com/vibed-project/hiveD/releases)
 attaches `hived` and `hived-keeper` binaries for linux, macOS and Windows on
-amd64 and arm64, plus a `checksums.txt`. In releases after v0.2.0 the Linux
-archives also carry `hived-drone`. Those releases also sign `checksums.txt`
-and the Keeper and Drone images with [Sigstore](https://www.sigstore.dev/)
+amd64 and arm64, plus a `checksums.txt`. Since v0.3.0 the Linux archives also
+carry `hived-drone`, and releases sign `checksums.txt` and the Keeper and
+Drone images with [Sigstore](https://www.sigstore.dev/)
 cosign, keyless; there is no key to download. With cosign v2.4 or newer:
 
 ```bash
@@ -66,12 +66,15 @@ make build       # produces bin/hived-keeper
 The Keeper ships as a container image:
 
 ```bash
-docker pull ghcr.io/vibed-project/hived-keeper:v0.2.0
+docker pull ghcr.io/vibed-project/hived-keeper:v0.3.0
 ```
 
 The image is multi-arch (linux amd64 and arm64). The Drone, which runs inside
-each Cell, has its own image, `ghcr.io/vibed-project/hived-drone`, built from
-`main` after v0.2.0 and published with every later release.
+each Cell, has its own image, published with every release since v0.3.0:
+
+```bash
+docker pull ghcr.io/vibed-project/hived-drone:v0.3.0
+```
 
 Pin a version tag. `:latest` is republished on every push to `main`, not only
 on releases, so it does not track the newest release and can move under you.
@@ -126,9 +129,9 @@ The Keeper is configured entirely through environment variables.
 ### Running Cells
 
 New in v0.2.0. By default the Keeper runs nothing. The Drone, `hived-drone`,
-is on `main` after v0.2.0, with its image `ghcr.io/vibed-project/hived-drone`.
+is new in v0.3.0, with its image `ghcr.io/vibed-project/hived-drone`.
 The compose stack does not configure the Scheduler; `deploy/compose/cells.yaml`
-is an overlay that does. On `main` it runs an agent end to end on one machine:
+is an overlay that does. Since v0.3.0 it runs an agent end to end on one machine:
 it turns the Scheduler on, with the Drone in each Cell, the `fake` model and
 mindD for checkpoints. It needs two signing keys and the Drone image on the
 engine, and it turns insecure dev auth off. `deploy/compose/README.md`
@@ -373,8 +376,8 @@ Event. The vocabulary is fixed in ADR-0005.
 hived approve run-1
 ```
 
-It exits non-zero with a "not implemented" message: `approve` needs the Policy
-engine and an Approval resource. On `main`, `hived logs run-1` works once the
+It exits non-zero with a "not implemented" message: `approve` needs approval
+gates, which come later in M2. Since v0.3.0, `hived logs run-1` works once the
 Keeper runs Cells; on a Keeper without an executor it fails with
 `CodeUnimplemented`. In v0.2.0 it exits non-zero too.
 

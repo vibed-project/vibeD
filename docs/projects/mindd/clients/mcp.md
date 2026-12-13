@@ -15,6 +15,10 @@ under a single capability token, so the **capability check and policy engine
 run server-side unchanged**. The LLM's judgement stays client-side; the sidecar
 still just does CRUD.
 
+For a remote host, or one token per user instead of one per process, use
+[`mindd-context`](../ops/context.md#mcp), which serves the same tools, and
+`context_recall`, over HTTP at `/mcp` with each request's own token.
+
 This is a **secondary** surface. Code that runs alongside an agent should use
 the [Python](./python.md) or [TypeScript](./typescript.md) SDK, or gRPC
 directly. MCP is for LLM-driven, no-code hosts.
@@ -88,17 +92,32 @@ marked; everything else is optional.
 | `graph_neighbors` | `Graph/Neighbors` | `namespace`\*, `node_id`\*, `edge_types`, `limit` |
 | `graph_traverse` | `Graph/Traverse` | `namespace`\*, `start_id`\*, `depth`, `max_nodes` |
 
+Every tool returns **structured content**: a JSON object that matches the
+tool's declared output schema, so a host can validate and use it directly. The
+same JSON is also sent as text, for hosts that read only text.
+
+| Tool | Returns |
+|---|---|
+| `kv_get` | `{found, value, version}`; `{found: false}` when the key holds nothing |
+| `kv_put` | `{version}` |
+| `semantic_search` | `{hits: [{id, score, content}]}`, best first |
+| `semantic_upsert` | `{ids}` |
+| `episodic_append` | `{cursor}` |
+| `episodic_range` | `{events: [{cursor, type, role, session_id, payload}]}` |
+| `graph_neighbors`, `graph_traverse` | `{nodes: [{id, labels}], edges: [{id, type, from, to}]}` |
+
 Notes on behaviour:
 
-- `kv_get` returns the raw value as text, or the literal `(not found)`.
 - `kv_put` sends a TTL only when `ttl_seconds > 0`; `0` means no expiry.
-- `semantic_search` returns a JSON array of `{id, score, content}`. There is no
-  metadata `filter` parameter on this surface.
-- `episodic_range` drains the server stream into one JSON array of
-  `{cursor, type, role, session_id, payload}`.
-- `graph_neighbors` and `graph_traverse` return
-  `{nodes: [{id, labels}], edges: [{id, type, from, to}]}`. Depth and fan-out
-  are hard-capped server-side regardless of what the model asks for.
+- `semantic_search` has no metadata `filter` parameter on this surface.
+- `episodic_range` drains the server stream into one list. If the stream fails
+  part-way, the call fails: it never returns part of a range as if it were all
+  of it.
+- Depth and fan-out of the graph tools are hard-capped server-side regardless
+  of what the model asks for.
+- A failed call (denied, not found, timed out) comes back as a tool error the
+  model can read, with the gRPC status in its text. Cancelling a call in the
+  host cancels the request to mindD.
 
 The server exposes **no MCP resources and no prompts**, only these tools.
 

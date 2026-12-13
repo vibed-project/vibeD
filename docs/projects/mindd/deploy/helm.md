@@ -70,6 +70,7 @@ helm install mindd deploy/helm/mindd \
 | `Secret` (type `kubernetes.io/tls`) | when `tls.enabled=true` and no `existingSecret` is set |
 | `ServiceMonitor` | when `serviceMonitor.enabled=true` |
 | `ConfigMap` and `Deployment` for `mindd-ingest` | when `ingest.enabled=true` (off by default) |
+| `ConfigMap`, `Deployment` and `Service` for `mindd-context` | when `context.enabled=true` (off by default) |
 
 ## Default config
 
@@ -210,6 +211,46 @@ token under `ingest.token.key`, default `token`). Leave
 
 The chart's default image (v0.3.0) does not contain `mindd-ingest`; it ships
 in the next release. Until then set `image.tag` to an image built from `main`.
+
+### Context service
+
+`context.enabled=true` adds a Deployment and a Service (`<release>-mindd-context`)
+running [`mindd-context`](../ops/context.md) `serve` from the same image:
+`Recall` over gRPC on 7780, and the HTTP/JSON mirror and [MCP](../ops/context.md#mcp)
+at `/mcp` on 7781. `context.config` is rendered into `context.yaml`; the chart
+sets `listen`. It holds **no token**: every caller sends its own, and the chart
+refuses to render with `context.config.mindd.token_env` or `token_file` set. It
+is stateless, so replicas need no session affinity.
+
+```yaml
+context:
+  enabled: true
+  tls:
+    existingSecret: mindd-context-tls   # kubernetes.io/tls; cert-manager works
+  config:
+    recall:
+      scopes:
+        semantic: [docs, memory]
+        graph: [knowledge]
+    mcp:
+      memory_namespace: memory
+      allowed_origins: ["https://chat.example.com"]
+```
+
+| Value | Default | Meaning |
+|---|---|---|
+| `context.enabled` | `false` | run the context service |
+| `context.replicaCount` | `1` | any number; it keeps no state |
+| `context.service.type`, `.grpcPort`, `.httpPort` | `ClusterIP`, `7780`, `7781` | its Service |
+| `context.tls.existingSecret` | `""` | the certificate both listeners serve; without it they serve plaintext and carry callers' tokens in the clear |
+| `context.resources` | 100m / 64Mi requested, 1 CPU / 256Mi limit | |
+| `context.extraEnv`, `context.extraVolumes`, `context.extraVolumeMounts` | `[]` | e.g. a CA file for `context.config.mindd.tls.ca_file` |
+| `context.config` | no scopes, MCP on, no memory tools | rendered into `context.yaml`; see [Context](../ops/context.md#configuration) |
+
+With `context.config.mindd.addr` empty it reaches this release's `mindd`
+Service, in plaintext unless `tls.enabled`; then set
+`context.config.mindd.tls.ca_file` to the CA that signed mindd's certificate.
+Like `mindd-ingest`, it ships in the next release's image.
 
 ### Prometheus operator scrape
 

@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1090" width="1000" height="1090" role="img" class="hva-root">
+<title>hiveD architecture</title>
+<desc>The hived CLI calls the Keeper's API server. Inside the Keeper, the Scheduler drives Runs and asks an Executor (local-docker today, vibeD designed in ADR-0003) to create a Cell per attempt. The Drone inside the Cell bootstraps through DroneService, calls its model through the Model Gateway and its tools through the Tool Broker, all with its run token, and keeps checkpoints and its transcript in mindD. The Tool Broker reaches MCP servers; the Model Gateway reaches any OpenAI-compatible LLM gateway or provider, optionally through routeD. Resources, Events and tool call records live in Postgres. Policy and approvals are designed, not built. StewarD accepts hiveD run tokens, but no hiveD component sends one to it yet.</desc>
+<style>
+.hva-root { font-family: var(--ifm-font-family-base, system-ui, -apple-system, Segoe UI, Roboto, sans-serif); }
+.hva-box { fill: var(--ifm-background-surface-color, #ffffff); stroke-width: 2; }
+.hva-dim { fill: var(--ifm-color-emphasis-100, #f2f2f2); stroke: var(--ifm-color-emphasis-300, #c4c4c4); stroke-width: 1.5; }
+.hva-hived { stroke: var(--stack-hived, #a8790a); }
+.hva-vibed { stroke: var(--stack-vibed, #d0580a); }
+.hva-mindd { stroke: var(--stack-mindd, #3f74e0); }
+.hva-routed { stroke: var(--stack-routed, #1a8a67); }
+.hva-steward { stroke: var(--stack-steward, #2f5d50); }
+.hva-planned { stroke-dasharray: 7 5; }
+.hva-wash { fill: var(--stack-hived-wash, rgba(168, 121, 10, 0.06)); stroke: var(--stack-hived, #a8790a); stroke-width: 2; }
+.hva-title { font-size: 17px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+.hva-accent { font-size: 17px; font-weight: 700; fill: var(--stack-hived, #a8790a); }
+.hva-line { font-size: 12.5px; fill: var(--ifm-color-emphasis-800, #333333); }
+.hva-caption { font-size: 12px; font-style: italic; fill: var(--ifm-color-emphasis-700, #4b4b4b); }
+.hva-edge { fill: none; stroke: var(--ifm-color-emphasis-700, #4b4b4b); stroke-width: 1.8; }
+.hva-dashed { fill: none; stroke: var(--ifm-color-emphasis-700, #4b4b4b); stroke-width: 1.8; stroke-dasharray: 7 5; }
+.hva-dotted { fill: none; stroke: var(--ifm-color-emphasis-700, #4b4b4b); stroke-width: 1.8; stroke-dasharray: 2 4; stroke-linecap: round; }
+.hva-head { fill: var(--ifm-color-emphasis-700, #4b4b4b); stroke: none; }
+.hva-label { font-size: 11.5px; font-weight: 600; fill: var(--ifm-color-emphasis-800, #333333); paint-order: stroke; stroke: var(--ifm-background-color, #ffffff); stroke-width: 4px; stroke-linejoin: round; }
+.hva-legend { font-size: 12px; fill: var(--ifm-color-emphasis-800, #333333); }
+</style>
+<rect class="hva-dim" x="40" y="16" width="260" height="82" rx="10"/>
+<text class="hva-title" x="54" y="44">hived CLI</text>
+<text class="hva-line" x="54" y="66">apply, get, watch, run, events, logs</text>
+<text class="hva-line" x="54" y="84">with an operator token</text>
+<rect class="hva-box hva-vibed" x="330" y="16" width="280" height="82" rx="10"/>
+<text class="hva-title" x="344" y="44">vibeD</text>
+<text class="hva-line" x="344" y="66">Kubernetes sandboxes with</text>
+<text class="hva-line" x="344" y="84">deny-by-default egress</text>
+<rect class="hva-box hva-mindd" x="700" y="16" width="260" height="82" rx="10"/>
+<text class="hva-title" x="714" y="44">mindD</text>
+<text class="hva-line" x="714" y="66">kv: checkpoints, episodic: the</text>
+<text class="hva-line" x="714" y="84">transcript, one tenant per Colony</text>
+<rect class="hva-wash" x="40" y="120" width="570" height="666" rx="14"/>
+<text class="hva-accent" x="400" y="152">Keeper</text>
+<text class="hva-line" x="468" y="152">hived-keeper</text>
+<rect class="hva-box hva-hived" x="60" y="170" width="255" height="100" rx="10"/>
+<text class="hva-title" x="74" y="198">API server</text>
+<text class="hva-line" x="74" y="220">gRPC, gRPC-Web and HTTP/JSON</text>
+<text class="hva-line" x="74" y="238">Colony, Agent, Tool, Run, Event</text>
+<text class="hva-line" x="74" y="256">authn, authz, Colony scope per RPC</text>
+<rect class="hva-box hva-hived" x="60" y="294" width="255" height="100" rx="10"/>
+<text class="hva-title" x="74" y="322">Identity</text>
+<text class="hva-line" x="74" y="344">PASETO v4.public, the only issuer</text>
+<text class="hva-line" x="74" y="362">operator, bootstrap and run tokens</text>
+<text class="hva-line" x="74" y="380">signs scoped mindD tokens</text>
+<rect class="hva-box hva-hived" x="60" y="418" width="255" height="100" rx="10"/>
+<text class="hva-title" x="74" y="446">Event log</text>
+<text class="hva-line" x="74" y="468">append-only, per Run, by seq</text>
+<text class="hva-line" x="74" y="486">RunScheduled, CellLost, ToolCalled</text>
+<text class="hva-line" x="74" y="504">read with hived events</text>
+<rect class="hva-box hva-hived hva-planned" x="60" y="542" width="255" height="100" rx="10"/>
+<text class="hva-title" x="74" y="570">Policy and approvals</text>
+<text class="hva-line" x="74" y="592">not built: M2, ADR-0009</text>
+<text class="hva-line" x="74" y="610">Tool riskClass stored, not enforced</text>
+<text class="hva-line" x="74" y="628">hived approve exits non-zero</text>
+<rect class="hva-box hva-hived" x="60" y="666" width="255" height="100" rx="10"/>
+<text class="hva-title" x="74" y="694">Resource store</text>
+<text class="hva-line" x="74" y="716">Colony, Agent, AgentVersion, Tool, Run</text>
+<text class="hva-line" x="74" y="734">versioned writes, List then Watch</text>
+<text class="hva-line" x="74" y="752">tool call records, token usage</text>
+<rect class="hva-box hva-hived" x="335" y="170" width="255" height="100" rx="10"/>
+<text class="hva-title" x="349" y="198">Scheduler</text>
+<text class="hva-line" x="349" y="220">PENDING, SCHEDULING, RUNNING</text>
+<text class="hva-line" x="349" y="238">attempts, lost Cells, cancel,</text>
+<text class="hva-line" x="349" y="256">time limits, Cell retention</text>
+<rect class="hva-box hva-hived" x="335" y="294" width="255" height="100" rx="10"/>
+<text class="hva-title" x="349" y="322">Executor</text>
+<text class="hva-line" x="349" y="344">local-docker: Docker or Podman</text>
+<text class="hva-line" x="349" y="362">Provision, Status, Signal, Logs,</text>
+<text class="hva-line" x="349" y="380">Destroy, List</text>
+<rect class="hva-box hva-hived" x="335" y="418" width="255" height="100" rx="10"/>
+<text class="hva-title" x="349" y="446">DroneService</text>
+<text class="hva-line" x="349" y="468">Bootstrap: manifest, run token</text>
+<text class="hva-line" x="349" y="486">and mindD token for this attempt</text>
+<text class="hva-line" x="349" y="504">Heartbeat (cancel), Finish</text>
+<rect class="hva-box hva-hived" x="335" y="542" width="255" height="100" rx="10"/>
+<text class="hva-title" x="349" y="570">Tool Broker</text>
+<text class="hva-line" x="349" y="592">declared Tools only, sent at most once</text>
+<text class="hva-line" x="349" y="610">MCP client, allowlisted endpoints</text>
+<text class="hva-line" x="349" y="628">spawn_run, wait_run, AGENT Tools</text>
+<rect class="hva-box hva-hived" x="335" y="666" width="255" height="100" rx="10"/>
+<text class="hva-title" x="349" y="694">Model Gateway</text>
+<text class="hva-line" x="349" y="716">OpenAI-compatible chat/completions</text>
+<text class="hva-line" x="349" y="734">the AgentVersion's model, token</text>
+<text class="hva-line" x="349" y="752">budget, provider key stays here</text>
+<rect class="hva-box hva-hived" x="700" y="280" width="260" height="506" rx="14"/>
+<text class="hva-title" x="716" y="308">Cell</text>
+<text class="hva-line" x="760" y="308">one per Run attempt</text>
+<text class="hva-caption" x="716" y="330">a local-docker container today</text>
+<rect class="hva-box hva-hived" x="716" y="350" width="228" height="380" rx="10"/>
+<text class="hva-title" x="730" y="378">Drone</text>
+<text class="hva-line" x="788" y="378">hived-drone</text>
+<text class="hva-line" x="730" y="400">agent loop: ask the model,</text>
+<text class="hva-line" x="730" y="418">run its tool calls, add the</text>
+<text class="hva-line" x="730" y="436">results, ask again</text>
+<text class="hva-line" x="730" y="472">checkpoint in mindD kv after</text>
+<text class="hva-line" x="730" y="490">every step, transcript to</text>
+<text class="hva-line" x="730" y="508">episodic memory</text>
+<text class="hva-line" x="730" y="544">no state of its own: a new</text>
+<text class="hva-line" x="730" y="562">Cell resumes the checkpoint</text>
+<text class="hva-line" x="730" y="598">repeats wait_run until done,</text>
+<text class="hva-line" x="730" y="616">makes no policy decisions</text>
+<text class="hva-caption" x="716" y="762">every call carries the run token</text>
+<rect class="hva-dim" x="40" y="830" width="170" height="82" rx="10"/>
+<text class="hva-title" x="54" y="858">Postgres</text>
+<text class="hva-line" x="54" y="880">resources, Events,</text>
+<text class="hva-line" x="54" y="898">tool calls, usage</text>
+<rect class="hva-dim" x="230" y="830" width="170" height="82" rx="10"/>
+<text class="hva-title" x="244" y="858">MCP servers</text>
+<text class="hva-line" x="244" y="880">your tools, reached</text>
+<text class="hva-line" x="244" y="898">only by the Keeper</text>
+<rect class="hva-box hva-routed" x="420" y="830" width="140" height="82" rx="10"/>
+<text class="hva-title" x="434" y="858">routeD</text>
+<text class="hva-line" x="434" y="880">picks the model</text>
+<text class="hva-line" x="434" y="898">per request</text>
+<rect class="hva-box hva-steward" x="700" y="830" width="260" height="82" rx="10"/>
+<text class="hva-title" x="714" y="858">StewarD</text>
+<text class="hva-line" x="714" y="880">accepts hiveD run tokens</text>
+<text class="hva-line" x="714" y="898">for agents a user bound</text>
+<rect class="hva-dim" x="420" y="950" width="380" height="82" rx="10"/>
+<text class="hva-title" x="434" y="978">LLM gateway or provider</text>
+<text class="hva-line" x="434" y="1000">any OpenAI-compatible API: LiteLLM,</text>
+<text class="hva-line" x="434" y="1018">Envoy AI Gateway, OpenAI, vLLM, Ollama</text>
+<path class="hva-edge" d="M90,98 L90,162"/>
+<path class="hva-head" d="M90.0,168.0 L85.5,159.0 L94.5,159.0 Z"/>
+<text class="hva-label" x="98" y="140" text-anchor="start">apply, get, run</text>
+<path class="hva-edge" d="M230,168 L230,106"/>
+<path class="hva-head" d="M230.0,100.0 L234.5,109.0 L225.5,109.0 Z"/>
+<text class="hva-label" x="238" y="134" text-anchor="start">watch, events,</text>
+<text class="hva-label" x="238" y="148" text-anchor="start">logs --follow</text>
+<path class="hva-edge" d="M462,270 L462,286"/>
+<path class="hva-head" d="M462.0,292.0 L457.5,283.0 L466.5,283.0 Z"/>
+<path class="hva-dashed" d="M315,592 L327,592"/>
+<path class="hva-head" d="M333.0,592.0 L324.0,596.5 L324.0,587.5 Z"/>
+<path class="hva-edge" d="M125,766 L125,822"/>
+<path class="hva-head" d="M125.0,828.0 L120.5,819.0 L129.5,819.0 Z"/>
+<path class="hva-edge" d="M590,370 L692,370"/>
+<path class="hva-head" d="M698.0,370.0 L689.0,374.5 L689.0,365.5 Z"/>
+<text class="hva-label" x="650" y="362" text-anchor="middle">creates</text>
+<path class="hva-dashed" d="M590,318 L655,318 L655,57 L618,57"/>
+<path class="hva-head" d="M612.0,57.0 L621.0,52.5 L621.0,61.5 Z"/>
+<text class="hva-label" x="663" y="190" text-anchor="start">vibeD Executor</text>
+<text class="hva-label" x="663" y="204" text-anchor="start">(ADR-0003)</text>
+<path class="hva-edge" d="M716,468 L598,468"/>
+<path class="hva-head" d="M592.0,468.0 L601.0,463.5 L601.0,472.5 Z"/>
+<text class="hva-label" x="653" y="434" text-anchor="middle">Bootstrap,</text>
+<text class="hva-label" x="653" y="448" text-anchor="middle">Heartbeat,</text>
+<text class="hva-label" x="653" y="462" text-anchor="middle">Finish</text>
+<path class="hva-edge" d="M716,592 L598,592"/>
+<path class="hva-head" d="M592.0,592.0 L601.0,587.5 L601.0,596.5 Z"/>
+<text class="hva-label" x="653" y="572" text-anchor="middle">ListRunTools,</text>
+<text class="hva-label" x="653" y="586" text-anchor="middle">CallTool</text>
+<path class="hva-edge" d="M716,716 L598,716"/>
+<path class="hva-head" d="M592.0,716.0 L601.0,711.5 L601.0,720.5 Z"/>
+<text class="hva-label" x="653" y="706" text-anchor="middle">chat/completions</text>
+<path class="hva-edge" d="M920,350 L920,106"/>
+<path class="hva-head" d="M920.0,100.0 L924.5,109.0 L915.5,109.0 Z"/>
+<text class="hva-label" x="912" y="196" text-anchor="end">kv + episodic,</text>
+<text class="hva-label" x="912" y="210" text-anchor="end">mindD token</text>
+<path class="hva-dotted" d="M920,730 L920,822"/>
+<path class="hva-head" d="M920.0,828.0 L915.5,819.0 L924.5,819.0 Z"/>
+<text class="hva-label" x="912" y="815" text-anchor="end">MCP + run token</text>
+<path class="hva-edge" d="M335,620 L325,620 L325,822"/>
+<path class="hva-head" d="M325.0,828.0 L320.5,819.0 L329.5,819.0 Z"/>
+<text class="hva-label" x="317" y="812" text-anchor="end">tools/call</text>
+<path class="hva-dotted" d="M470,766 L470,822"/>
+<path class="hva-head" d="M470.0,828.0 L465.5,819.0 L474.5,819.0 Z"/>
+<text class="hva-label" x="462" y="812" text-anchor="end">via routeD</text>
+<path class="hva-edge" d="M578,766 L578,942"/>
+<path class="hva-head" d="M578.0,948.0 L573.5,939.0 L582.5,939.0 Z"/>
+<text class="hva-label" x="586" y="812" text-anchor="start">chat/completions</text>
+<path class="hva-edge" d="M490,912 L490,942"/>
+<path class="hva-head" d="M490.0,948.0 L485.5,939.0 L494.5,939.0 Z"/>
+<text class="hva-label" x="498" y="935" text-anchor="start">routes</text>
+<path class="hva-edge" d="M40,1066 L80,1066"/>
+<text class="hva-legend" x="88" y="1070">works on main</text>
+<path class="hva-dashed" d="M220,1066 L260,1066"/>
+<text class="hva-legend" x="268" y="1070">designed, contract in an ADR, not built yet</text>
+<path class="hva-dotted" d="M570,1066 L610,1066"/>
+<text class="hva-legend" x="618" y="1070">composable over standard APIs, not wired yet</text>
+</svg>
