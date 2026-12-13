@@ -182,7 +182,7 @@ templateValidation:
 #    and config.storage.tarball.backend=s3. Off by default.
 networkPolicy:
   enabled: false
-  extraEgress: []   # additional egress rules (e.g. an in-cluster MinIO CIDR)
+  extraEgress: []   # additional egress rules (e.g. an in-cluster object store's CIDR)
   # -- Cluster-DNS selector for sandbox egress. The sandbox NetworkPolicy
   #     permits :53 ONLY to pods matching this selector, so untrusted code
   #     can't tunnel data via an external DNS server. Defaults match upstream
@@ -204,7 +204,7 @@ networkPolicy:
 egressControl:
   enabled: false
   # Hosts always reachable regardless of an app's allow-list — most importantly
-  # the object-store (S3/MinIO) endpoint the agent pulls source from.
+  # the object-store (S3 or S3-compatible) endpoint the agent pulls source from.
   systemHosts: []
   # -- Egress proxy engine: "squid" (default) or "envoy". Both serve the same
   #    contract (HTTP_PROXY on :3128, per-app allow-list, default-deny). Envoy
@@ -407,7 +407,7 @@ config:
     #      is in place (networkPolicy.enabled, or agent-sandbox Managed),
     #      sandboxes can't reach in-cluster services or resolve cluster DNS,
     #      so the agent can't pull from it.
-    #    "s3" streams to S3/MinIO and hands the agent a pre-signed URL the
+    #    "s3" streams to S3 or an S3-compatible store and hands the agent a pre-signed URL the
     #      sandbox reaches over its allowed public egress — REQUIRED IN
     #      PRODUCTION.
     #    publicBaseURL (served) defaults to the in-cluster Service URL.

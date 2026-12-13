@@ -200,7 +200,7 @@ type StorageConfig struct {
 // TarballConfig selects how /v1/deploy persists the uploaded source tarball
 // so vibed-agent can pull it. "served" (default) keeps the blob on vibeD's
 // own volume and serves it over an authenticated in-cluster URL — no extra
-// infra. "s3" streams to S3/MinIO and hands the agent a pre-signed URL.
+// infra. "s3" streams to S3 (or an S3-compatible store) and hands the agent a pre-signed URL.
 type TarballConfig struct {
 	Backend string              `yaml:"backend"` // "served" (default) | "s3"
 	Served  ServedTarballConfig `yaml:"served"`
@@ -217,7 +217,7 @@ type ServedTarballConfig struct {
 }
 
 type S3TarballConfig struct {
-	// Endpoint of an S3-compatible service (MinIO, Ceph RGW, Garage,
+	// Endpoint of an S3-compatible service (SeaweedFS, Ceph RGW, Garage,
 	// SeaweedFS, Cloudflare R2, ...). Empty means AWS S3.
 	Endpoint string `yaml:"endpoint"`
 	// UsePathStyle addresses objects as <endpoint>/<bucket>/<key> instead of

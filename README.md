@@ -17,7 +17,7 @@ vibeD bridges AI coding tools (Claude, Gemini, ChatGPT) with your own Kubernetes
 - **Warm pools** — pre-booted idle sandboxes per template, so a deploy never waits on a cold boot or an image build
 - **Caddy routing** — vibed-router programs Caddy routes per app; wildcard DNS-01 TLS in production, plain HTTP in dev
 - **Web dashboard** — React UI showing all deployed artifacts with status and URLs
-- **Multiple storage backends** — local filesystem, GitHub, or GitLab for source files; S3/MinIO or in-cluster served blobs for the source tarball store
+- **Multiple storage backends** — local filesystem, GitHub, or GitLab for source files; S3 or any S3-compatible object store, or in-cluster served blobs for the source tarball store
 - **Per-user isolation** — route different users to separate storage repos
 - **Authentication** — API key or OIDC, with optional TLS
 - **Helm charts** — production-ready deployment including RBAC, the control plane, warm pools, and Prometheus metrics

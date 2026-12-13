@@ -151,7 +151,7 @@ in-sandbox agent will pull from. There are two backends:
 | Backend | Where it stores | When |
 | --- | --- | --- |
 | `served` | vibeD's own PVC, served over the in-cluster Service URL | **dev only** |
-| `s3` | S3 / MinIO; the app stores `s3://<bucket>/<key>` and the controller hands the agent a freshly pre-signed URL on every inject | **production** |
+| `s3` | AWS S3 or any S3-compatible store; the app stores `s3://<bucket>/<key>` and the controller hands the agent a freshly pre-signed URL on every inject | **production** |
 
 `served` requires the sandbox to reach vibeD over cluster DNS. Once a restrictive
 sandbox NetworkPolicy is in place (production), sandboxes have no cluster DNS or

@@ -27,7 +27,7 @@ Leave `publicBaseURL` empty so it defaults to the Service DNS name. Don't hardco
 
 ## `s3` (production)
 
-vibeD streams the tarball to S3 (or MinIO) and hands the agent a **pre-signed URL** the sandbox reaches over its allowed public egress. This is the only backend that works under a locked-down sandbox NetworkPolicy.
+vibeD streams the tarball to S3 (or any S3-compatible store) and hands the agent a **pre-signed URL** the sandbox reaches over its allowed public egress. This is the only backend that works under a locked-down sandbox NetworkPolicy.
 
 The app records a durable reference, `s3://<bucket>/<key>`, in `spec.source.tarballRef` and in its version history. It never stores a pre-signed URL. Each time `vibed-controller` hands the source to an agent or to the workerd fast lane, it signs a new GET URL from that reference. This covers the first inject, a re-inject after a pod replacement, a resume and a rollback. So `presignTTL` only has to cover one download, and an app can be restarted or rolled back any time after its upload.
 
@@ -45,7 +45,7 @@ storage:
 
 ### S3-compatible services
 
-The `s3` backend works with any service that implements the S3 API with SigV4 signing, for example Ceph RGW, SeaweedFS, Garage, VersityGW, Zenko CloudServer, MinIO, Cloudflare R2, Backblaze B2, Wasabi, Hetzner or OVH Object Storage, and Google Cloud Storage's XML API. vibeD only uses `PutObject`, `DeleteObject` and pre-signed `GetObject` URLs, and keeps to the parts of the API every implementation supports:
+The `s3` backend works with any service that implements the S3 API with SigV4 signing, for example Ceph RGW, SeaweedFS, Garage, VersityGW, Zenko CloudServer, Cloudflare R2, Backblaze B2, Wasabi, Hetzner or OVH Object Storage, and Google Cloud Storage's XML API. vibeD only uses `PutObject`, `DeleteObject` and pre-signed `GetObject` URLs, and keeps to the parts of the API every implementation supports:
 
 - **Plain signed uploads:** each upload is a single `PUT` with a `Content-Length` and a signed SHA-256 payload hash. vibeD turns off the AWS SDK's default CRC32 checksum headers and `aws-chunked` uploads, which many non-AWS services reject.
 - **Addressing:** with an `endpoint`, objects are addressed path-style (`<endpoint>/<bucket>/<key>`). Set `usePathStyle: false` for a service that only takes virtual-hosted addresses (`<bucket>.<endpoint>/<key>`).

@@ -30,7 +30,7 @@ func (f *fakeSources) FetchURL(_ context.Context, ref string) (string, error) {
 	if i := strings.IndexByte(key, '?'); i >= 0 {
 		key = key[:i]
 	}
-	return fmt.Sprintf("https://minio.test/bucket/%s?X-Amz-Signature=sig%d", key, len(f.calls)), nil
+	return fmt.Sprintf("https://s3.test/bucket/%s?X-Amz-Signature=sig%d", key, len(f.calls)), nil
 }
 
 func (f *fakeSources) got() []string {
@@ -69,8 +69,8 @@ func TestInjectResolvesSourceEachTime(t *testing.T) {
 
 	injected := inj.got()
 	want := []string{
-		"https://minio.test/bucket/resolve.tar.gz?X-Amz-Signature=sig1",
-		"https://minio.test/bucket/resolve.v2.tar.gz?X-Amz-Signature=sig2",
+		"https://s3.test/bucket/resolve.tar.gz?X-Amz-Signature=sig1",
+		"https://s3.test/bucket/resolve.v2.tar.gz?X-Amz-Signature=sig2",
 	}
 	if len(injected) != len(want) || injected[0] != want[0] || injected[1] != want[1] {
 		t.Fatalf("injected %v, want %v", injected, want)
@@ -84,7 +84,7 @@ func TestInjectResolvesSourceEachTime(t *testing.T) {
 // pre-signed URL; it is handed to the resolver (which re-signs it) rather
 // than sent to the agent as-is.
 func TestInjectResolvesLegacyPresignedRef(t *testing.T) {
-	const legacy = "https://minio.test/bucket/old.v1.abc.tar.gz?X-Amz-Signature=expired&X-Amz-Expires=900"
+	const legacy = "https://s3.test/bucket/old.v1.abc.tar.gz?X-Amz-Signature=expired&X-Amz-Expires=900"
 	app := genApp(validApp("legacy"))
 	app.Spec.Source.TarballRef = legacy
 	inj := &recordingInjector{}
@@ -100,7 +100,7 @@ func TestInjectResolvesLegacyPresignedRef(t *testing.T) {
 	if calls := src.got(); len(calls) != 1 || calls[0] != legacy {
 		t.Fatalf("resolver calls = %v, want [%s]", calls, legacy)
 	}
-	if got := inj.got(); len(got) != 1 || got[0] != "https://minio.test/bucket/old.v1.abc.tar.gz?X-Amz-Signature=sig1" {
+	if got := inj.got(); len(got) != 1 || got[0] != "https://s3.test/bucket/old.v1.abc.tar.gz?X-Amz-Signature=sig1" {
 		t.Fatalf("injected %v, want the re-signed URL", got)
 	}
 }
@@ -153,7 +153,7 @@ func TestFastLaneDeployResolvesSource(t *testing.T) {
 	if got.Status.Phase != vibedv1.PhaseReady {
 		t.Fatalf("phase = %q, want Ready", got.Status.Phase)
 	}
-	if len(fl.refs) != 1 || fl.refs[0] != "https://minio.test/bucket/fast-resolve.tar.gz?X-Amz-Signature=sig1" {
+	if len(fl.refs) != 1 || fl.refs[0] != "https://s3.test/bucket/fast-resolve.tar.gz?X-Amz-Signature=sig1" {
 		t.Fatalf("fast lane got %v, want a freshly resolved URL", fl.refs)
 	}
 	if got.Spec.Source.TarballRef != "s3://bucket/fast-resolve.tar.gz" {

@@ -43,7 +43,7 @@ func (f *fakePresigner) PresignGetObject(_ context.Context, in *s3.GetObjectInpu
 	}
 	f.n++
 	return &v4.PresignedHTTPRequest{
-		URL: fmt.Sprintf("https://minio.test/%s/%s?X-Amz-Expires=%d&X-Amz-Signature=sig%d", *in.Bucket, *in.Key, int(o.Expires.Seconds()), f.n),
+		URL: fmt.Sprintf("https://s3.test/%s/%s?X-Amz-Expires=%d&X-Amz-Signature=sig%d", *in.Bucket, *in.Key, int(o.Expires.Seconds()), f.n),
 	}, nil
 }
 
@@ -81,7 +81,7 @@ func TestS3FetchURLSignsFreshEachTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u1 != "https://minio.test/sources/shop.v1.abc.tar.gz?X-Amz-Expires=600&X-Amz-Signature=sig1" {
+	if u1 != "https://s3.test/sources/shop.v1.abc.tar.gz?X-Amz-Expires=600&X-Amz-Signature=sig1" {
 		t.Fatalf("u1 = %q (want key re-signed with the configured TTL)", u1)
 	}
 	if u1 == u2 {
@@ -94,14 +94,14 @@ func TestS3FetchURLSignsFreshEachTime(t *testing.T) {
 // matters; anything else passes through unchanged.
 func TestS3FetchURLLegacyRefs(t *testing.T) {
 	st, _, _ := newFakeS3(15 * time.Minute)
-	const fresh = "https://minio.test/sources/shop.v1.abc.tar.gz?X-Amz-Expires=900&X-Amz-Signature=sig1"
+	const fresh = "https://s3.test/sources/shop.v1.abc.tar.gz?X-Amz-Expires=900&X-Amz-Signature=sig1"
 	cases := []struct {
 		name, ref, want string
 		wantErr         bool
 	}{
 		{
-			name: "path-style (MinIO)",
-			ref:  "http://minio.minio.svc:9000/sources/shop.v1.abc.tar.gz?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=k%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=deadbeef",
+			name: "path-style (custom endpoint)",
+			ref:  "http://seaweedfs.storage.svc:8333/sources/shop.v1.abc.tar.gz?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=k%2F20260101%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=deadbeef",
 			want: fresh,
 		},
 		{
@@ -157,7 +157,7 @@ func TestS3FetchURLLegacyRefs(t *testing.T) {
 
 func TestS3FetchURLErrorRedactsSignature(t *testing.T) {
 	st, _, _ := newFakeS3(time.Minute)
-	_, err := st.FetchURL(context.Background(), "https://minio.test/sources/notes.txt?X-Amz-Signature=topsecret")
+	_, err := st.FetchURL(context.Background(), "https://s3.test/sources/notes.txt?X-Amz-Signature=topsecret")
 	if err == nil {
 		t.Fatal("want error for a non-tarball key")
 	}

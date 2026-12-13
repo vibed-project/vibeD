@@ -221,7 +221,16 @@ Where the deploy tarball is kept for `vibed-agent` to pull:
 | `served` (default) | in-cluster PVC URL over cluster DNS | dev only; sandboxes run `Unmanaged` with normal DNS |
 | `s3` | pre-signed URL over public egress | production; the only backend that survives a locked-down sandbox NetworkPolicy |
 
-`served` is correct for `make dev`. To exercise `s3` locally, point it at MinIO (see [Storage](../configuration/storage.md)) and redeploy any runtime from §1; the app should still reach `Ready`, now pulling from a pre-signed URL. Picking `served` under a restrictive NetworkPolicy is the classic failure: the agent can't resolve cluster DNS and the app never leaves `Pending`.
+`served` is correct for `make dev`. To exercise `s3` locally, run SeaweedFS (Apache-2.0, S3-compatible) in the cluster:
+
+```bash
+kubectl -n vibed-system create deployment seaweedfs --image=docker.io/chrislusf/seaweedfs:4.57 -- weed server -s3
+kubectl -n vibed-system expose deployment seaweedfs --port=8333
+kubectl -n vibed-system rollout status deployment/seaweedfs
+kubectl -n vibed-system exec deploy/seaweedfs -- sh -c 'echo "s3.bucket.create -name vibed-sources" | weed shell'
+```
+
+Without an `-s3.config` file SeaweedFS accepts any credentials, which is fine for local testing only. Then set `config.storage.tarball.backend=s3`, `config.storage.tarball.s3.endpoint=http://seaweedfs.vibed-system.svc:8333` and `config.storage.tarball.s3.bucket=vibed-sources`, provide any key pair through `config.storage.tarball.s3.credentialsSecret`, add the endpoint host to `egressControl.systemHosts` if egress control is on (see [Storage](../configuration/storage.md)), and redeploy any runtime from §1; the app should still reach `Ready`, now pulling from a pre-signed URL. Picking `served` under a restrictive NetworkPolicy is the classic failure: the agent can't resolve cluster DNS and the app never leaves `Pending`.
 
 ## 3. Dashboard regression pass
 

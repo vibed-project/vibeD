@@ -21,7 +21,7 @@ import (
 // s3Scheme prefixes the durable reference the s3 backend persists.
 const s3Scheme = "s3://"
 
-// s3Store streams tarballs to an S3-compatible bucket (AWS S3 or MinIO).
+// s3Store streams tarballs to an S3-compatible bucket (AWS S3 or any S3-compatible store).
 // Put returns a stable s3://<bucket>/<key> reference; FetchURL mints a fresh
 // pre-signed GET URL from it each time the source is handed out, so the
 // agent fetches straight from object storage (not through vibeD) and no
@@ -60,7 +60,7 @@ func loadAWSConfig(ctx context.Context, cfg config.S3TarballConfig) (aws.Config,
 	// Only send and verify checksums where the S3 API requires them. Since
 	// s3 v1.73 the SDK adds CRC32 checksum headers or aws-chunked trailers to
 	// every upload by default, which many S3-compatible services (Ceph RGW,
-	// GCS, Backblaze B2, Garage, older MinIO) reject.
+	// GCS, Backblaze B2, Garage) reject.
 	opts = append(opts,
 		awsconfig.WithRequestChecksumCalculation(aws.RequestChecksumCalculationWhenRequired),
 		awsconfig.WithResponseChecksumValidation(aws.ResponseChecksumValidationWhenRequired),
@@ -225,7 +225,7 @@ func (s *s3Store) keyFor(ref string) (key string, ok bool, err error) {
 		key = strings.TrimPrefix(u.Path, "/")
 	case "http", "https":
 		// Legacy pre-signed URL (SigV4 query auth). Path-style
-		// (<endpoint>/<bucket>/<key>, MinIO) or virtual-hosted-style
+		// (<endpoint>/<bucket>/<key>, custom endpoints) or virtual-hosted-style
 		// (<bucket>.s3.<region>.amazonaws.com/<key>, AWS).
 		q := u.Query()
 		if q.Get("X-Amz-Signature") == "" && q.Get("X-Amz-Credential") == "" {

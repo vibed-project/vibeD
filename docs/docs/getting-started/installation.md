@@ -16,7 +16,7 @@ For a laptop / evaluation setup, use **[Local development](local-dev.md)**: a si
 2. **[agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox), core *and* extensions** (v0.5.0+). vibeD renders `SandboxTemplate` and `SandboxWarmPool` objects, so the **extensions** CRDs must exist before you install vibeD. [Step 1](#step-1--install-agent-sandbox) installs them.
 3. **A sandbox node pool** labeled `vibed.dev/sandbox-node: "true"`.
 4. *(General lane only)* **A Kata `RuntimeClass`**. [Step 2](#step-2--install-kata-containers-general-lane) installs it. Static sites and other fast-lane deploys do **not** need Kata.
-5. *(Production only)* **Object storage** (S3 or MinIO) for source tarballs, and a **DNS-01 capable DNS provider** for wildcard TLS; see [Going to production](#going-to-production).
+5. *(Production only)* **Object storage** (AWS S3 or an S3-compatible store) for source tarballs, and a **DNS-01 capable DNS provider** for wildcard TLS; see [Going to production](#going-to-production).
 
 ## Step 1: Install agent-sandbox {#step-1--install-agent-sandbox}
 
@@ -164,4 +164,4 @@ The minimal install above is fine for an eval; a hardened deployment also needs:
 - **HTTPS** via Caddy's DNS-01 wildcard cert on `*.<your-domain>`.
 - **Pinned image tags** (not `latest`) and **auth enabled** before exposing the API.
 
-See the [configuration reference](../configuration/config-reference.md) and the [production guide](../deployment/production-guide.md) for the full hardened setup, plus [storage](../configuration/storage.md) for S3/MinIO details.
+See the [configuration reference](../configuration/config-reference.md) and the [production guide](../deployment/production-guide.md) for the full hardened setup, plus [storage](../configuration/storage.md) for S3 and S3-compatible storage details.

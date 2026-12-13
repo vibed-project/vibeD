@@ -91,7 +91,7 @@ func TestDeployAndRollbackPersistDurableRef(t *testing.T) {
 // Rolling back to it repoints the spec at that stored reference unchanged; the
 // controller re-signs it when it hands the source out.
 func TestRollbackToLegacyPresignedVersion(t *testing.T) {
-	const legacy = "https://minio.test/sources/old.v1.abc.tar.gz?X-Amz-Expires=900&X-Amz-Signature=expired"
+	const legacy = "https://s3.test/sources/old.v1.abc.tar.gz?X-Amz-Expires=900&X-Amz-Signature=expired"
 	recs := []VersionRecord{
 		{Version: 1, Template: "static", Lane: string(vibedv1.LaneGeneral), TarballKey: "old.v1.abc", TarballRef: legacy},
 		{Version: 2, Template: "static", Lane: string(vibedv1.LaneGeneral), TarballKey: "old.v2.def", TarballRef: "s3://sources/old.v2.def.tar.gz"},

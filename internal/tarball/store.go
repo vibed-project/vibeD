@@ -7,7 +7,7 @@
 //   - "served": writes the blob to a directory on vibeD's own volume and
 //     returns an in-cluster URL (GET /internal/sources/<id>.tar.gz served by
 //     vibeD itself). No extra infrastructure — the dev default.
-//   - "s3": streams the blob to S3/MinIO and returns a stable
+//   - "s3": streams the blob to S3 (or an S3-compatible store) and returns a stable
 //     s3://<bucket>/<key> reference. A pre-signed GET URL is minted from it
 //     each time the source is handed out (Resolver.FetchURL), so the stored
 //     reference never expires. The production path.

@@ -60,7 +60,7 @@ storage:
   tarball:
     backend: s3
     s3:
-      endpoint: http://minio:9000
+      endpoint: http://seaweedfs:8333
       bucket: sources
 `
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
@@ -70,7 +70,7 @@ storage:
 	if err != nil {
 		t.Fatalf("LoadTarball: %v", err)
 	}
-	if got.Backend != "s3" || got.S3.Bucket != "sources" || got.S3.Endpoint != "http://minio:9000" {
+	if got.Backend != "s3" || got.S3.Bucket != "sources" || got.S3.Endpoint != "http://seaweedfs:8333" {
 		t.Fatalf("tarball config = %+v", got)
 	}
 	if got.S3.PresignTTL != "15m" {

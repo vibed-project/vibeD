@@ -57,7 +57,7 @@ storage:
       basePath: "/data/vibed/sources"
       publicBaseURL: ""        # empty -> in-cluster Service DNS
     s3:
-      endpoint: ""             # empty for AWS; set for MinIO
+      endpoint: ""             # empty for AWS; set for an S3-compatible store
       bucket: ""
       region: ""
       presignTTL: "15m"
