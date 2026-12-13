@@ -57,6 +57,49 @@ The `token` helper signs with the dev private key set in `docker-compose.yml`
 (the `x-paseto-secret` anchor); the server trusts its public half from
 `configs/compose.yaml`. Local use only.
 
+### Try the context plane (preview)
+
+The `context` profile adds the [context plane](./concepts/architecture.md):
+[`mindd-ingest`](./ops/ingest.md) reads the bucket `docs` every five seconds,
+and [`mindd-context`](./ops/context.md) recalls from what it stored, over
+HTTP/JSON and [MCP](./ops/context.md#mcp). Both are on `main` and not yet
+released, so this builds them from your checkout.
+
+```bash
+# The ingest worker's own token, limited to what it writes.
+export MINDD_INGEST_TOKEN=$(docker compose run --rm -T token token issue \
+  --tenant dev --agent ingest --ttl 24h \
+  --ns 'artifact/raw,semantic/docs,kv/ingest-state,lease/ingest-locks,episodic/ingest-audit' \
+  --ops 'artifact.*,semantic.*,kv.*,lease.*,episodic.append')
+docker compose --profile context up --build -d
+
+# Drop a document into the bucket (PDF, Word, PowerPoint, HTML work too).
+printf '# Backups\n\nThe nightly backup copies the database to the archive bucket at two in the morning.\n' > backups.md
+curl -T backups.md http://localhost:8333/docs/backups.md
+
+# A reader's token. mindd-context holds none: each caller sends its own.
+export MINDD_TOKEN=$(docker compose run --rm -T token token issue \
+  --tenant dev --agent me --ttl 24h \
+  --ns 'semantic/docs,semantic/memory,episodic/sessions' --ops 'semantic.search,episodic.range')
+
+# A few seconds later: passages with their source, over HTTP/JSON ...
+curl -s http://localhost:7781/mindd.context.v1.Context/Recall \
+  -H "Authorization: Bearer $MINDD_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"query": "nightly backup"}'
+
+# ... or as an MCP host would, at http://localhost:7781/mcp.
+curl -s http://localhost:7781/mcp \
+  -H "Authorization: Bearer $MINDD_TOKEN" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"context_recall","arguments":{"query":"nightly backup"}}}'
+```
+
+The semantic namespaces in `configs/compose.yaml` use the fake embedder, which
+carries no meaning, so ranking here shows the path, not retrieval quality.
+`scripts/e2e-m1.sh` (`make e2e`) runs this whole scenario with a PDF and a
+Markdown file and checks the result, as CI does.
+`docker compose --profile context down -v` tears it down, the plane included.
+
 ## Or: local build
 
 ### Prerequisites

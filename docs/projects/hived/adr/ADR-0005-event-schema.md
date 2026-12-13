@@ -31,6 +31,9 @@ carries the Keeper's view of the Run):
 | `RunTimedOut` | limits.timeout elapsed | `attempt`, `step` |
 | `RunCancelled` | spec.cancel honoured | `attempt`, `step` |
 | `ToolCalled` | a Tool Broker call returned, was repeated, or was denied (ADR-0007) | `attempt`, `step`, `call_id`, `tool`, `outcome`, `is_error`, `replayed`, `latency_ms` |
+| `PolicyDenied` | a Policy refused a tool, a model or a limit (ADR-0009) | `attempt`, `what`, `subject`, `policy`, `reason` |
+| `ApprovalRequested` | a Policy holds a tool call for a person (ADR-0009) | `attempt`, `step`, `call_id`, `approval`, `tool`, `risk_class`, `policy`, `deadline` |
+| `ApprovalDecided` | an Approval was approved, denied or expired | `attempt`, `call_id`, `approval`, `decision`, `decided_by`, `reason` |
 
 **Drone-emitted** (authenticated with the Run token; the Keeper's
 interceptor rejects any Event whose `colony`/`run` differ from the token's
@@ -68,9 +71,8 @@ Rules:
   the string never appears at an emit site.
 - `hived events` renders `type` and a one-line summary of the payload;
   unknown types render raw, so a newer Keeper does not break an older CLI.
-- Policy and approval events (`ApprovalRequested`, `ApprovalDecided`,
-  `PolicyDenied`) are deliberately absent: they arrive with the Policy
-  engine in M2 as an additive update to this ADR.
+- Policy and approval events arrived with the Policy engine in M2 as
+  additive updates to this ADR (see the updates below).
 
 ## Alternatives considered
 
@@ -91,3 +93,25 @@ hide tool calls, and it gained `attempt` and `outcome`. `outcome` is
 `completed` (the tool answered, perhaps with an error of its own), `failed` (the
 call was not sent, or the server answered with a protocol error), `unknown` (it
 may have run) or `denied`. A Run token may no longer append it.
+
+## Update: PolicyDenied
+
+With Policy enforcement (ADR-0009), the Keeper writes `PolicyDenied` when a
+Policy refuses something: the Scheduler for a denied model or a limit over a
+ceiling (the Run then fails) and, once per Run, for each declared tool a
+Policy takes away; the Tool Broker for a call to a denied tool; the Model
+Gateway for a call to a denied model. `what` is `tool`, `model` or `limit`,
+`subject` names what was refused, and `policy` and `reason` say which Policy
+and why. Arguments are not in it. `attempt` is 0 when the Run was refused
+before its first attempt. A Run token may not append it.
+
+## Update: ApprovalRequested and ApprovalDecided
+
+With approval gates (ADR-0009), the Tool Broker appends `ApprovalRequested`
+when a Policy holds a tool call, and `ApprovalDecided` is appended when the
+Approval is decided: by an operator through `ApprovalService.Decide`
+(`decided_by` is the operator token's subject), or by the Keeper when the
+deadline passes or the Run ends (`decided_by` is `hived-keeper`, `decision` is
+`expired`). The held call's arguments are not in either payload; the
+Approval holds them and is purged with the call record. A Run token may not
+append either type.

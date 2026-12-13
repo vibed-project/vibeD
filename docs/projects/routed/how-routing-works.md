@@ -99,6 +99,47 @@ artifact rules are in
 For `type: http`, the request and response shapes are documented in the
 [external classifier contract](./classifier-http.md).
 
+### Detector models
+
+Regex heuristics cannot find names, addresses or health information, and
+they only catch injection phrasings they know. `RouterProfile.spec.security`
+adds dedicated models next to whichever classifier the profile uses (ONNX,
+behind the `onnx` cargo feature):
+
+```yaml
+security:
+  piiDetector:            # token classification
+    type: onnx
+    uri: oci://registry.example.com/models/pii@sha256:<digest>
+    tokenizerUri: oci://registry.example.com/models/pii-tokenizer@sha256:<digest>
+    labels: [O, B-PER=PERSON, I-PER=PERSON, B-LOC=ADDRESS, I-LOC=ADDRESS, B-ORG=O, I-ORG=O]
+  injectionDetector:      # sequence classification
+    type: onnx
+    uri: oci://registry.example.com/models/injection@sha256:<digest>
+    tokenizerUri: oci://registry.example.com/models/injection-tokenizer@sha256:<digest>
+    labels: [SAFE, INJECTION]
+```
+
+- Models follow the Hugging Face export convention: a `logits` output and a
+  `tokenizer.json`. `labels` is the model's `id2label` in order. For PII, a
+  label is `O` or a routeD entity (`PERSON`, `EMAIL`, `PHONE`, `IBAN`,
+  `NATIONAL_ID`, `HEALTH`, `CREDIT_CARD`, `ADDRESS`) with an optional BIO
+  prefix, and `=` maps a model's own class names (`B-PER=PERSON`, `B-ORG=O`).
+  An injection model either has one `INJECTION` class or outputs an
+  `injection` probability directly (then leave `labels` empty).
+- Detectors only add: PII entities are merged with the heuristic ones (higher
+  confidence wins, and data classes still apply `detection.minConfidence`),
+  and the risk score is the maximum of the classifier's and the detector's.
+- Texts longer than `maxSequenceLength` (default 512 tokens) are scanned in
+  overlapping windows. Every window is one model run, all inside
+  `classifier.timeoutMs`, so raise the timeout for long prompts on CPU.
+- A detector that fails at run time applies the policy's `fallbackDecision`;
+  one that cannot be loaded keeps the router unready.
+- A detector without `tokenizerUri`, the form accepted before detectors were
+  loaded, compiles with a warning and stays unused.
+
+The full contract is in [ADR-0027](./adr/0027-detector-models.md).
+
 ### The effective data class
 
 Two things can set a data class: the `X-Routed-Data-Class` header (matched

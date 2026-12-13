@@ -104,7 +104,7 @@ Per-gateway guides live under [integrations](./integration/README.md).
 
 ## Status
 
-routeD is at **v0.1.6** and pre-1.0, so minor versions may still break APIs.
+routeD is at **v0.1.8** and pre-1.0, so minor versions may still break APIs.
 Both ingress modes work end to end, the operator reconciles CRDs into
 distributed snapshots with admission validation, ONNX classifiers and the
 learned router load behind the `onnx` cargo feature, the feedback loop feeds

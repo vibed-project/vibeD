@@ -1,9 +1,10 @@
 # ADR-0009: Policy language v1
 
 ## Status
-Draft. Contract only: nothing enforces it yet. M2 builds it in steps: the
-`Policy` resource, then enforcement of tools, models and limits, then approval
-gates.
+Draft. M2 builds it in steps. The `Policy` resource shipped in v0.3.0
+(stored and validated). Enforcement of tools, models and limits, and approval
+gates, shipped in v0.4.0. See the update at the end for how the Drone's wait was
+built.
 
 ## Context
 
@@ -204,3 +205,20 @@ choose from.
 - **Most permissive combination.** Letting a more specific Policy (the
   AgentVersion's) widen a broader one (the Colony's) would make every new
   Policy a possible hole. Only restricting makes each one safe to add.
+
+## Update: how a held call is answered
+
+Approval gates were built as decided above, with one change to how the Drone
+is told to wait. A `done: false` object alone made the Drone ask again only
+for a tool marked repeatable, and with a new call id each time, which is right
+for `wait_run` and wrong for a held call. Instead `CallToolResponse` gained
+`pending`: when it is true the call has no answer yet and nothing was sent,
+and the Drone asks again with the same call id until it is false. The content
+still says `done: false`, with the Approval's name and deadline. The Drone
+still cannot tell an approval from any other wait and decides nothing.
+
+An Approval is a record kept with the call it holds, not a resource: it is
+created by the Broker, decided through `ApprovalService` (`Get`, `List`,
+`Decide`), and purged with the call record. `RUN_PHASE_WAITING_FOR_APPROVAL`
+is a Run with a Drone working on it, like `RUNNING`, for every check that asks
+whether a Run may act.

@@ -84,6 +84,7 @@ provider; agents present a key a user issued, or a hiveD run token.
 | A forged or replayed hiveD token | Signature by a configured Keeper key for that hive, issuer, `use`, expiry with 60 s skew, and an approved binding. An `onBehalfOf` claim must name the bound user |
 | A database dump leaks credentials | Client keys, session ids and login states are stored as SHA-256 hashes only. The database URL and client secret come from files or environment, and are never logged |
 | Someone edits a user's ledger | Each user's ledger is its own hash chain; `/v1/ledger/verify` checks it |
+| A bug or a stray request deletes ledger records or grants | Database triggers refuse every delete, except inside the erase function for the one account being erased. Erasing needs the owner id in the request body, and an admin can erase only a disabled user |
 
 The isolation between two users, and between their teams, is tested end
 to end against Postgres (`make test-e2e`).
@@ -105,6 +106,9 @@ to end against Postgres (`make test-e2e`).
 - **A hiveD agent without `onBehalfOf` acts for its binding.** Every Run
   of a bound hiveD agent reads its user's profile, whoever started the
   Run, until hiveD sends the claim.
+- **An org admin can erase a disabled user's data.** Disabling and
+  erasing are two steps, but both are the org admin's call. The
+  `erasures` table keeps who did it.
 - **StewarD does not enforce anything**, as in local mode: agents
   receive boundaries and expectations and decide what to do with them.
 

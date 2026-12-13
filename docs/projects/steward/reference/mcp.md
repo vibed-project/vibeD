@@ -159,13 +159,14 @@ itself; the user decides.
 | `kind` | `create`, `update` or `delete` | required |
 | `target_entry_id` | string | `update`, `delete`: the entry id from `resolve` |
 | `target_version` | integer | `update`, `delete`: the version the agent saw |
-| `entry` | object | `create`, `update`: `scope`, `category`, `key` (optional), `value` (`text`, optional `data`), `schema` (optional), `sensitivity` |
+| `entry` | object | `create`, `update`: `scope`, `category`, `key` (optional), `value` (`text`, optional `data`), `schema` (optional), `sensitivity` (optional) |
 | `reason` | string, 1 to 512 characters | required; shown to the user |
 
 `entry.scope` is `user`, `agent:<this agent>` or
 `workspace:<current workspace>`; for an update it may also be the
-entry's current scope. Pass `sensitivity` (usually `"normal"`): a draft
-without it is refused.
+entry's current scope. `sensitivity` is optional: it defaults to
+`"normal"` for a new entry and to the entry's current sensitivity for an
+update, so a suggestion never lowers a restricted entry by leaving it out.
 
 ```json
 {

@@ -136,6 +136,10 @@ Over the API, with a signed-in session cookie, org entries are under
 with the same body as `/v1/entries` and scope `org` or `team`. See the
 [HTTP API reference](../reference/http-api.md).
 
+Coming from local mode? Users import their own profile, and admins the
+org and team entries of the same export: see
+[Move from local to shared mode](move-to-shared.md).
+
 ## 6. Connect agents
 
 In shared mode keys are not created on first connect. Each person
@@ -161,6 +165,17 @@ hiveD agents can read profiles with signed run tokens instead of keys:
 An org admin opens **Users** and disables the user. Their sessions end
 at once, sign-in is refused, and their agents get nothing. Over the API:
 `POST /v1/users/{owner_id}/disable`, and `/enable` to undo it.
+
+To remove their data as well, choose **Erase** next to the disabled
+user. Their entries with every version, agents, keys, grants,
+requests, suggestions and ledger are deleted for good. They stay in the
+list as a disabled user named "erased", so they cannot sign in again;
+enabling them would let them start an empty account. Over the API:
+`POST /v1/users/{owner_id}/erase` with the body
+`{"confirm": "<owner_id>"}`. Org and team entries they wrote stay.
+
+Users can also erase their own account: see
+[Erase your account](export-your-data.md#erase-your-account-shared-mode).
 
 ## Housekeeping
 

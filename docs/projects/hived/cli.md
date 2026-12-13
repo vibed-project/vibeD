@@ -112,6 +112,7 @@ A single object always prints as YAML unless you pass `-o json`. Lists in
 | Run | `COLONY`, `NAME`, `AGENT`, `PHASE` |
 | Tool | `COLONY`, `NAME`, `TYPE`, `RISK` |
 | Policy | `COLONY`, `NAME`, `RULES` (the sections it sets), `GENERATION` |
+| Approval | `COLONY`, `NAME`, `RUN`, `TOOL`, `POLICY`, `STATE`, `DEADLINE` (for a pending one). Since v0.4.0; oldest first. Approvals cannot be applied or watched. |
 
 Lists in `json` print a JSON array; lists in `yaml` print `---`-separated
 documents.
@@ -228,13 +229,22 @@ hived --colony acme logs run-1 --follow
 ### `hived approve`
 
 ```
-hived approve <run>
+hived approve <approval> [--deny] [--reason TEXT]
 ```
 
-No flags. **Always exits non-zero** with a "not implemented" message.
-Approving a pending tool call requires approval gates and an Approval
-record, which come later in M2. Since v0.3.0 Policies can be applied but are
-not enforced yet.
+Since v0.4.0. Decides a tool call that a Policy holds for a
+person ([Approval gates](./resources.md#approval-gates)). Without `--deny` the
+call is approved and is sent once, the next time the Run asks for it. With
+`--deny` it is not sent, and the model is told it was denied, with the
+`--reason` if given. Prints `<approval> approved: <tool> in Run <run>`, or the
+Approval with `-o json` or `-o yaml`.
+
+Find the name with `hived get approvals`. Deciding an Approval that is already
+decided differently, has expired, or whose Run has ended fails; the same
+decision again succeeds. Only operator tokens can decide.
+
+In v0.3.x, `hived approve <run>` exits non-zero with a "not implemented"
+message.
 
 ### `hived version`
 
@@ -258,6 +268,7 @@ compared at a glance when debugging a version skew.
 | `Run` | `run`, `runs` |
 | `Tool` | `tool`, `tools` |
 | `Policy` | `policy`, `policies`, `pol` (since v0.3.0) |
+| `Approval` | `approval`, `approvals`, `ap` (since v0.4.0; `get` only) |
 
 Anything else is rejected with a message listing the valid kinds. Note that
 `apply` routes on the manifest's `kind` field, which is the canonical

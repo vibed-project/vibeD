@@ -6,7 +6,7 @@ title: Quickstart
 # Quickstart
 
 This page takes you from nothing to a running Keeper with a Colony, an Agent
-and a Run. Everything here works against v0.3.0.
+and a Run. Everything here works against v0.4.0.
 
 Read the honest ending first: the Run you create at the end will sit in
 `RUN_PHASE_PENDING` and never execute, because the compose stack configures
@@ -66,14 +66,14 @@ make build       # produces bin/hived-keeper
 The Keeper ships as a container image:
 
 ```bash
-docker pull ghcr.io/vibed-project/hived-keeper:v0.3.0
+docker pull ghcr.io/vibed-project/hived-keeper:v0.4.0
 ```
 
 The image is multi-arch (linux amd64 and arm64). The Drone, which runs inside
 each Cell, has its own image, published with every release since v0.3.0:
 
 ```bash
-docker pull ghcr.io/vibed-project/hived-drone:v0.3.0
+docker pull ghcr.io/vibed-project/hived-drone:v0.4.0
 ```
 
 Pin a version tag. `:latest` is republished on every push to `main`, not only
@@ -376,8 +376,10 @@ Event. The vocabulary is fixed in ADR-0005.
 hived approve run-1
 ```
 
-It exits non-zero with a "not implemented" message: `approve` needs approval
-gates, which come later in M2. Since v0.3.0, `hived logs run-1` works once the
+It fails, because there is no Approval of that name: since v0.4.0
+`hived approve` takes the name of an Approval, which a Policy creates when it
+holds a tool call (see the [CLI reference](./cli.md#hived-approve)). In v0.3.x
+it exits non-zero with a "not implemented" message. Since v0.3.0, `hived logs run-1` works once the
 Keeper runs Cells; on a Keeper without an executor it fails with
 `CodeUnimplemented`. In v0.2.0 it exits non-zero too.
 

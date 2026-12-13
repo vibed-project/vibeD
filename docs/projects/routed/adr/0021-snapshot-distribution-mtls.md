@@ -35,7 +35,8 @@ Mutual TLS, off by default, configured symmetrically by directory:
 
 Certificate rotation is by pod restart (secrets are re-read at startup
 only); in-process reload is deliberately out of scope until someone needs
-it.
+it. *Superseded by [ADR-0026](0026-certificate-reload-without-restart.md):
+certificates now reload without a restart.*
 
 ## Consequences
 

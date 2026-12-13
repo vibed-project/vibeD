@@ -150,12 +150,18 @@ Plural `routerprofiles`, short names `rprof`.
 | `spec.learnedRouter?.type?` | `onnx` / `http` / `heuristic` / `stub` | Implementation type. |
 | `spec.learnedRouter?.uri?` | string | Artifact location. |
 | `spec.security?` | object | Security models. |
-| `spec.security?.injectionDetector?` | object | Injection detector. |
-| `spec.security?.injectionDetector?.type?` | `onnx` / `http` / `heuristic` / `stub` | Implementation type. |
-| `spec.security?.injectionDetector?.uri?` | string | Artifact location. |
-| `spec.security?.piiDetector?` | object | PII detector. |
-| `spec.security?.piiDetector?.type?` | `onnx` / `http` / `heuristic` / `stub` | Implementation type. |
-| `spec.security?.piiDetector?.uri?` | string | Artifact location. |
+| `spec.security?.injectionDetector?` | object | Prompt-injection detector: a sequence-classification model (ADR-0027). |
+| `spec.security?.injectionDetector?.labels?` | []string | Output classes in index order (the model's `id2label`). PII: `O` or an entity with an optional `B-` / `I-` / `E-` / `S-` / `L-` / `U-` prefix, mapped with `=` when the model's name differs (`B-PER=PERSON`, `B-ORG=O`). Injection: exactly one `INJECTION` class when the model outputs `logits`; empty when it outputs an `injection` probability. |
+| `spec.security?.injectionDetector?.maxSequenceLength?` | integer (uint32) | Longer texts are split into windows of this many tokens. |
+| `spec.security?.injectionDetector?.tokenizerUri?` | string | Tokenizer artifact (a Hugging Face `tokenizer.json`, same URI forms). |
+| `spec.security?.injectionDetector?.type?` | `onnx` / `http` / `heuristic` / `stub` | Implementation type. Only `onnx` loads a model; `heuristic` and `stub` add nothing (the heuristics always run); `http` is not supported. |
+| `spec.security?.injectionDetector?.uri?` | string | Model artifact (`oci://...@sha256:...`, `https://...@sha256:...` or `file://...`). |
+| `spec.security?.piiDetector?` | object | PII detector: a token-classification model (ADR-0027). |
+| `spec.security?.piiDetector?.labels?` | []string | Output classes in index order (the model's `id2label`). PII: `O` or an entity with an optional `B-` / `I-` / `E-` / `S-` / `L-` / `U-` prefix, mapped with `=` when the model's name differs (`B-PER=PERSON`, `B-ORG=O`). Injection: exactly one `INJECTION` class when the model outputs `logits`; empty when it outputs an `injection` probability. |
+| `spec.security?.piiDetector?.maxSequenceLength?` | integer (uint32) | Longer texts are split into windows of this many tokens. |
+| `spec.security?.piiDetector?.tokenizerUri?` | string | Tokenizer artifact (a Hugging Face `tokenizer.json`, same URI forms). |
+| `spec.security?.piiDetector?.type?` | `onnx` / `http` / `heuristic` / `stub` | Implementation type. Only `onnx` loads a model; `heuristic` and `stub` add nothing (the heuristics always run); `http` is not supported. |
+| `spec.security?.piiDetector?.uri?` | string | Model artifact (`oci://...@sha256:...`, `https://...@sha256:...` or `file://...`). |
 | `status.conditions?` | []object | Standard Kubernetes conditions (`Ready`, `Compiled`, `ReferencesResolved`). |
 | `status.conditions?[]` | object | Condition contains details for one aspect of the current state of this API Resource. |
 | `status.conditions?[].lastTransitionTime` | string (date-time) | lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable. |

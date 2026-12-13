@@ -44,10 +44,10 @@ and manage the fallback snapshot ConfigMap and the leader-election Lease.
 ### Install
 
 ```sh
-helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.6 \
+helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.8 \
   --namespace ai-platform --create-namespace \
   --set mode=extproc \
-  --set image.tag=v0.1.6 \
+  --set image.tag=v0.1.8 \
   --set operator.enabled=true \
   --set operator.webhook.enabled=true
 ```
@@ -152,9 +152,17 @@ routed          --snapshot-tls-dir /etc/routed/tls \
 
 Each directory holds `tls.crt`, `tls.key` and `ca.crt`, which is a Kubernetes
 TLS secret plus the peer CA, so cert-manager output mounts directly.
-Certificates are read at startup only, so rotation means restarting the pods.
 There is no self-signed fallback: no directory means no TLS.
 See [ADR-0021](./adr/0021-snapshot-distribution-mtls.md).
+
+Rotation needs no restart (ADR-0026). The operator re-reads its directory for
+new connections, at most every 5 seconds, and the router re-reads its own on
+every reconnect, so a cert-manager renewal or a new CA applies once the
+kubelet has updated the mounted Secret (typically within a minute). A
+rotation that cannot be loaded, such as a key that does not match the
+certificate, is logged and the previous certificates stay in use. Established
+streams keep their TLS session; restart the operator to cut off a router
+whose CA you no longer trust.
 
 ## Admission validation
 
@@ -251,9 +259,13 @@ configured value, so fix the operator, then upgrade to return to `Fail`.
 
 The chart generates a self-signed certificate on first install, stores it in a
 `kubernetes.io/tls` Secret and reuses it on upgrade so the `caBundle` and the
-served certificate cannot drift apart. Rotation is manual: delete the Secret
-and upgrade, or replace it with cert-manager-managed material, since the
-operator only reads files. Details in
+served certificate cannot drift apart. To rotate, delete the Secret and
+upgrade, or replace it with cert-manager-managed material, since the operator
+only reads files. The operator picks up the new certificate without a restart
+once the kubelet has updated the mounted Secret (ADR-0026). Until then the
+API server already trusts the new CA while the old certificate is served, so
+with `failurePolicy: Fail` writes are rejected for up to about a minute:
+rotate when no routing change is due. Details in
 [ADR-0015](./adr/0015-admission-validation.md).
 
 ## Telemetry
@@ -373,8 +385,9 @@ loosen a hard constraint. Feedback is unauthenticated by default; see
 
 ## Model artifacts
 
-Classifier, embedder and learned-router artifacts are referenced by URI from
-`RouterProfile` and resolved into a content-addressed cache:
+Classifier, embedder, learned-router and detector artifacts (models and
+tokenizers) are referenced by URI from `RouterProfile` and resolved into a
+content-addressed cache:
 
 | Scheme | Trust |
 |--------|-------|
@@ -478,15 +491,15 @@ Verify an image before rolling it out:
 cosign verify \
   --certificate-identity-regexp '^https://github.com/vibed-project/routeD/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/vibed-project/routed:v0.1.6
+  ghcr.io/vibed-project/routed:v0.1.8
 ```
 
 Verify downloaded release files (chart package and SBOMs) against the
 release's `SHA256SUMS`:
 
 ```sh
-gh release download v0.1.6 -R vibed-project/routeD --dir routed-v0.1.6
-cd routed-v0.1.6 && sha256sum -c SHA256SUMS
+gh release download v0.1.8 -R vibed-project/routeD --dir routed-v0.1.8
+cd routed-v0.1.8 && sha256sum -c SHA256SUMS
 ```
 
 `SHA256SUMS` itself is not signed, so it detects corrupted or mismatched

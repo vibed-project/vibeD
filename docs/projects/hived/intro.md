@@ -58,13 +58,14 @@ not synonyms.
 
 ## Status today
 
-**v0.3.0 is released.** It is the third tagged release, it completes M1, and
-it is pre-alpha. Be clear about what that means.
+**v0.4.0 is released.** It is the fourth tagged release. It completes M1 and
+the Policy half of M2, and it is pre-alpha. Be clear about what that means.
 
 What works:
 
 - The Keeper's resource API: `Apply`, `Get`, `List` and `Watch` for Colony,
-  Agent, AgentVersion, Run, Tool and Policy, plus an append-only Event log.
+  Agent, AgentVersion, Run, Tool and Policy, plus an append-only Event log and
+  Approvals.
 - A Postgres-backed resource store with optimistic concurrency, pagination,
   and a List-then-Watch cursor handoff.
 - Authentication with PASETO tokens and default-deny authorization (see the
@@ -81,17 +82,20 @@ What works:
   Tools.
 - The `hived` CLI: `apply`, `get`, `watch`, `events`, `run`, `logs` (with
   `--follow`, across every attempt's Cell) and `version`.
-- `examples/hello-agent`, the smallest complete Agent, and M1's acceptance
-  test, which kills Cells mid-run and checks that the Run resumes.
+- Policies, enforced in the Keeper: which tools and models a Run may use, its
+  limits, and approval gates that hold risky tool calls until `hived approve`
+  lets them through.
+- `examples/hello-agent`, the smallest complete Agent, and the acceptance
+  test, which kills Cells mid-run and checks that the Run resumes, and checks
+  Policies and approvals end to end.
 - A docker-compose dev stack, released binaries, and Keeper and Drone
   container images, signed with Sigstore cosign.
 
 What does not work yet:
 
-- Policy is not evaluated. A `Policy` can be applied and is validated, but
-  nothing enforces it yet. `Tool.spec.riskClass` is recorded and not
-  enforced.
-- `hived approve` exits non-zero on purpose: approvals come later in M2.
+- Policies say nothing about egress, memory, a call's arguments or cost, and
+  any operator of a Colony may decide its Approvals. In v0.3.x Policies were
+  stored but not enforced.
 - Cells run only with `local-docker`. The vibeD Executor is M2 and needs a
   feature vibeD does not have yet.
 - v0.1.0 had no authentication and `List` returned every Colony's resources

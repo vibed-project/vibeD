@@ -10,9 +10,9 @@ mindD directly with the standard gRPC tooling.
 
 ## Reflection
 
-Server reflection is registered alongside the seven services and the gRPC
-health protocol, so any gRPC client can discover the API without the `.proto`
-files:
+Server reflection is registered by default alongside the seven services and
+the gRPC health protocol, so any gRPC client can discover the API without the
+`.proto` files:
 
 ```bash
 $ grpcurl -plaintext 127.0.0.1:7777 list
@@ -32,12 +32,11 @@ mindd.semantic.v1.Semantic
 declares namespaces for. `KV` is always registered; the rest are conditional.)
 
 :::warning Reflection is unauthenticated
-Reflection is registered unconditionally and is exempt from the auth
-interceptor, so anything that can open a TCP connection gets the full schema
-without a token. There is no config switch to disable it in this release.
-
-Bind the listener to loopback, a UDS, or a private network. See
-[Security](../security.md).
+Reflection is exempt from the auth interceptor, so anything that can open a
+TCP connection gets the full schema without a token. Turn it off with
+`server.grpc.reflection: false` on a shared deployment (clients then need the
+`.proto` files), and bind the listener to loopback, a UDS, or a private
+network. See [Security](../security.md).
 :::
 
 ## Authentication header

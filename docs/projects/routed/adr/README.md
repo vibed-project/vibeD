@@ -44,3 +44,5 @@ implementation details do not get an ADR.
 | [0023](0023-oci-registry-credentials.md) | Registry credentials for oci:// artifacts | Accepted |
 | [0024](0024-every-applicable-data-class-is-enforced.md) | Every applicable data class is enforced | Accepted |
 | [0025](0025-feedback-journal-rotation.md) | Feedback journal rotation | Accepted |
+| [0026](0026-certificate-reload-without-restart.md) | Certificate reload without restart | Accepted |
+| [0027](0027-detector-models.md) | Dedicated PII and injection detector models | Accepted |
