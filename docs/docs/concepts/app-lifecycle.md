@@ -85,7 +85,7 @@ Pending → Claiming → Starting → Ready ⇄ Suspended
 | **Starting** | A sandbox is bound. The controller probes `vibed-agent` (`:9000`), then POSTs the source URL to inject + start the user process. |
 | **Ready** | The user process is listening. A per-app `Service` exists, `routeTarget` + `url` are set, and vibed-router has programmed the Caddy route. |
 | **Suspended** | Compute released. The `SandboxClaim` is deleted, `podIP`/`routeTarget` are cleared, and the pod is returned to the warm pool. |
-| **Failed** | Validation failed, or the agent couldn't start the app. `conditions` carry the reason. |
+| **Failed** | Validation failed, or the app can't be claimed as specified. `conditions` carry the reason. Terminal until the spec changes (a redeploy), so on the way in the controller releases the app's compute like a suspend does: the `SandboxClaim` (or fast-lane worker) is deleted and `podIP`/`sandboxRef`/`routeTarget` are cleared, returning the pod to the warm pool. |
 
 ## Status fields
 

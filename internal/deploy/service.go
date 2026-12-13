@@ -47,6 +47,12 @@ const MaxTarballBytes = 50 * 1024 * 1024
 
 var dnsName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
+// maxAppNameLen is the DNS label limit. The app name is also the
+// vibed.dev/app label value on the app's SandboxClaim and Service (and the
+// key the GC joins claims to live apps on), and label values share the same
+// 63-char cap, so a longer name could never be claimed as-is.
+const maxAppNameLen = 63
+
 // Service coordinates a deploy. Safe for concurrent use.
 type Service struct {
 	Client     client.Client
@@ -189,8 +195,8 @@ func (s *Service) Deploy(ctx context.Context, req Request) (*Result, error) {
 	s.defaults()
 	start := time.Now() // request start, observed by the DeployDuration defer below
 
-	if !dnsName.MatchString(req.Name) {
-		return nil, fmt.Errorf("invalid app name %q: must be a DNS label (lowercase alphanumeric and -)", req.Name)
+	if len(req.Name) > maxAppNameLen || !dnsName.MatchString(req.Name) {
+		return nil, fmt.Errorf("invalid app name %q: must be a DNS label (lowercase alphanumeric and -, at most %d chars)", req.Name, maxAppNameLen)
 	}
 	if req.Owner == "" {
 		return nil, fmt.Errorf("owner is required")

@@ -108,6 +108,7 @@ Main condition reasons:
 | `ClaimFailed` | `Ready=False` | Transient error creating/reading the `SandboxClaim` (retried). |
 | `TemplateMissing` | `Ready=False` (→ `Failed`) | No warm pool backs the template; terminal. |
 | `TemplateInvalid` | `Ready=False` (→ `Failed`) | The template's base image failed validation; terminal. |
+| `ClaimRejected` | `Ready=False` (→ `Failed`) | The runtime backend can't run this spec, or the API server refused the `SandboxClaim` as invalid; terminal until the spec changes. |
 | `AgentUnreachable` | `Ready=False` | The agent control API at `podIP:9000` could not be reached. |
 | `InjectFailed` | `Ready=False` | The agent rejected or failed the source injection. |
 | `ServiceFailed` | `Ready=False` | Creating the per-app Service failed. |
