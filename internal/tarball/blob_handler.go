@@ -13,9 +13,11 @@ import (
 //
 // Returns (nil, nil) when the configured backend isn't "served" — there's
 // nothing for vibeD to serve in the S3 case (the agent pulls from object
-// storage directly). Authentication is the caller's responsibility: mount
-// this behind the same auth middleware that protects /v1 so only the shared
-// agent token can pull.
+// storage directly). Access control is the caller's responsibility: the
+// server mounts this behind auth.SkipAuthPaths, which lets a path whose key is
+// an unguessable capability (auth.IsCapabilitySourcePath) through without a
+// user credential, so the in-sandbox agent can pull, and keeps any other key
+// behind the same auth middleware that protects /v1.
 func NewBlobHandler(cfg config.TarballConfig) (http.Handler, error) {
 	if cfg.Backend != "" && cfg.Backend != "served" {
 		return nil, nil

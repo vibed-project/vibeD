@@ -172,7 +172,11 @@ func RegisterPolicyGate(f func(PolicyDeps) (PolicyGate, error)) { policy.Registe
 // Authorizer decides a single AuthzRequest — may a subject perform an action on
 // a resource. When registered it replaces the core's built-in owner/admin check
 // at the artifact chokepoints, so it can grant scoped access (e.g. a teammate)
-// or deny access the owner check would allow. AuthzResource/AuthzAction describe
+// or deny access the owner check would allow. It also decides the admin
+// actions AuthzUserManage (user/department management, HTTP and MCP; resource
+// kind "user" or "department") and AuthzAuditRead (GET /v1/audit; kind
+// "audit"), which are admin-only when no authorizer is registered.
+// AuthzResource/AuthzAction describe
 // the target; AuthzDeniedError (or any error whose Forbidden() is true) makes
 // the API return 403. AuthzDeps is what an authorizer factory receives.
 type (

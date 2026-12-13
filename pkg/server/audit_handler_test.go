@@ -12,6 +12,7 @@ import (
 
 	"github.com/vibed-project/vibeD/internal/audit"
 	vibedauth "github.com/vibed-project/vibeD/internal/auth"
+	"github.com/vibed-project/vibeD/internal/authz"
 	"github.com/vibed-project/vibeD/internal/store"
 	"github.com/vibed-project/vibeD/pkg/api"
 )
@@ -42,7 +43,7 @@ func seedRecorder(t *testing.T) *audit.Recorder {
 // the admin role gets 403, not the events list. This is the single line of
 // defense against a non-admin reading the governance trail.
 func TestAuditHandlerRequiresAdmin(t *testing.T) {
-	h := auditHandler(seedRecorder(t), quietLogger())
+	h := auditHandler(seedRecorder(t), nil, quietLogger())
 	req := httptest.NewRequest(http.MethodGet, "/v1/audit", nil)
 	req = req.WithContext(vibedauth.WithUserID(req.Context(), "alice")) // user, but not admin
 	rec := httptest.NewRecorder()
@@ -53,7 +54,7 @@ func TestAuditHandlerRequiresAdmin(t *testing.T) {
 }
 
 func TestAuditHandlerReturnsEventsForAdmin(t *testing.T) {
-	h := auditHandler(seedRecorder(t), quietLogger())
+	h := auditHandler(seedRecorder(t), nil, quietLogger())
 	req := httptest.NewRequest(http.MethodGet, "/v1/audit", nil)
 	req = req.WithContext(vibedauth.WithRole(vibedauth.WithUserID(req.Context(), "admin"), "admin"))
 	rec := httptest.NewRecorder()
@@ -78,7 +79,7 @@ func TestAuditHandlerReturnsEventsForAdmin(t *testing.T) {
 // TestAuditHandlerFiltersByQuery exercises the actor/action/app/limit
 // parameters — the surface CLI/admin clients rely on for incident triage.
 func TestAuditHandlerFiltersByQuery(t *testing.T) {
-	h := auditHandler(seedRecorder(t), quietLogger())
+	h := auditHandler(seedRecorder(t), nil, quietLogger())
 
 	cases := []struct {
 		name      string
@@ -111,5 +112,46 @@ func TestAuditHandlerFiltersByQuery(t *testing.T) {
 				t.Errorf("got %d events, want %d (events=%+v)", len(resp.Events), tc.wantCount, resp.Events)
 			}
 		})
+	}
+}
+
+type auditAuthorizer struct {
+	allow bool
+	got   []authz.Request
+}
+
+func (a *auditAuthorizer) Authorize(_ context.Context, req authz.Request) error {
+	a.got = append(a.got, req)
+	if a.allow {
+		return nil
+	}
+	return &authz.DeniedError{Action: req.Action}
+}
+
+// TestAuditHandlerUsesAuthorizer: reading the audit trail is ActionAuditRead.
+// A registered Authorizer decides it (it may grant an auditor who is not an
+// admin, or deny an admin); without one the default stays admin-only (above).
+func TestAuditHandlerUsesAuthorizer(t *testing.T) {
+	call := func(a authz.Authorizer, role string) int {
+		req := httptest.NewRequest(http.MethodGet, "/v1/audit", nil)
+		ctx := vibedauth.WithUserID(req.Context(), "auditor")
+		if role != "" {
+			ctx = vibedauth.WithRole(ctx, role)
+		}
+		rec := httptest.NewRecorder()
+		auditHandler(seedRecorder(t), a, quietLogger()).ServeHTTP(rec, req.WithContext(ctx))
+		return rec.Code
+	}
+
+	grant := &auditAuthorizer{allow: true}
+	if code := call(grant, "user"); code != http.StatusOK {
+		t.Errorf("authorizer grants non-admin: got %d, want 200", code)
+	}
+	if len(grant.got) != 1 || grant.got[0].Action != authz.ActionAuditRead ||
+		grant.got[0].Subject != "auditor" || grant.got[0].Resource.Kind != "audit" {
+		t.Errorf("authorizer requests = %+v, want one audit.read by auditor", grant.got)
+	}
+	if code := call(&auditAuthorizer{}, "admin"); code != http.StatusForbidden {
+		t.Errorf("authorizer denies admin: got %d, want 403", code)
 	}
 }

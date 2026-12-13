@@ -56,7 +56,7 @@ type osMatch struct {
 func registeredToolNames(t *testing.T) map[string]bool {
 	t.Helper()
 	server := mcp.NewServer(&mcp.Implementation{Name: "vibed-test", Version: "0.0.0"}, nil)
-	RegisterTools(server, nil, config.LimitsConfig{}, userToolsOnly{})
+	RegisterTools(server, nil, config.LimitsConfig{}, userToolsOnly{}, nil)
 
 	st, ct := mcp.NewInMemoryTransports()
 	ss, err := server.Connect(context.Background(), st, nil)
