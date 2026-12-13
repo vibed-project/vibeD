@@ -8,7 +8,7 @@ sidebar_position: 4
 mindD stores an agent's memory: cached tool results, conversation history,
 embeddings, blobs and locks. A compromised sidecar therefore exposes everything
 the agents around it have read or written. This page is the deployment
-checklist, the list of weaknesses we already know about in v0.1.0, and how to
+checklist, the list of weaknesses we already know about in v0.3.0, and how to
 report one we do not.
 
 ## Generate your own signing keypair
@@ -113,7 +113,24 @@ wait out the longest live token TTL, then drop the old key. On a suspected
 compromise, skip the overlap and remove the old key in one `SIGHUP`. See
 [Key rotation](./ops/key-rotation.md).
 
-## Known limitations in v0.1.0
+## Fixed since v0.2.0
+
+v0.3.0 updates gRPC, `golang.org/x/net`, `golang.org/x/text` and
+OpenTelemetry to fix vulnerabilities the server reaches, including a request
+that could panic it and HTTP/2 frames that could exhaust its memory. Upgrade.
+The **Security** section of
+[CHANGELOG.md](https://github.com/vibed-project/mindD/blob/main/CHANGELOG.md)
+lists them.
+
+## Fixed since v0.1.0
+
+v0.2.0 fixes security problems in v0.1.0, so upgrade. Namespace-scoped policy
+rules and `cap` rules now apply to streaming RPCs, which they did not before.
+The **Security** and **Upgrading from 0.1.0** sections of
+[CHANGELOG.md](https://github.com/vibed-project/mindD/blob/main/CHANGELOG.md)
+list every fix and what to check before upgrading.
+
+## Known limitations in v0.3.0
 
 These are the weaknesses we have found and documented. They are listed under
 **Known limitations** in
@@ -122,13 +139,12 @@ as well.
 
 | Limitation | Impact | What to do instead |
 |---|---|---|
-| Namespace-scoped policy rules did not apply to streaming RPCs. `KV/Scan`, `Episodic/Range`, `Episodic/Tail`, `Artifact/Put`, `Artifact/Get` and `Artifact/List` reached the policy hook with an empty namespace, so a rule like `deny namespace: ["secret-*"]` never matched them and they fell through to `policy.default`. `cap` rules were inert on the same methods. **Fixed after v0.1.0.** | On v0.1.0, a deny rule you believe is protecting a namespace does not protect its streaming reads. | Enforce the boundary with the token's namespace pattern, which is checked on every RPC regardless. Upgrade past v0.1.0 for the fix. |
-| Capability ops match on the bare verb. | `--ops inspect` for `lease` also satisfies `admin.inspect`, which is not namespace scoped. | Mint fully-qualified ops (`lease.inspect`, not `inspect`). |
+| Capability ops match on the bare verb. (Ops added in v0.2.0, `semantic.get` and `semantic.scan`, need a qualified grant.) | `--ops inspect` for `lease` also satisfies `admin.inspect`, which is not namespace scoped. | Mint fully-qualified ops (`lease.inspect`, not `inspect`). |
 | `tenant_isolation` defaults to `false`. | Every tenant shares one physical store; only the namespace pattern separates them. | Set `tenant_isolation: true` from the start of a multi-tenant deployment. |
 | The access log and traces carry no principal. | The observability interceptor runs above auth, so no request is attributed to a tenant, agent or token id. | Correlate at the client, or in front of the sidecar, until this is fixed. |
-| `artifact` on `s3` does not persist `sha256` or `size`. | `Stat` and `List` report an empty digest on that driver. The metadata patch hook is unimplemented for s3. | Use the `Put` response's server-computed digest, which is correct on every driver, and record it yourself. |
 | Leases compare an application-clock expiry against the database clock. | Skew between the two can expire or extend a lease. | Keep NTP running on both, and renew comfortably ahead of `expires_at`. |
 | Expired leases are never reclaimed from storage. | Rows accumulate in the `leases` table. Correctness is unaffected: expired leases are not honoured. | Prune out of band if the table grows. |
+| The check against two semantic namespaces sharing a Postgres table compares connection strings. | Two different strings for one database, or a second server on it, are not checked. | Keep table names distinct yourself. See [Semantic](./blocks/semantic.md). |
 | The gRPC reflection service is registered unconditionally and is exempt from auth. | An exposed sidecar reveals its schema to anonymous callers. | Do not expose the sidecar. Bind to loopback, UDS, or a private network. |
 
 ## Supported versions
@@ -140,7 +156,7 @@ the next tagged release; there are no backports to earlier tags.
 | Version | Supported |
 |---------|-----------|
 | `main` | yes |
-| `v0.1.x` (latest tag) | yes |
+| `v0.3.x` (latest tag) | yes |
 | Older tags | no |
 
 ## Reporting a vulnerability

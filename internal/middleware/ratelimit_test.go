@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -86,9 +87,9 @@ func TestEvictOldestSampled(t *testing.T) {
 		// With <= rateLimitEvictSample entries, every entry is scanned, so the
 		// least-recently-seen one is deterministically evicted.
 		cmap := map[string]*client{
-			"new":    {lastSeen: now},
-			"oldest": {lastSeen: now.Add(-1 * time.Hour)},
-			"mid":    {lastSeen: now.Add(-30 * time.Minute)},
+			"new":    seenAt(now),
+			"oldest": seenAt(now.Add(-1 * time.Hour)),
+			"mid":    seenAt(now.Add(-30 * time.Minute)),
 		}
 		evictOldestSampled(cmap)
 		if _, ok := cmap["oldest"]; ok {
@@ -102,7 +103,7 @@ func TestEvictOldestSampled(t *testing.T) {
 	t.Run("evicts exactly one entry on a large map", func(t *testing.T) {
 		cmap := make(map[string]*client, rateLimitEvictSample*4)
 		for i := 0; i < rateLimitEvictSample*4; i++ {
-			cmap[string(rune('a'+i%26))+time.Duration(i).String()] = &client{lastSeen: now.Add(-time.Duration(i) * time.Second)}
+			cmap[string(rune('a'+i%26))+time.Duration(i).String()] = seenAt(now.Add(-time.Duration(i) * time.Second))
 		}
 		before := len(cmap)
 		evictOldestSampled(cmap)
@@ -110,6 +111,41 @@ func TestEvictOldestSampled(t *testing.T) {
 			t.Fatalf("len = %d, want %d (exactly one evicted)", len(cmap), before-1)
 		}
 	})
+}
+
+// TestRateLimiterConcurrentSameKey drives many concurrent requests for one
+// client key through the limiter so they all hit the read-locked fast path
+// together. That path refreshes the entry's last-seen time; before it was
+// atomic, those concurrent writes were a data race that `go test -race` flags.
+func TestRateLimiterConcurrentSameKey(t *testing.T) {
+	mw := RateLimiter(context.Background(), config.RateLimitConfig{Enabled: true, RequestsPerSecond: 1e6, Burst: 1e6}, metrics.New())
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+
+	serve := func() {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/v1/apps", nil)
+		req.RemoteAddr = "203.0.113.7:5555" // same key for every request
+		h.ServeHTTP(rec, req)
+	}
+	serve() // create the entry so every request below takes the fast path
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 200 {
+				serve()
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func seenAt(t time.Time) *client {
+	c := &client{}
+	c.lastSeen.Store(t.UnixNano())
+	return c
 }
 
 func keys(m map[string]*client) []string {

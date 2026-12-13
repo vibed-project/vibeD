@@ -43,7 +43,12 @@ Executor (M2) are built against the same assumptions from the start.
   and `Status` (poll) per the `Executor` interface in §7. The Keeper polls
   `Status` for terminal-state detection; it does not require the
   Executor to push status changes in M2's first cut, though push (e.g.
-  webhook) is not precluded later.
+  webhook) is not precluded later. A Cell's logs must stay readable after
+  it exits, until `Destroy`: the Scheduler stops the Cell of a lost
+  attempt and keeps it until the Run is finished (and for the Keeper's
+  `HIVED_CELL_RETENTION` after that), so `RunService.Logs` can show every
+  attempt. An Executor that cannot keep a stopped Cell must keep its
+  logs some other way until `Destroy`.
 - **Egress policy.** The Cell is **deny-by-default**. The allowlist the
   Executor enforces is derived from the effective Colony + AgentVersion
   `spec.tools` policy, resolved by the Keeper and passed to `Provision`.
@@ -59,6 +64,45 @@ Executor (M2) are built against the same assumptions from the start.
   (network setup, base filesystem) across Runs for latency, but the
   identity token, `/run.json`, and `/app` must always be freshly injected
   per Run. Nothing Run-specific may be warm-pooled.
+
+## The `local-docker` Executor (M1)
+
+The `Executor` interface lives in `internal/executor`. It adds `List` to the
+methods in `docs/PROJECT.md` §7, so that a restarted Keeper can find and
+remove orphaned Cells. `Provision` starts at most one Cell per Run attempt.
+`Status` reports only whether a Cell is incomplete, running or exited: Run
+success comes from `DroneService.Finish`, never from an exit code.
+
+`local-docker` talks to the Docker Engine API over a unix socket:
+
+- **Network.** One internal network per Cell, joined only by the Cell and the
+  configured control plane containers. This keeps Cells apart from each
+  other, from other containers and from the outside world. It does not by
+  itself keep a Cell away from the engine host, because an internal bridge
+  normally has a host address. Docker Engine 28 added the `isolated` gateway
+  mode, which gives the host none. The Executor checks the engine version and
+  every network it creates, and fails closed.
+- **Podman.** We found no equivalent option: in testing, a Cell on an
+  internal Podman network reached a service on the engine host. Podman, and
+  Docker before 28, are accepted only with an explicit allow-host-access
+  setting, which is off by default and reported through `Capabilities`.
+- **Podman bridge names.** With netavark 1.17.2 we reproduced this: after an
+  internal network is removed, a settings file that turns forwarding off for
+  its bridge name stays in `/run/sysctl.d/`, and the next ordinary network
+  that reuses the name has no outbound access. The Executor therefore gives
+  every Cell network its own bridge name and verifies it before anything joins.
+  One inert file per Cell stays on the engine host until it restarts.
+- **No egress allowlist.** A spec asking for one is rejected, not ignored.
+- **Images** must already be present, are started by image ID, and may not
+  declare volumes, which would bypass the read-only root filesystem.
+- **Bootstrap token.** There is no secret store to resolve a reference from,
+  so the token travels in the Cell's environment. This departs from the
+  by-reference rule above for this development Executor only. It relies on
+  the token being short-lived (at most 15 minutes) and single-use, which
+  `DroneService.Bootstrap` enforces per attempt.
+- **Limits.** Replacing a control plane container leaves running Cells unable
+  to reach the new one. Each Cell uses one network, so the engine's address
+  pools bound how many can exist. One process per hive is supported.
 
 ## Consequences
 

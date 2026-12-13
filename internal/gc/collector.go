@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -64,9 +65,10 @@ func (d *deleteRunner) wait() { _ = d.g.Wait() }
 
 // labelApp is the label the controller's live /v1 path stamps on every
 // SandboxClaim it creates (internal/controller: appLabelKey, see claim.go). Its
-// value is the owning VibedApp's CR name, which is exactly the key the active
-// set (listActiveApps) is built on — so a claim is an orphan iff its label
-// value is not a live VibedApp name.
+// value is the owning VibedApp's CR name run through vibedv1.SanitizeLabel
+// (the name itself for any name the deploy API accepts), which is exactly the
+// key the active set (listActiveApps) is built on — so a claim is an orphan
+// iff its label value matches no live VibedApp.
 const labelApp = "vibed.dev/app"
 
 // sandboxClaimGVR identifies the agent-sandbox SandboxClaim resource the live
@@ -185,8 +187,10 @@ func (gc *GarbageCollector) collect(ctx context.Context) {
 
 // listActiveApps builds the authoritative live set — VibedApp CR names in the
 // apps namespace — paged so a large fleet is streamed rather than loaded whole.
-// Keyed by CR Name, which is exactly the vibed.dev/app label value the /v1 path
-// stamps on each SandboxClaim. An error is returned so the caller can fail safe.
+// Keyed by SanitizeLabel(CR Name), which is exactly the vibed.dev/app label
+// value the /v1 path stamps on each SandboxClaim. Two long names that sanitize
+// to the same key only keep more claims alive, never fewer (fail-safe). An
+// error is returned so the caller can fail safe.
 func (gc *GarbageCollector) listActiveApps(ctx context.Context) (map[string]bool, error) {
 	active := make(map[string]bool)
 	var cont string
@@ -203,7 +207,7 @@ func (gc *GarbageCollector) listActiveApps(ctx context.Context) (map[string]bool
 			return nil, err
 		}
 		for i := range list.Items {
-			active[list.Items[i].Name] = true
+			active[vibedv1.SanitizeLabel(list.Items[i].Name)] = true
 		}
 		cont = list.Continue
 		if cont == "" {
@@ -226,21 +230,25 @@ func (gc *GarbageCollector) listActiveApps(ctx context.Context) (map[string]bool
 // and the sweep is skipped silently when the SandboxClaim CRD isn't installed.
 // The caller has already failed safe if the active-app list errored.
 //
-// Returns the number of claims reaped (or, in dry-run, that would be).
+// Returns the number of claims reaped (or, in dry-run, that would be): only
+// deletes that succeeded are counted, and the count is read only after every
+// scheduled delete has finished.
 func (gc *GarbageCollector) cleanOrphanedClaims(ctx context.Context, active map[string]bool) int {
 	if gc.dynamicClient == nil {
 		return 0
 	}
 
-	reaped := 0
+	var reaped atomic.Int64
 	runner := newDeleteRunner(ctx)
 	opts := metav1.ListOptions{LabelSelector: labelApp, Limit: gcListPageSize}
 	for {
 		list, err := gc.dynamicClient.Resource(sandboxClaimGVR).Namespace(gc.appsNamespace).List(ctx, opts)
 		if err != nil {
 			// SandboxClaim CRD not installed in this cluster: silent skip.
+			// Break, not return: deletes scheduled from earlier pages must
+			// still be joined by runner.wait() below.
 			if k8serrors.IsNotFound(err) {
-				return reaped
+				break
 			}
 			gc.logger.Warn("failed to list sandboxclaims for GC", "error", err)
 			break
@@ -260,10 +268,9 @@ func (gc *GarbageCollector) cleanOrphanedClaims(ctx context.Context, active map[
 			}
 			if gc.dryRun {
 				gc.logger.Info("dry-run: would delete orphaned sandboxclaim", "claim", claim.GetName(), "app", app)
-				reaped++
+				reaped.Add(1)
 				continue
 			}
-			reaped++
 			name := claim.GetName()
 			runner.run(func(ctx context.Context) {
 				if err := gc.dynamicClient.Resource(sandboxClaimGVR).Namespace(gc.appsNamespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil {
@@ -273,6 +280,7 @@ func (gc *GarbageCollector) cleanOrphanedClaims(ctx context.Context, active map[
 					gc.logger.Warn("failed to delete orphaned sandboxclaim", "claim", name, "error", err)
 					return
 				}
+				reaped.Add(1)
 				gc.metrics.GCResourcesCleaned.WithLabelValues("sandboxclaim").Inc()
 				gc.logger.Info("deleted orphaned sandboxclaim", "claim", name, "app", app)
 			})
@@ -284,5 +292,5 @@ func (gc *GarbageCollector) cleanOrphanedClaims(ctx context.Context, active map[
 		opts.Continue = list.GetContinue()
 	}
 	runner.wait()
-	return reaped
+	return int(reaped.Load())
 }

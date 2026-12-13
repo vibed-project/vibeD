@@ -31,13 +31,35 @@ Both endpoints run the pluggable `Authenticator` before reading the body
 (ADR-0020). The default allows every caller; a denial returns `401` or `403`
 with the OpenAI error envelope.
 
+## Request body limit
+
+`POST /v1/decide` and the inline proxy routes accept request bodies up to
+`--max-body-bytes` (environment `ROUTED_MAX_BODY_BYTES`, default 10 MiB,
+10485760 bytes). In the Helm chart, set it through `extraEnv`. The router
+never buffers more than the limit, and an oversized body is never forwarded
+to the gateway.
+
+A larger body is answered with `413` and the OpenAI error envelope, code
+`routed_body_too_large` (message `request body exceeds <limit> bytes`). The
+response carries `Connection: close`. Before answering, the router reads and
+discards up to 1 MiB more of the upload, for at most one second, so that a
+client that is still sending (for example a chunked upload) can finish and
+read the `413`. Past that bound the connection is closed, and the client may
+see a write error instead of the `413`.
+
+A body that does not arrive within 30 seconds is answered with `408`, code
+`routed_body_timeout`. `POST /v1/feedback` has its own fixed cap of 64 KiB.
+In ext_proc mode the same `--max-body-bytes` limit applies to the buffered
+body Envoy sends, and an oversized request gets the same `413` envelope as
+an immediate response.
+
 ## Request headers (untrusted; may only restrict)
 
 | Header | Effect |
 |--------|--------|
 | `X-Routed-Tenant` | Tenant identity for policy matching |
 | `X-Routed-Agent` | Agent identity for policy matching |
-| `X-Routed-Data-Class` | Explicit data class; merged with inferred class, most restrictive wins |
+| `X-Routed-Data-Class` | Explicit data class; added to the inferred classes, every class is enforced and the most restrictive is reported |
 | `X-Routed-Policy` | Policy override; honoured only for a policy that matches the request scope and has `spec.overridable: true` |
 | `X-Routed-Dry-Run: true` | Return the decision without rewriting |
 

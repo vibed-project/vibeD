@@ -89,7 +89,8 @@ func (m *K8sServiceManager) EnsureService(ctx context.Context, app *vibedv1.Vibe
 			Namespace: app.Namespace,
 			// appLabelKey keeps the Service inside the scoped informer cache
 			// (see ManagerCacheOptions) — reconcileSelector's Get depends on it.
-			Labels: map[string]string{appLabelKey: app.Name},
+			// Sanitized like the SandboxClaim's: a CR name may exceed 63 chars.
+			Labels: map[string]string{appLabelKey: vibedv1.SanitizeLabel(app.Name)},
 			OwnerReferences: []metav1.OwnerReference{{
 				APIVersion:         vibedv1.GroupVersion.String(),
 				Kind:               "VibedApp",

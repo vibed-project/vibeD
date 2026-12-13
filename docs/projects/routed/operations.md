@@ -44,10 +44,10 @@ and manage the fallback snapshot ConfigMap and the leader-election Lease.
 ### Install
 
 ```sh
-helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.3 \
+helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.6 \
   --namespace ai-platform --create-namespace \
   --set mode=extproc \
-  --set image.tag=v0.1.3 \
+  --set image.tag=v0.1.6 \
   --set operator.enabled=true \
   --set operator.webhook.enabled=true
 ```
@@ -71,6 +71,7 @@ Values worth knowing:
 | `feedback.enabled` | `false` | Persist the decision journal and feedback for offline training |
 | `otlpEndpoint` | `""` | OTLP gRPC endpoint for trace export |
 | `extraContainers`, `extraVolumes` | `[]` | Sidecars and volumes appended to the router pod |
+| `extraVolumeMounts` | `[]` | Volume mounts for the router container, for volumes from `extraVolumes` |
 
 ## Configuration flow
 
@@ -169,6 +170,75 @@ conditions are the authoritative asynchronous safety net, and a webhook outage
 must not lock anyone out of editing the very resources that would fix it. Set
 `operator.webhook.failurePolicy=Fail` for hard gating, accepting that a webhook
 outage becomes a CRD write outage.
+
+### Running with `failurePolicy: Fail`
+
+Choose `Fail` when an invalid routing resource must never be stored, for
+example when a change pipeline treats a successful `kubectl apply` as proof
+the configuration compiles. Keep `Ignore` when routing changes are part of
+incident response, since that is exactly when a webhook outage hurts most.
+
+What `Fail` changes, and what it does not:
+
+- The API server rejects a write when it cannot get an answer from the
+  webhook: no ready operator endpoint, a TLS error, or no response within the
+  5 second `timeoutSeconds`.
+- It does not make the webhook itself stricter. When the operator cannot
+  list cluster state it still admits the write and logs a warning, and the
+  status conditions catch a bad object afterwards.
+- The blast radius is the four routed.io kinds, on `CREATE` and `UPDATE`
+  only. Other cluster objects are unaffected, and `DELETE` of routed
+  resources keeps working during an outage.
+- Routing is unaffected. Routers keep serving their last snapshot; only
+  configuration changes stop.
+
+Before switching, make an outage unlikely and short:
+
+1. Run at least two operator replicas (`operator.replicaCount=2`). Every
+   replica serves the webhook, and only leader-gated status writes depend on
+   the Lease, so a second replica is a full standby for admission.
+2. Add a PodDisruptionBudget so node drains cannot take all replicas down at
+   once. The chart does not ship one yet:
+
+   ```yaml
+   apiVersion: policy/v1
+   kind: PodDisruptionBudget
+   metadata:
+     name: routed-operator
+     namespace: routed-system
+   spec:
+     minAvailable: 1
+     selector:
+       matchLabels:
+         app.kubernetes.io/name: routed-operator
+         app.kubernetes.io/instance: routed
+         app.kubernetes.io/component: operator
+   ```
+
+   The names assume the release is called `routed`; adjust them to match
+   your release.
+3. Spread the replicas across nodes (pod anti-affinity or topology spread
+   constraints) so one node failure does not remove both.
+4. Order installs. An operator pod turns ready only after its first
+   compile, so resources applied in the same step as the operator are
+   denied until then. Wait for `kubectl rollout status deploy/routed-operator`
+   (or use sync waves in Argo CD) before applying routing resources.
+5. Alert on operator availability, not only on routing metrics: a webhook
+   outage under `Fail` shows up as failed `kubectl apply` and stalled GitOps
+   syncs, not as routing errors.
+
+Break glass. If the webhook is down and a routing change cannot wait, switch
+the configuration back to fail-open:
+
+```bash
+kubectl patch validatingwebhookconfiguration routed-operator --type=json \
+  -p '[{"op":"replace","path":"/webhooks/0/failurePolicy","value":"Ignore"}]'
+```
+
+The configuration is named after the operator (`<release>-operator`). This
+needs write access to `validatingwebhookconfigurations`, which should be
+limited to cluster administrators. The next `helm upgrade` restores the
+configured value, so fix the operator, then upgrade to return to `Fail`.
 
 The chart generates a self-signed certificate on first install, stores it in a
 `kubernetes.io/tls` Secret and reuses it on upgrade so the `caBundle` and the
@@ -301,6 +371,65 @@ standardised signature channel. See
 [ADR-0022](./adr/0022-cosign-artifact-verification.md) and
 [ADR-0016](./adr/0016-artifact-resolution-and-onnx-contract.md).
 
+### Private registries
+
+Set `ROUTED_REGISTRY_AUTH_FILE` to a Docker config JSON file to pull `oci://`
+artifacts from private repositories. It is the format `docker login` and
+`podman login` write, and the `.dockerconfigjson` key of a
+`kubernetes.io/dockerconfigjson` Secret, so an image pull secret works as is:
+
+```bash
+kubectl -n routed-system create secret docker-registry routed-model-registry \
+  --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>
+```
+
+```yaml
+extraEnv:
+  - name: ROUTED_MODEL_CACHE
+    value: /var/cache/routed/models
+  - name: ROUTED_REGISTRY_AUTH_FILE
+    value: /var/run/routed-registry/.dockerconfigjson
+extraVolumes:
+  - name: model-cache
+    emptyDir: {}
+  - name: registry-auth
+    secret:
+      secretName: routed-model-registry
+extraVolumeMounts:
+  - name: model-cache
+    mountPath: /var/cache/routed/models
+  - name: registry-auth
+    mountPath: /var/run/routed-registry
+    readOnly: true
+```
+
+How it behaves:
+
+- Credentials are looked up by the registry host of the `oci://` URI,
+  including the port. A host without an entry is pulled anonymously, so
+  public artifacts keep working.
+- Entries need `auth` (base64 `user:password`) or `username` and `password`.
+  Credential helpers (`credsStore`, `credHelpers`) are never run, and entries
+  with only `identitytoken` or `registrytoken` are rejected with a
+  diagnostic. For registries with short-lived tokens (ECR), keep the Secret
+  refreshed with a controller, as for image pull secrets.
+- The file is read on every pull, so a rotated Secret applies to the next
+  pull without a restart.
+- It fails closed: when the variable is set but the file is missing or not
+  valid JSON, every `oci://` pull fails instead of falling back to anonymous
+  access.
+- Credentials only travel over HTTPS (loopback registries excepted), are not
+  forwarded on redirects, and never appear in logs or errors. They decide
+  whether a pull is allowed, not whether an artifact is trusted: the digest
+  pin and cosign verification apply unchanged.
+
+Give the credentials pull-only access to the model repositories: anyone who
+can read the router's Secrets or exec into its pod can read them.
+`routedctl models pull` honours the same variable, for example
+`ROUTED_REGISTRY_AUTH_FILE=~/.docker/config.json` when the login stored
+inline credentials. See
+[ADR-0023](./adr/0023-oci-registry-credentials.md).
+
 ## Supply chain
 
 Releases are built only in CI, from a tag, by
@@ -319,8 +448,19 @@ Verify an image before rolling it out:
 cosign verify \
   --certificate-identity-regexp '^https://github.com/vibed-project/routeD/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/vibed-project/routed:v0.1.3
+  ghcr.io/vibed-project/routed:v0.1.6
 ```
+
+Verify downloaded release files (chart package and SBOMs) against the
+release's `SHA256SUMS`:
+
+```sh
+gh release download v0.1.6 -R vibed-project/routeD --dir routed-v0.1.6
+cd routed-v0.1.6 && sha256sum -c SHA256SUMS
+```
+
+`SHA256SUMS` itself is not signed, so it detects corrupted or mismatched
+downloads; the cosign signature on the images is the authenticity check.
 
 `cargo deny` gates advisories and licenses in CI, and the toolchain and runtime
 images are digest-pinned Debian releases kept in lockstep. Local builds are
@@ -357,6 +497,7 @@ to the gateway behind the router, as do rate limiting and quotas. See
 | The feedback journal is rotated or shipped | It grows unbounded on an emptyDir |
 | Snapshot hashes match across validate, status and live decisions | Confirms the reviewed configuration is the serving one |
 | CRD write access is treated as production access | Anyone with it controls routing |
+| With webhook `failurePolicy: Fail`: two or more operator replicas and a PodDisruptionBudget | A single operator pod makes every drain a routing-configuration outage |
 
 ## Related reading
 

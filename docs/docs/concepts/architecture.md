@@ -30,7 +30,7 @@ The control plane is stateless. Durable state lives in the Kubernetes API (the `
 3. **Claim**: the controller creates a `SandboxClaim` against the template's warm pool; agent-sandbox binds an idle sandbox.
 4. **Inject**: the controller POSTs the source URL to that sandbox's `vibed-agent` (`:9000`), which pulls and starts the app.
 5. **Publish**: once the app is listening, the controller creates a per-app `Service`, sets `status.routeTarget` + `status.url`, and flips the app to `Ready`.
-6. **Route**: vibed-router observes `Ready` and programs a Caddy route matching `<id>.<domain>` → the per-app Service.
+6. **Route**: vibed-router observes `Ready` and programs a Caddy route matching `<id>.<domain>` → the per-app Service. On a redeploy the app goes back to `Starting`, but because it has served before, its route stays in place and the app remains reachable during the re-inject.
 
 If everything is warm this completes in seconds and `/v1/deploy` returns `200` with the URL. If the classifier picks a path that isn't warm yet (e.g. a runtime needing an async template build), the API returns `202` + a `status_url` to poll, an explicit degraded mode, not the default.
 

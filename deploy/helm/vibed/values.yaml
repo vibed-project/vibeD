@@ -203,6 +203,11 @@ egressControl:
   # Hosts always reachable regardless of an app's allow-list — most importantly
   # the object-store (S3/MinIO) endpoint the agent pulls source from.
   systemHosts: []
+  # -- Squid engine only: log every raw request line the egress helper gets,
+  #    and how it was parsed, to the egress-proxy container's stderr. That is
+  #    the source pod IP and destination host of every sandbox connection, so
+  #    keep it off outside of debugging.
+  debug: false
   # -- Egress proxy engine: "squid" (default) or "envoy". Both serve the same
   #    contract (HTTP_PROXY on :3128, per-app allow-list, default-deny). Envoy
   #    pins each connection to the IP the authz service vetted, which closes
@@ -304,6 +309,11 @@ router:
 #    drives its routes via the admin API (:2019).
 caddy:
   enabled: true
+  # -- Must stay 1. vibed-router programs routes through Caddy's admin API
+  #    behind the load-balanced Service, and each Caddy replica keeps its own
+  #    in-memory config, so extra replicas would each hold only some of the
+  #    routes. The chart refuses to render with a higher value. For ingress
+  #    HA, put an external load balancer in front of the single instance.
   replicaCount: 1
   # -- Restrict Caddy's admin API (:2019, full route control) to vibed-router
   #    with a NetworkPolicy. On by default; also implied by

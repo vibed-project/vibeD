@@ -38,6 +38,9 @@ warmPools:
 # auto-derivation.
 egressControl:
   enabled: true
+  # Log every raw egress-helper request in CI so a failing egress test shows
+  # what Squid sent the helper. Off by default (see values.yaml).
+  debug: true
   systemHosts:
     - vibed.vibed-system.svc.cluster.local
   proxy:

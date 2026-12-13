@@ -160,8 +160,8 @@ func (v *Validator) ValidateAll(ctx context.Context) ([]Result, error) {
 		slot := t.GetName()
 		image := firstContainerImage(t.Object)
 
-		podIP, imageID, ok := v.readyPod(ctx, slot)
-		if !ok {
+		pods := v.readyPods(ctx, slot)
+		if len(pods) == 0 {
 			results = append(results, Result{
 				Template:  slot,
 				Image:     image,
@@ -171,35 +171,97 @@ func (v *Validator) ValidateAll(ctx context.Context) ([]Result, error) {
 			})
 			continue
 		}
-		info, err := v.Probe.Info(ctx, fmt.Sprintf("%s:%d", podIP, port))
-		results = append(results, evaluate(slot, image, imageID, info, err, v.Now()))
+		results = append(results, v.validateSlot(ctx, slot, image, port, pods))
 	}
 	return results, nil
 }
 
-// readyPod finds a Running, Ready warm-pool pod for the slot and returns its
-// IP and resolved container ImageID. Warm pods carry the vibed.dev/template
-// label (set by warmpools.yaml). ImageID is what the gate compares against
-// the live pod's identity to detect a mutable-tag content swap.
-func (v *Validator) readyPod(ctx context.Context, slot string) (podIP, imageID string, ok bool) {
+// AgentStartGrace is how long after a warm-pool pod turned Ready an
+// unreachable agent counts as "still starting" rather than as a broken image.
+// Pool pods have no readiness probe, so Kubernetes marks them Ready as soon as
+// the container starts, before the agent listens on its control port.
+const AgentStartGrace = 60 * time.Second
+
+// readyPodInfo is a Running, Ready warm-pool pod the validator can probe.
+type readyPodInfo struct {
+	IP, ImageID string
+	ReadySince  time.Time
+}
+
+// validateSlot probes the slot's Ready pods until one answers and evaluates
+// that answer. When none answers, the slot is Pending while any of them is
+// within AgentStartGrace of turning Ready (the agent may still be starting),
+// and invalid only once they have all been Ready for longer than that.
+func (v *Validator) validateSlot(ctx context.Context, slot, image string, port int, pods []readyPodInfo) Result {
+	var lastErr error
+	newest := time.Time{}
+	for _, p := range pods {
+		info, err := v.Probe.Info(ctx, fmt.Sprintf("%s:%d", p.IP, port))
+		if err == nil {
+			return evaluate(slot, image, p.ImageID, info, nil, v.Now())
+		}
+		lastErr = err
+		if p.ReadySince.After(newest) {
+			newest = p.ReadySince
+		}
+	}
+	if !newest.IsZero() && v.Now().Sub(newest) < AgentStartGrace {
+		return Result{
+			Template:  slot,
+			Image:     image,
+			CheckedAt: v.Now().UTC().Format(time.RFC3339),
+			Pending:   true,
+			Reason:    fmt.Sprintf("warm-pool agent not answering yet (pod Ready for less than %s): %v", AgentStartGrace, lastErr),
+		}
+	}
+	return evaluate(slot, image, pods[0].ImageID, nil, lastErr, v.Now())
+}
+
+// readyPods lists the slot's Running, Ready warm-pool pods (newest Ready
+// first is not guaranteed). Warm pods carry the vibed.dev/template label (set
+// by warmpools.yaml).
+func (v *Validator) readyPods(ctx context.Context, slot string) []readyPodInfo {
 	pods := &corev1.PodList{}
 	if err := v.Client.List(ctx, pods,
 		client.InNamespace(v.Namespace),
 		client.MatchingLabels{TemplateLabelKey: slot},
 	); err != nil {
-		return "", "", false
+		return nil
 	}
+	var out []readyPodInfo
 	for i := range pods.Items {
 		p := &pods.Items[i]
 		if p.Status.Phase != corev1.PodRunning || p.Status.PodIP == "" || p.DeletionTimestamp != nil {
 			continue
 		}
-		if !podReady(p) {
+		since, ok := readySince(p)
+		if !ok {
 			continue
 		}
-		return p.Status.PodIP, firstContainerImageID(p), true
+		out = append(out, readyPodInfo{IP: p.Status.PodIP, ImageID: firstContainerImageID(p), ReadySince: since})
 	}
-	return "", "", false
+	return out
+}
+
+// readyPod returns the first Ready warm-pool pod for the slot: its IP and
+// resolved container ImageID. ImageID is what the gate compares against the
+// live pod's identity to detect a mutable-tag content swap.
+func (v *Validator) readyPod(ctx context.Context, slot string) (podIP, imageID string, ok bool) {
+	pods := v.readyPods(ctx, slot)
+	if len(pods) == 0 {
+		return "", "", false
+	}
+	return pods[0].IP, pods[0].ImageID, true
+}
+
+// readySince returns when the pod's Ready condition last turned True.
+func readySince(p *corev1.Pod) (time.Time, bool) {
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady {
+			return c.LastTransitionTime.Time, c.Status == corev1.ConditionTrue
+		}
+	}
+	return time.Time{}, false
 }
 
 // podReady reports whether the pod's Ready condition is True.

@@ -127,7 +127,7 @@ spec:
             {{- if .Values.controller.urlPort }}
             - --app-url-port={{ .Values.controller.urlPort }}
             {{- end }}
-            - --validate-images={{ .Values.templateValidation.enabled | default true }}
+            - --validate-images={{ dig "enabled" true .Values.templateValidation }}
             - --template-validation-strict={{ .Values.templateValidation.strict | default false }}
             - --upgrade-crds={{ .Values.controller.upgradeCRDs }}
             {{- range $lane, $backend := .Values.controller.laneBackends }}

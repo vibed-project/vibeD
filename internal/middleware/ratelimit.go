@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	vibedauth "github.com/vibed-project/vibeD/internal/auth"
@@ -52,9 +53,15 @@ func isWriteVerb(method string) bool {
 const rateLimitEvictSample = 16
 
 type client struct {
-	limiter  *rate.Limiter
-	lastSeen time.Time
+	limiter *rate.Limiter
+	// lastSeen is the last-use time in UnixNano. It is atomic because the
+	// getLimiter fast path refreshes it while holding only the read lock,
+	// so concurrent requests for the same key write it concurrently.
+	lastSeen atomic.Int64
 }
+
+// touch records that the client was just used.
+func (c *client) touch() { c.lastSeen.Store(time.Now().UnixNano()) }
 
 // evictOldestSampled deletes the least-recently-seen of up to
 // rateLimitEvictSample entries (all of them when the map is smaller than the
@@ -62,12 +69,12 @@ type client struct {
 // write lock. A no-op on an empty map.
 func evictOldestSampled(cmap map[string]*client) {
 	var oldestKey string
-	var oldestTime time.Time
+	var oldestTime int64
 	seen := 0
 	for k, c := range cmap {
-		if oldestKey == "" || c.lastSeen.Before(oldestTime) {
+		if ts := c.lastSeen.Load(); oldestKey == "" || ts < oldestTime {
 			oldestKey = k
-			oldestTime = c.lastSeen
+			oldestTime = ts
 		}
 		if seen++; seen >= rateLimitEvictSample {
 			break
@@ -111,7 +118,7 @@ func RateLimiter(ctx context.Context, cfg config.RateLimitConfig, m *metrics.Met
 			mu.Lock()
 			defer mu.Unlock()
 			for key, c := range cmap {
-				if time.Since(c.lastSeen) > 10*time.Minute {
+				if time.Since(time.Unix(0, c.lastSeen.Load())) > 10*time.Minute {
 					delete(cmap, key)
 				}
 			}
@@ -155,7 +162,7 @@ func RateLimiter(ctx context.Context, cfg config.RateLimitConfig, m *metrics.Met
 		// Fast path: check if client exists with read lock
 		m.RLock()
 		if c, ok := cmap[key]; ok {
-			c.lastSeen = time.Now()
+			c.touch()
 			m.RUnlock()
 			return c.limiter
 		}
@@ -167,7 +174,7 @@ func RateLimiter(ctx context.Context, cfg config.RateLimitConfig, m *metrics.Met
 
 		// Double-check after acquiring write lock
 		if c, ok := cmap[key]; ok {
-			c.lastSeen = time.Now()
+			c.touch()
 			return c.limiter
 		}
 
@@ -182,7 +189,9 @@ func RateLimiter(ctx context.Context, cfg config.RateLimitConfig, m *metrics.Met
 		}
 
 		limiter := rate.NewLimiter(r, b)
-		cmap[key] = &client{limiter: limiter, lastSeen: time.Now()}
+		c := &client{limiter: limiter}
+		c.touch()
+		cmap[key] = c
 		return limiter
 	}
 

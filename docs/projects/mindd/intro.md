@@ -11,7 +11,7 @@ agentic systems**. It runs as a co-process to one or more agents and exposes
 a small, opinionated gRPC API over **pluggable backends** for the kinds
 of memory every agent stack ends up reinventing:
 
-| Block | What it's for | Drivers in v0.1.0 |
+| Block | What it's for | Drivers in v0.3.0 |
 |---|---|---|
 | **kv** | Tool-result caching and scratchpads: TTL'd, typed, with an optional heat-based cache tier | `memory`, `postgres` |
 | **episodic** | Append-only event log (messages, tool calls, observations), replayable *and* live-tailable, with first-class roles and sessions | `memory`, `postgres` |
@@ -37,7 +37,7 @@ graph, and cost-governed autonomous agents.
 
 ## Status
 
-**v0.1.0 is tagged.** Container images, cross-platform binaries and
+**v0.3.0 is tagged.** Container images, cross-platform binaries and
 `go install` all work; see [Install](./install.md).
 
 mindD is pre-1.0. Proto shapes under `proto/mindd/*/v1` may still change

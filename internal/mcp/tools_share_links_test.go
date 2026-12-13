@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/vibed-project/vibeD/internal/deploy"
 	"github.com/vibed-project/vibeD/pkg/api"
@@ -42,6 +43,32 @@ func TestCreateShareLinkLiveOwnership(t *testing.T) {
 	cs := newSession(t, svc)
 
 	callToolExpectError(t, cs, "create_share_link", map[string]any{"artifact_id": "bobapp"})
+}
+
+// TestCreateShareLinkLiveExpiry: the MCP tool must parse expires_in exactly
+// like the HTTP surface. The "7d" shorthand yields a ~7 day expiry, and an
+// unparsable, zero or negative value fails the call instead of minting a link
+// that never expires.
+func TestCreateShareLinkLiveExpiry(t *testing.T) {
+	svc, sls := shareService(t, liveApp("app1", localOwner, "", vibedv1.PhaseReady, nil))
+	cs := newSession(t, svc)
+
+	out := callTool(t, cs, "create_share_link", map[string]any{"artifact_id": "app1", "expires_in": "7d"})
+	raw, _ := out["expires_at"].(string)
+	exp, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		t.Fatalf("expires_at = %#v, want an RFC3339 time: %v", out["expires_at"], err)
+	}
+	if d := time.Until(exp); d < 6*24*time.Hour || d > 8*24*time.Hour {
+		t.Errorf("7d expiry %v not ~7 days out", d)
+	}
+
+	for _, v := range []string{"soon", "-1h", "-7d", "0s", "7x"} {
+		callToolExpectError(t, cs, "create_share_link", map[string]any{"artifact_id": "app1", "expires_in": v})
+	}
+	if n := len(sls.links); n != 1 {
+		t.Errorf("store holds %d links, want 1 (rejected calls must not mint a link)", n)
+	}
 }
 
 func TestListShareLinksLive(t *testing.T) {

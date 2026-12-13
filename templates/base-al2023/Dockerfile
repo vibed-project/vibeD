@@ -46,9 +46,24 @@ RUN dnf install -y --setopt=install_weak_deps=False \
  && rm -rf /var/cache/dnf
 
 # tini reaps zombies orphaned by the user process. Not in AL2023 repos, so
-# pull the static binary for the target arch from the upstream release.
-ADD https://github.com/krallin/tini/releases/download/v0.19.0/tini-static-${TARGETARCH} /usr/bin/tini
-RUN chmod +x /usr/bin/tini
+# pull the static binary for the target arch from the upstream release and
+# check it against a pinned sha256 before it is installed. The digests match
+# the release's own .sha256sum files, and those binaries carry a valid
+# upstream GPG signature (key 0B588DFF0527A9B7). When bumping TINI_VERSION,
+# update both digests the same way.
+ARG TINI_VERSION=v0.19.0
+ARG TINI_SHA256_AMD64=c5b0666b4cb676901f90dfcb37106783c5fe2077b04590973b885950611b30ee
+ARG TINI_SHA256_ARM64=eae1d3aa50c48fb23b8cbdf4e369d0910dfc538566bfd09df89a774aa84a48b9
+RUN case "${TARGETARCH}" in \
+      amd64) sha="${TINI_SHA256_AMD64}" ;; \
+      arm64) sha="${TINI_SHA256_ARM64}" ;; \
+      *) echo "no pinned tini checksum for TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/tini \
+      "https://github.com/krallin/tini/releases/download/${TINI_VERSION}/tini-static-${TARGETARCH}" \
+ && echo "${sha}  /tmp/tini" | sha256sum -c - \
+ && install -m 0755 /tmp/tini /usr/bin/tini \
+ && rm -f /tmp/tini
 
 # Common Python + Node packages so the most-asked-for stacks need no
 # install. Lists are deliberately short — base-al2023's job is "works for

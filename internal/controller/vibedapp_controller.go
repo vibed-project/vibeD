@@ -391,13 +391,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	// Validation gate. Failure here is terminal until the user updates spec.
 	if err := validateSpec(&app.Spec); err != nil {
 		setCondition(&app, ConditionSourceValid, metav1.ConditionFalse, reasonFromErr(err), err.Error())
-		setCondition(&app, ConditionReady, metav1.ConditionFalse, reasonFromErr(err), "spec is invalid")
-		app.Status.Phase = vibedv1.PhaseFailed
-		app.Status.ObservedGeneration = app.Generation
-		if err := r.patchStatusIfChanged(ctx, &app, before); err != nil {
-			return reconcile.Result{}, err
+		// The spec may have turned invalid under an app that already holds
+		// compute; release it through the app's backend if one resolves (an
+		// unresolvable backend has nothing this controller could release).
+		var backend Backend
+		if !isWorkerdFastLane(&app) {
+			_, backend, _ = r.backendFor(&app)
 		}
-		return reconcile.Result{}, nil
+		return r.fail(ctx, &app, before, backend, reasonFromErr(err), "spec is invalid")
 	}
 	setCondition(&app, ConditionSourceValid, metav1.ConditionTrue, "Valid", "")
 
@@ -474,12 +475,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		// holds the app in Claiming and retries; it must never fail the app.
 		switch decision, reason := r.Gate.Check(ctx, app.Spec.Runtime.Template); decision {
 		case GateDeny:
-			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonTemplateInvalid,
-				fmt.Sprintf("template %q image failed validation: %s", app.Spec.Runtime.Template, reason))
-			app.Status.Phase = vibedv1.PhaseFailed
-			app.Status.ObservedGeneration = app.Generation
 			logger.Info("blocking claim: template image invalid", "template", app.Spec.Runtime.Template, "reason", reason)
-			return r.finish(ctx, &app, before, false)
+			return r.fail(ctx, &app, before, backend, ReasonTemplateInvalid,
+				fmt.Sprintf("template %q image failed validation: %s", app.Spec.Runtime.Template, reason))
 		case GateWait:
 			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonTemplateValidationPending,
 				fmt.Sprintf("template %q is waiting on image validation: %s", app.Spec.Runtime.Template, reason))
@@ -492,19 +490,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		bound, sandboxRef, podIP, err := backend.EnsureClaim(ctx, &app)
 		if errors.Is(err, ErrTemplateNotFound) {
 			// No warm pool backs this slot — terminal, don't retry forever.
-			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonTemplateMissing, err.Error())
-			app.Status.Phase = vibedv1.PhaseFailed
-			app.Status.ObservedGeneration = app.Generation
 			logger.Info("no warm pool for template; failing", "template", app.Spec.Runtime.Template)
-			return r.finish(ctx, &app, before, false)
+			return r.fail(ctx, &app, before, backend, ReasonTemplateMissing, err.Error())
 		}
 		if errors.Is(err, ErrClaimRejected) {
 			// The backend can never run this spec — terminal until it changes.
-			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonClaimRejected, err.Error())
-			app.Status.Phase = vibedv1.PhaseFailed
-			app.Status.ObservedGeneration = app.Generation
 			logger.Info("runtime backend rejected the app; failing", "error", err)
-			return r.finish(ctx, &app, before, false)
+			return r.fail(ctx, &app, before, backend, ReasonClaimRejected, err.Error())
 		}
 		if err != nil {
 			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonClaimFailed, err.Error())
@@ -691,15 +683,7 @@ func (r *Reconciler) reconcileSuspension(ctx context.Context, app *vibedv1.Vibed
 		if app.Status.Phase == vibedv1.PhaseSuspended {
 			return true, reconcile.Result{}, nil // already parked
 		}
-		// Release the backing compute. Lane-aware: workerd has a loader-managed
-		// worker, the general lane a warm-pool SandboxClaim.
-		var relErr error
-		if isWorkerdFastLane(app) {
-			relErr = r.FastLane.Remove(ctx, app)
-		} else {
-			relErr = backend.ReleaseClaim(ctx, app)
-		}
-		if relErr != nil {
+		if relErr := r.releaseCompute(ctx, app, backend); relErr != nil {
 			setCondition(app, ConditionReady, metav1.ConditionFalse, ReasonSuspended, "releasing compute: "+relErr.Error())
 			if perr := r.patchStatusIfChanged(ctx, app, before); perr != nil {
 				return true, reconcile.Result{}, perr
@@ -730,6 +714,54 @@ func (r *Reconciler) reconcileSuspension(ctx context.Context, app *vibedv1.Vibed
 	}
 
 	return false, reconcile.Result{}, nil
+}
+
+// releaseCompute releases what backs app: the workerd worker on the fast
+// lane, the warm-pool SandboxClaim (via backend) otherwise. Idempotent; a nil
+// backend (unresolvable) or an unwired fast lane has nothing to release.
+func (r *Reconciler) releaseCompute(ctx context.Context, app *vibedv1.VibedApp, backend Backend) error {
+	if isWorkerdFastLane(app) {
+		if r.FastLane == nil {
+			return nil
+		}
+		return r.FastLane.Remove(ctx, app)
+	}
+	if backend == nil {
+		return nil
+	}
+	return backend.ReleaseClaim(ctx, app)
+}
+
+// fail parks app in Failed with Ready=False/reason. Failed is terminal until
+// the spec changes, so the app's compute is released first: an app can own a
+// SandboxClaim before it fails (the claim is created on the first Claiming
+// pass, the gate or template check can fail a later one), and a claim kept by
+// an app that will never run pins a warm-pool pod. The pod/route status is
+// cleared to match, as on suspend.
+//
+// If the release fails the app is not parked yet: the condition records the
+// failure and the pass is retried, so the claim cannot be stranded behind a
+// terminal phase. An app that already was Failed released on the way in.
+func (r *Reconciler) fail(ctx context.Context, app *vibedv1.VibedApp, before *vibedv1.VibedAppStatus, backend Backend, reason, msg string) (reconcile.Result, error) {
+	if before.Phase != vibedv1.PhaseFailed {
+		if err := r.releaseCompute(ctx, app, backend); err != nil {
+			setCondition(app, ConditionReady, metav1.ConditionFalse, reason, msg+"; releasing compute: "+err.Error())
+			log.FromContext(ctx).Info("failing app; compute release failed, will retry", "error", err)
+			if perr := r.patchStatusIfChanged(ctx, app, before); perr != nil {
+				return reconcile.Result{}, perr
+			}
+			return reconcile.Result{RequeueAfter: r.transitionalRequeueAfter(app)}, nil
+		}
+	}
+	// Any in-flight inject targets the released pod.
+	r.injects.forget(app.UID)
+	app.Status.PodIP = ""
+	app.Status.SandboxRef = ""
+	app.Status.RouteTarget = ""
+	setCondition(app, ConditionReady, metav1.ConditionFalse, reason, msg)
+	app.Status.Phase = vibedv1.PhaseFailed
+	app.Status.ObservedGeneration = app.Generation
+	return r.finish(ctx, app, before, false)
 }
 
 // WorkerdTemplate is the template name the classifier emits for fast-lane

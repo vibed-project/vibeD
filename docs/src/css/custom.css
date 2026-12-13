@@ -26,6 +26,7 @@
   --stack-hived: #a8790a;
   --stack-mindd: #3f74e0;
   --stack-routed: #1a8a67;
+  --stack-steward: #2f5d50;
 }
 
 [data-theme='dark'] {
@@ -34,4 +35,5 @@
   --stack-hived: #e0ab2c;
   --stack-mindd: #80a8f4;
   --stack-routed: #3ad0a1;
+  --stack-steward: #7fb8a6;
 }
