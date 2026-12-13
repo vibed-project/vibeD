@@ -26,7 +26,7 @@ const PROJECTS = [
     role: 'Agent control plane',
     accent: 'var(--stack-hived)',
     logo: '/img/stack/hived-logo.png',
-    status: 'v0.2.0, pre-alpha',
+    status: 'v0.3.1, pre-alpha',
     docs: '/hived/',
     repo: 'hiveD',
     body: 'Defines, schedules, governs and observes AI agents per tenant (a Colony). Each run lives in its own sandbox, a Cell, with scoped memory in mindD. Cells run in local Docker today; vibeD Cells are next.',
@@ -48,7 +48,7 @@ const PROJECTS = [
     role: 'Model routing',
     accent: 'var(--stack-routed)',
     logo: '/img/stack/routed-logo.png',
-    status: 'v0.1.6',
+    status: 'v0.1.7',
     docs: '/routed/',
     repo: 'routeD',
     body: 'A Kubernetes-native semantic router that decides which model serves a request. Data sovereignty and cost come first, and every decision is explained. Works in front of any OpenAI-compatible gateway.',
@@ -170,9 +170,9 @@ function Flow() {
       <div className="container">
         <h2 className={styles.sectionTitle}>One agent run, end to end</h2>
         <p className={styles.sectionLead}>
-          On hiveD's main branch (not released yet) a Run already goes end to end, with mindD for
-          its memory. Two pieces are still missing: Cells run as local Docker containers until the
-          vibeD Executor lands in hiveD's next milestone, and routeD is not wired in (see the{' '}
+          Since hiveD v0.3.0 a Run goes end to end, with mindD for its memory. Two pieces are still
+          missing: Cells run as local Docker containers until the vibeD Executor lands in hiveD's
+          current milestone, and routeD is not wired in (see the{' '}
           <Link to="/hived/roadmap">hiveD roadmap</Link>).
         </p>
         <ol className={styles.steps}>
