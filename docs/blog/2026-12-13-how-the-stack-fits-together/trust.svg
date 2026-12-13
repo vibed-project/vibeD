@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 844" width="1000" height="844" class="sft-root">
+<title>Trust and identity across the stack</title>
+<desc>Who signs which credential and who checks it. Teams call the hiveD Keeper with an operator token. The Keeper signs PASETO v4.public operator, bootstrap and run tokens with its Ed25519 key, and mindD capability tokens with a second key. A Cell gets a bootstrap token, trades it for a run token and a mindD token, and holds no provider key and no tool credentials. mindD verifies capability tokens with keys from its own configuration and checks tenant, namespace, operation and key prefix. AI coding tools call vibeD with an API key or an OIDC token, and StewarD with a client key the user approved; users sign in to StewarD and set grants. vibeD's controller signs a short-lived JWT for every call into a sandbox, with egress control on, a sandbox reaches only the hosts its app declared, and credentials can be added at the egress gateway. StewarD verifies hiveD run tokens against hive keys from its own configuration, but no Cell sends one yet: that edge is designed. Model calls go from the Keeper, which holds the provider key, to an LLM gateway; routing them through routeD is composable, and routeD treats its hint headers as untrusted.</desc>
+<style>
+.sft-root { font-family: var(--ifm-font-family-base, system-ui, -apple-system, Segoe UI, Roboto, sans-serif); }
+.sft-box { fill: var(--ifm-background-surface-color, #ffffff); stroke-width: 2; }
+.sft-dim { fill: var(--ifm-color-emphasis-100, #f2f2f2); stroke: var(--ifm-color-emphasis-300, #c4c4c4); stroke-width: 1.5; }
+.sft-hived { stroke: var(--stack-hived, #a8790a); }
+.sft-vibed { stroke: var(--stack-vibed, #d0580a); }
+.sft-mindd { stroke: var(--stack-mindd, #3f74e0); }
+.sft-routed { stroke: var(--stack-routed, #1a8a67); }
+.sft-steward { stroke: var(--stack-steward, #2f5d50); }
+.sft-wash-hived { fill: var(--stack-hived-wash, rgba(168, 121, 10, 0.06)); stroke: var(--stack-hived, #a8790a); stroke-width: 2; }
+.sft-band { fill: var(--stack-hived-wash, rgba(168, 121, 10, 0.06)); stroke: none; }
+.sft-life { fill: none; stroke: var(--ifm-color-emphasis-300, #c4c4c4); stroke-width: 1; }
+.sft-title { font-size: 17px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+.sft-accent-vibed { font-size: 17px; font-weight: 700; fill: var(--stack-vibed, #d0580a); }
+.sft-accent-hived { font-size: 17px; font-weight: 700; fill: var(--stack-hived, #a8790a); }
+.sft-line { font-size: 12.5px; fill: var(--ifm-color-emphasis-800, #333333); }
+.sft-caption { font-size: 12px; font-style: italic; fill: var(--ifm-color-emphasis-700, #4b4b4b); }
+.sft-edge { fill: none; stroke: var(--ifm-color-emphasis-700, #4b4b4b); stroke-width: 1.8; }
+.sft-dashed { fill: none; stroke: var(--ifm-color-emphasis-700, #4b4b4b); stroke-width: 1.8; stroke-dasharray: 7 5; }
+.sft-dotted { fill: none; stroke: var(--ifm-color-emphasis-700, #4b4b4b); stroke-width: 1.8; stroke-dasharray: 2 4; stroke-linecap: round; }
+.sft-head { fill: var(--ifm-color-emphasis-700, #4b4b4b); stroke: none; }
+.sft-label { font-size: 11.5px; font-weight: 600; fill: var(--ifm-color-emphasis-800, #333333); paint-order: stroke; stroke: var(--ifm-background-color, #ffffff); stroke-width: 4px; stroke-linejoin: round; }
+.sft-num { fill: var(--ifm-color-emphasis-800, #333333); stroke: none; }
+.sft-numtext { font-size: 11.5px; font-weight: 700; fill: var(--ifm-background-color, #ffffff); }
+.sft-legend { font-size: 12px; fill: var(--ifm-color-emphasis-800, #333333); }
+</style>
+<rect class="sft-dim" x="40" y="20" width="260" height="64" rx="10"/>
+<text class="sft-title" x="54" y="50">Teams and operators</text>
+<text class="sft-line" x="54" y="72">the hived CLI</text>
+<rect class="sft-dim" x="340" y="20" width="300" height="64" rx="10"/>
+<text class="sft-title" x="354" y="50">AI coding tools</text>
+<text class="sft-line" x="354" y="72">Claude, Codex, Cursor, any MCP client</text>
+<rect class="sft-dim" x="680" y="20" width="280" height="64" rx="10"/>
+<text class="sft-title" x="694" y="50">Users</text>
+<text class="sft-line" x="694" y="72">own their profile and grants</text>
+<rect class="sft-box sft-hived" x="40" y="150" width="300" height="214" rx="10"/>
+<text class="sft-title" x="54" y="182">hiveD Keeper</text>
+<text class="sft-line" x="54" y="208">signs PASETO v4.public tokens</text>
+<text class="sft-line" x="54" y="226">with its Ed25519 key:</text>
+<text class="sft-line" x="54" y="244">operator: people, at most 7 days</text>
+<text class="sft-line" x="54" y="262">bootstrap: one per attempt, 15 min</text>
+<text class="sft-line" x="54" y="280">run: one per attempt, at most 24 h</text>
+<text class="sft-line" x="54" y="298">signs mindD tokens with a second key</text>
+<text class="sft-line" x="54" y="316">and holds the model provider key</text>
+<rect class="sft-box sft-vibed" x="380" y="150" width="280" height="214" rx="10"/>
+<text class="sft-title" x="394" y="182">vibeD</text>
+<text class="sft-line" x="394" y="208">checks callers: API key or OIDC</text>
+<text class="sft-line" x="394" y="226">controller signs one JWT per call</text>
+<text class="sft-line" x="394" y="244">into a sandbox: Ed25519, 60 s at</text>
+<text class="sft-line" x="394" y="262">most, one action on one pod</text>
+<text class="sft-line" x="394" y="280">sandboxes hold only public keys</text>
+<text class="sft-line" x="394" y="298">egress control: per-app allow-list;</text>
+<text class="sft-line" x="394" y="316">credentials added at the gateway</text>
+<text class="sft-line" x="394" y="334">(alpha): the app sees a placeholder</text>
+<rect class="sft-box sft-steward" x="700" y="150" width="260" height="214" rx="10"/>
+<text class="sft-title" x="714" y="182">StewarD</text>
+<text class="sft-line" x="714" y="208">checks on every request:</text>
+<text class="sft-line" x="714" y="226">client keys (stores only hashes),</text>
+<text class="sft-line" x="714" y="244">OIDC sessions (shared mode),</text>
+<text class="sft-line" x="714" y="262">hiveD run tokens against hive</text>
+<text class="sft-line" x="714" y="280">keys from its own config;</text>
+<text class="sft-line" x="714" y="298">then the user's grant for that</text>
+<text class="sft-line" x="714" y="316">agent; each read is in the ledger</text>
+<rect class="sft-box sft-hived" x="40" y="440" width="300" height="92" rx="10"/>
+<text class="sft-title" x="54" y="470">Cell (Drone)</text>
+<text class="sft-line" x="54" y="496">holds a run token and a mindD token,</text>
+<text class="sft-line" x="54" y="514">no provider key, no tool credentials</text>
+<rect class="sft-box sft-mindd" x="40" y="610" width="300" height="134" rx="10"/>
+<text class="sft-title" x="54" y="642">mindD</text>
+<text class="sft-line" x="54" y="668">verifies capability tokens: PASETO</text>
+<text class="sft-line" x="54" y="686">v4.public or JWT, keys from its own</text>
+<text class="sft-line" x="54" y="704">config, never a private key; checks</text>
+<text class="sft-line" x="54" y="722">tenant, namespace, op and key prefix</text>
+<rect class="sft-box sft-routed" x="400" y="610" width="260" height="134" rx="10"/>
+<text class="sft-title" x="414" y="642">routeD</text>
+<text class="sft-line" x="414" y="668">X-Routed-* hints are untrusted:</text>
+<text class="sft-line" x="414" y="686">they can only tighten a decision</text>
+<text class="sft-line" x="414" y="704">and are stripped before forwarding;</text>
+<text class="sft-line" x="414" y="722">mTLS between operator and routers</text>
+<rect class="sft-dim" x="700" y="610" width="260" height="134" rx="10"/>
+<text class="sft-title" x="714" y="642">LLM gateway</text>
+<text class="sft-line" x="714" y="668">honours routeD's choice and</text>
+<text class="sft-line" x="714" y="686">fails closed, then calls the</text>
+<text class="sft-line" x="714" y="704">model provider</text>
+<path class="sft-edge" d="M170,84 L170,144"/>
+<path class="sft-head" d="M170,150 L165.5,141 L174.5,141 Z"/>
+<text class="sft-label" x="178" y="122" text-anchor="start">operator token</text>
+<path class="sft-edge" d="M420,84 L420,144"/>
+<path class="sft-head" d="M420,150 L415.5,141 L424.5,141 Z"/>
+<text class="sft-label" x="428" y="122" text-anchor="start">API key or OIDC token</text>
+<path class="sft-edge" d="M600,84 L600,116 L790,116 L790,144"/>
+<path class="sft-head" d="M790,150 L785.5,141 L794.5,141 Z"/>
+<text class="sft-label" x="695" y="108" text-anchor="middle">client key the user approved</text>
+<path class="sft-edge" d="M900,84 L900,144"/>
+<path class="sft-head" d="M900,150 L895.5,141 L904.5,141 Z"/>
+<text class="sft-label" x="892" y="126" text-anchor="end">OIDC sign-in,</text>
+<text class="sft-label" x="892" y="140" text-anchor="end">grants</text>
+<path class="sft-edge" d="M110,364 L110,434"/>
+<path class="sft-head" d="M110,440 L105.5,431 L114.5,431 Z"/>
+<text class="sft-label" x="118" y="394" text-anchor="start">bootstrap token</text>
+<path class="sft-edge" d="M290,440 L290,370"/>
+<path class="sft-head" d="M290,364 L285.5,373 L294.5,373 Z"/>
+<text class="sft-label" x="282" y="412" text-anchor="end">run token</text>
+<text class="sft-label" x="282" y="426" text-anchor="end">on every call</text>
+<path class="sft-edge" d="M190,532 L190,604"/>
+<path class="sft-head" d="M190,610 L185.5,601 L194.5,601 Z"/>
+<text class="sft-label" x="198" y="576" text-anchor="start">capability token</text>
+<path class="sft-dashed" d="M340,500 L830,500 L830,370"/>
+<path class="sft-head" d="M830,364 L825.5,373 L834.5,373 Z"/>
+<text class="sft-label" x="600" y="492" text-anchor="middle">run token (StewarD ADR-0015), onBehalfOf proposed</text>
+<path class="sft-edge" d="M340,320 L362,320 L362,576 L830,576 L830,604"/>
+<path class="sft-head" d="M830,610 L825.5,601 L834.5,601 Z"/>
+<text class="sft-label" x="620" y="568" text-anchor="middle">model calls; the provider key stays in the Keeper</text>
+<path class="sft-dotted" d="M530,576 L530,604"/>
+<path class="sft-head" d="M530,610 L525.5,601 L534.5,601 Z"/>
+<text class="sft-label" x="538" y="598" text-anchor="start">or via routeD</text>
+<path class="sft-edge" d="M660,690 L694,690"/>
+<path class="sft-head" d="M700,690 L691,685.5 L691,694.5 Z"/>
+<text class="sft-label" x="680" y="682" text-anchor="middle">routes</text>
+<text class="sft-caption" x="500" y="784" text-anchor="middle">No shared database and no shared secret store: each project checks the credential it is handed.</text>
+<path class="sft-edge" d="M40,820 L80,820"/>
+<text class="sft-legend" x="88" y="824">works on main</text>
+<path class="sft-dashed" d="M220,820 L260,820"/>
+<text class="sft-legend" x="268" y="824">designed, contract in an ADR, not built yet</text>
+<path class="sft-dotted" d="M570,820 L610,820"/>
+<text class="sft-legend" x="618" y="824">composable over standard APIs, not wired yet</text>
+</svg>

@@ -3,7 +3,7 @@ slug: december-releases
 title: "Four Releases, One Stack: vibeD v0.8.0, hiveD v0.4.0, routeD v0.1.8 and StewarD v0.1.0"
 authors: [vibed-team]
 tags: [release]
-draft: true
+draft: false
 ---
 
 Our last post was about one project. This one is about four, because that is what the project has become: vibeD runs the sandboxes, hiveD runs the agents, routeD picks their models, mindD remembers for them, and StewarD, new in this round, decides what they may know about you.
