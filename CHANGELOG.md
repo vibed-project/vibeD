@@ -6,6 +6,20 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+- With auth enabled and the default `served` tarball backend, the in-sandbox
+  agent can now pull its source. It sends no vibeD credential, so the pull
+  used to fail with 401. A blob addressed by its unguessable capability key
+  (`<app>.v<N>.<32 hex>`) is now served without a bearer token, like an S3
+  pre-signed URL; older name-derived keys still require authentication.
+- A static API key's `role` now applies only to requests that authenticate
+  with that key, not to any identity (OIDC subject, proxy-forwarded user)
+  whose ID happens to be `apikey-<name>`.
+- API-key user auto-provisioning no longer makes concurrent requests wait on
+  user-store I/O: while one attempt runs, other requests skip it.
+- User/department management (HTTP and MCP) and `GET /v1/audit` now go
+  through a registered authorizer as `user.manage` / `audit.read`. Without one
+  they stay admin-only.
+
 - Helm: `config.gc.enabled: false` and `templateValidation.enabled: false`
   now take effect; the chart used to render `true` for an explicit `false`.
   The Squid egress helper's per-connection debug log is now off by default

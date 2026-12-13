@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 
+	"github.com/vibed-project/vibeD/internal/authz"
 	"github.com/vibed-project/vibeD/internal/config"
 	"github.com/vibed-project/vibeD/internal/deploy"
 	"github.com/vibed-project/vibeD/internal/metrics"
@@ -14,8 +15,9 @@ import (
 
 // NewServer creates a new MCP server with all vibeD tools registered.
 // deploySvc may be nil — see RegisterTools: the lifecycle tools then return a
-// clear "deploy service not configured" error.
-func NewServer(deploySvc *deploy.Service, limits config.LimitsConfig, userStore store.UserStore) *mcp.Server {
+// clear "deploy service not configured" error. authorizer is the process
+// per-action Authorizer (nil when none is registered).
+func NewServer(deploySvc *deploy.Service, limits config.LimitsConfig, userStore store.UserStore, authorizer authz.Authorizer) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "vibed",
 		Version: version.Version,
@@ -25,7 +27,7 @@ func NewServer(deploySvc *deploy.Service, limits config.LimitsConfig, userStore 
 	// singleton, so this shares the registry with the rest of the server.
 	server.AddReceivingMiddleware(toolCallMetrics(metrics.New()))
 
-	RegisterTools(server, deploySvc, limits, userStore)
+	RegisterTools(server, deploySvc, limits, userStore, authorizer)
 
 	return server
 }

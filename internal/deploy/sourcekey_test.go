@@ -3,12 +3,15 @@ package deploy
 import (
 	"strings"
 	"testing"
+
+	vibedauth "github.com/vibed-project/vibeD/internal/auth"
+	"github.com/vibed-project/vibeD/internal/tarball"
 )
 
-// The blob endpoint authenticates callers but cannot authorize them per app
-// (the agent fetches with one shared token). A key derived only from name and
-// version was therefore guessable by any authenticated client, who could read
-// another user's source. The key must be unpredictable.
+// The blob endpoint cannot authorize callers per app (the agent fetches with
+// no per-user identity). A key derived only from name and version was
+// therefore guessable, letting a caller read another user's source. The key
+// must be unpredictable.
 func TestNewVersionKey_IsUnguessable(t *testing.T) {
 	const name, version = "shop", 1
 
@@ -52,5 +55,21 @@ func TestNewVersionKey_NoCollisions(t *testing.T) {
 			t.Fatalf("duplicate key %q after %d draws", k, i)
 		}
 		seen[k] = true
+	}
+}
+
+// The served blob endpoint lets an unauthenticated caller (the in-sandbox
+// agent) pull a blob only when its key has the capability shape. Every key
+// minted here must have that shape, or the agent could not pull its source
+// with auth enabled.
+func TestNewVersionKey_IsCapabilityPath(t *testing.T) {
+	for _, name := range []string{"shop", "my-app", "a"} {
+		k, err := newVersionKey(name, 7)
+		if err != nil {
+			t.Fatalf("newVersionKey: %v", err)
+		}
+		if p := tarball.BlobPathPrefix + k + ".tar.gz"; !vibedauth.IsCapabilitySourcePath(p) {
+			t.Errorf("minted key path %q is not recognized as a capability path", p)
+		}
 	}
 }

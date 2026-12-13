@@ -55,6 +55,7 @@ auth:
 - Keys also support `file:/path/to/token` to read tokens from files
 - Each key has a human-readable `name`; the owning user identity (UserID) is `apikey-<name>`, and a user record is auto-provisioned under that ID on first authentication
 - Optional `scopes` restrict what the key can do (empty = unrestricted)
+- A key's `role` (default `user`) applies only to requests that authenticate with that key. It is never granted by matching the user ID alone, so an OIDC subject or a proxy-forwarded user whose ID happens to be `apikey-<name>` does not inherit it. (In `oauth` mode the configured keys are proxy secrets, and their `role` is not applied to forwarded users.)
 - Constant-time comparison prevents timing attacks
 - **Suspension is enforced:** setting a key's user record `status: suspended` revokes access (401). The change propagates within at most [`auth.identityCacheTTL`](config-reference.md#auth) (default 30s) on a warm cache, or immediately when the TTL is `0`. A role change is reflected on the same bound.
 
