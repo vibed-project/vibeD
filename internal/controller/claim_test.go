@@ -3,13 +3,18 @@ package controller
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/vibed-project/vibeD/internal/templatevalidate"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
@@ -181,5 +186,80 @@ func TestEnsureClaimRequiresTemplate(t *testing.T) {
 	_, _, _, err := cl.EnsureClaim(context.Background(), app)
 	if err == nil {
 		t.Fatal("EnsureClaim with empty template should error")
+	}
+}
+
+// TestBuildClaimSanitizesLabels: owner identities (emails, "provider|id"
+// subjects) and over-long names are not valid label values; the claim must
+// carry sanitized ones or the API server rejects it and the app never binds.
+func TestBuildClaimSanitizesLabels(t *testing.T) {
+	app := validApp(strings.Repeat("a", 70))
+	app.Spec.Owner = "auth0|alice@example.com"
+	u := newSandboxClaimer(nil).buildClaim(app, "node-24")
+
+	labels := u.GetLabels()
+	for k, v := range labels {
+		if errs := validation.IsValidLabelValue(v); len(errs) > 0 {
+			t.Errorf("label %s=%q is invalid: %v", k, v, errs)
+		}
+	}
+	if got, want := labels[vibedv1.LabelOwner], "auth0_alice_example.com"; got != want {
+		t.Errorf("owner label = %q, want %q", got, want)
+	}
+	if got, want := labels[appLabelKey], strings.Repeat("a", 63); got != want {
+		t.Errorf("app label = %q, want %q", got, want)
+	}
+
+	// A name the deploy API accepts is used verbatim, so labels on existing
+	// claims and the GC's join key are unchanged.
+	ok := validApp("hello-world")
+	if got := newSandboxClaimer(nil).buildClaim(ok, "node-24").GetLabels()[appLabelKey]; got != "hello-world" {
+		t.Errorf("app label = %q, want hello-world", got)
+	}
+}
+
+// TestEnsureClaimInvalidIsTerminal: a create the API server refuses as
+// Invalid can never succeed on retry, so EnsureClaim reports it as
+// ErrClaimRejected (Failed/ClaimRejected) instead of a retryable error.
+func TestEnsureClaimInvalidIsTerminal(t *testing.T) {
+	app := validApp("invalid-claim")
+	c := fake.NewClientBuilder().
+		WithScheme(newScheme(t)).
+		WithObjects(app, sandboxTemplateObj("node-24", "default")).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				return apierrors.NewInvalid(SandboxClaimGVK.GroupKind(), obj.GetName(), field.ErrorList{
+					field.Invalid(field.NewPath("metadata", "labels"), "x|y", "invalid label value"),
+				})
+			},
+		}).
+		Build()
+
+	_, _, _, err := newSandboxClaimer(c).EnsureClaim(context.Background(), app)
+	if !errors.Is(err, ErrClaimRejected) {
+		t.Fatalf("err = %v, want ErrClaimRejected", err)
+	}
+	if !strings.Contains(err.Error(), "invalid label value") {
+		t.Errorf("err = %v, want the API server's reason in the message", err)
+	}
+}
+
+// TestEnsureClaimTransientCreateErrorRetries: other create errors stay
+// retryable.
+func TestEnsureClaimTransientCreateErrorRetries(t *testing.T) {
+	app := validApp("flaky-create")
+	c := fake.NewClientBuilder().
+		WithScheme(newScheme(t)).
+		WithObjects(app, sandboxTemplateObj("node-24", "default")).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error {
+				return apierrors.NewServiceUnavailable("try later")
+			},
+		}).
+		Build()
+
+	_, _, _, err := newSandboxClaimer(c).EnsureClaim(context.Background(), app)
+	if err == nil || errors.Is(err, ErrClaimRejected) {
+		t.Fatalf("err = %v, want a retryable error", err)
 	}
 }
