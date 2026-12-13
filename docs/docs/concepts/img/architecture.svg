@@ -58,7 +58,7 @@
 <text class="tv" x="64" y="571">Fast lane</text>
 <text class="c" x="64" y="784">for trusted code: starts in under a second</text>
 <rect class="bx" x="64" y="595" width="175" height="165" rx="10"/>
-<text class="t" x="78" y="627">static-nginx</text>
+<text class="t" x="78" y="627">static (Caddy)</text>
 <text class="l" x="78" y="655">warm-pool sandbox</text>
 <text class="l" x="78" y="673">for static sites</text>
 <text class="l" x="78" y="691">and SPAs</text>

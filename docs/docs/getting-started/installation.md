@@ -144,7 +144,7 @@ Then deploy something; see [First deployment](first-deployment.md).
 
 vibeD has two lanes. The **fast lane** (static sites, workerd) runs in ordinary pods and needs no special runtime, so a first static deploy works with nothing extra. The **general lane** (Node/Python/Go/custom images) runs user code in **Kata microVMs** for VM-level isolation. [Step 2](#step-2--install-kata-containers-general-lane) installs Kata and registers the `RuntimeClass`; the general lane then runs under whatever `runtime.defaultClass` names (`kata-qemu` or `kata-fc`). Both hypervisors need `/dev/kvm` on the node; there's no software-emulation shortcut for production.
 
-Until a Kata RuntimeClass exists, run only the fast lane: set `warmPoolsEnabled=false` (or enable just `static-nginx`). Leaving `runtime.defaultClass: ""` runs general-lane pods **without** Kata isolation, the dev default, not for production. For how the isolation boundary actually works and how to tune the microVM (kernel, memory, Firecracker vs QEMU), see the [sandbox isolation deep-dive](../concepts/sandbox-isolation.md).
+Until a Kata RuntimeClass exists, run only the fast lane: set `warmPoolsEnabled=false` (or enable just `static`). Leaving `runtime.defaultClass: ""` runs general-lane pods **without** Kata isolation, the dev default, not for production. For how the isolation boundary actually works and how to tune the microVM (kernel, memory, Firecracker vs QEMU), see the [sandbox isolation deep-dive](../concepts/sandbox-isolation.md).
 
 ## Going to production
 

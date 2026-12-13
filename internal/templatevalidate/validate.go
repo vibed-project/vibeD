@@ -46,11 +46,13 @@ var SandboxTemplateGVK = schema.GroupVersionKind{
 // this language. Slots not listed here (custom names) skip the language-match
 // assertion — the agent + runtime-probe checks still apply.
 var slotLanguage = map[string]string{
+	"static":      "static",
+	"node-24":     "node",
+	"python-313":  "python",
+	"go-123":      "go",
+	"base-al2023": "base",
+	// Deprecated name of "static", for a pool an operator still runs under it.
 	"static-nginx": "static",
-	"node-24":      "node",
-	"python-313":   "python",
-	"go-123":       "go",
-	"base-al2023":  "base",
 }
 
 // ExpectedLanguage returns the language a slot must serve, and whether the slot

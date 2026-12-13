@@ -6,6 +6,21 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+- Static sites are served by Caddy instead of nginx, and the template is
+  renamed from `static-nginx` to `static` (image
+  `ghcr.io/vibed-project/vibed-template-static`, Caddy pinned to a release).
+  vibeD already runs Caddy as its router, so this drops nginx from the
+  stack; it is a simplification, not a security fix. Serving is the same
+  (port 8080, `index.html` index, single-page-app fallback to `/index.html`),
+  plus gzip. Directory redirects are now `308` with a relative `Location`
+  (nginx sent `301` with an absolute URL carrying the pod's port).
+  **Migration:** move Helm overrides from `warmPools.static-nginx` to
+  `warmPools.static`; the chart refuses to render the old key. Apps and
+  deploy requests that name `static-nginx` keep working: it is a deprecated
+  alias for `static`, and running apps keep their sandboxes across the
+  upgrade. `vibed-template-static-nginx` gets no new tags. Metrics labelled
+  by template report new static deploys as `static`. See "Lanes & Templates".
+
 - With the `s3` source backend, an app's source reference no longer expires.
   vibeD used to store the pre-signed GET URL (valid for `presignTTL`,
   default 15 min) as `spec.source.tarballRef` and in the version history,

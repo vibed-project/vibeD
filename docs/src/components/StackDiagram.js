@@ -142,7 +142,7 @@ export default function StackDiagram() {
             h={110}
             tone="vibed"
             title="App sandbox"
-            lines={['a vibe-coded web app', 'fast lane: workerd or nginx', 'general: Kata + Firecracker']}
+            lines={['a vibe-coded web app', 'fast lane: workerd or Caddy', 'general: Kata + Firecracker']}
           />
           <Box
             x={330}

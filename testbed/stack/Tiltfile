@@ -41,7 +41,7 @@ MOCKGW_PORT = 8802
 HIVED_PORT = 8803
 MINDD_PORT = 8804
 
-ALL_POOLS = ['static-nginx', 'node-24', 'python-313']
+ALL_POOLS = ['static', 'node-24', 'python-313']
 PREBUILT_TAGS = {
     'routed': 'v0.1.6',
     'mindd': 'v0.2.0',
@@ -78,8 +78,8 @@ pools = cfg.get('pools', ALL_POOLS)
 for p in pools:
     if p not in ALL_POOLS:
         fail('--pools: unknown pool %r (known: %s)' % (p, ', '.join(ALL_POOLS)))
-if 'static-nginx' not in pools:
-    print('note: static-nginx pool disabled, the demo needs it to publish its report site')
+if 'static' not in pools:
+    print('note: static pool disabled, the demo needs it to publish its report site')
 
 config.set_enabled_resources(cfg.get('to-run', []))
 
@@ -143,7 +143,7 @@ kind_image('localhost/vibed-router', VIBED, VIBED + '/cmd/vibed-router/Dockerfil
            deps=VIBED_GO_DEPS, ignore=VIBED_IGNORE)
 
 POOL_IMAGES = {
-    'static-nginx': ('localhost/vibed-template-static-nginx', VIBED + '/templates/static-nginx'),
+    'static': ('localhost/vibed-template-static', VIBED + '/templates/static'),
     'node-24': ('localhost/vibed-runner-node', VIBED + '/templates/node-24'),
     'python-313': ('localhost/vibed-runner-python', VIBED + '/templates/python-313'),
 }

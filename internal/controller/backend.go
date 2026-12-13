@@ -205,7 +205,7 @@ func BuildBackends(deps BackendDeps) (map[string]Backend, error) {
 // and checks every lane and backend exists, so a typo fails the controller at
 // startup instead of failing apps one by one. The workerd fast lane is not
 // mappable (it is not a Backend); mapping "fast" affects the pod-based fast
-// lane templates such as static-nginx.
+// lane templates such as static.
 func ParseLaneBackends(values []string, available map[string]Backend) (map[vibedv1.Lane]string, error) {
 	out := map[vibedv1.Lane]string{}
 	for _, v := range values {

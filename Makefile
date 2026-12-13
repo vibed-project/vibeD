@@ -173,17 +173,17 @@ load-router-image: image-router
 	KIND_EXPERIMENTAL_PROVIDER=$(KIND_RUNTIME) kind load image-archive /tmp/vibed-router-dev.tar --name $(KIND_CLUSTER)
 	@rm -f /tmp/vibed-router-dev.tar
 
-# Static-nginx template image: the only warm-pool image values-kind.yaml
-# enables, so install-vibed needs it loaded or no claim ever binds.
-image-static-nginx:
-	podman build -t localhost/vibed-template-static-nginx:dev -f templates/static-nginx/Dockerfile .
+# Static template image (Caddy): values-kind.yaml enables its pool, so
+# install-vibed needs it loaded or no static claim ever binds.
+image-static:
+	podman build -t localhost/vibed-template-static:dev -f templates/static/Dockerfile .
 
-load-static-nginx-image: image-static-nginx
-	podman save localhost/vibed-template-static-nginx:dev -o /tmp/vibed-template-static-nginx-dev.tar
-	KIND_EXPERIMENTAL_PROVIDER=$(KIND_RUNTIME) kind load image-archive /tmp/vibed-template-static-nginx-dev.tar --name $(KIND_CLUSTER)
-	@rm -f /tmp/vibed-template-static-nginx-dev.tar
+load-static-image: image-static
+	podman save localhost/vibed-template-static:dev -o /tmp/vibed-template-static-dev.tar
+	KIND_EXPERIMENTAL_PROVIDER=$(KIND_RUNTIME) kind load image-archive /tmp/vibed-template-static-dev.tar --name $(KIND_CLUSTER)
+	@rm -f /tmp/vibed-template-static-dev.tar
 
-## Warm pools. install-vibed brings up static-nginx + node-24 + python-313 by
+## Warm pools. install-vibed brings up static + node-24 + python-313 by
 ## default (see deploy/helm/vibed/values-kind.yaml), so static, JS and Python
 ## apps all deploy out of the box. These targets re-flip a pool on if you
 ## disabled it, and are the pattern to copy for go-123 / base-al2023.
@@ -303,7 +303,7 @@ install-agent-sandbox:
 
 install-deps: install-registry install-keycloak install-agent-sandbox
 
-install-vibed: load-image load-controller-image load-router-image load-static-nginx-image load-runner-images
+install-vibed: load-image load-controller-image load-router-image load-static-image load-runner-images
 	helm upgrade --install vibed deploy/helm/vibed/ \
 		--namespace vibed-system --create-namespace \
 		-f deploy/helm/vibed/values-kind.yaml \

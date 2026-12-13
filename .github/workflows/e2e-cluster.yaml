@@ -7,7 +7,7 @@ name: E2E (cluster)
 #
 # The dev overlay (values-kind.yaml) runs sandboxes as plain pods
 # (runtime.defaultClass="" => no Kata RuntimeClass), served source store, and
-# only the lightweight static-nginx warm pool — so this needs no KVM/Kata and
+# only the lightweight static warm pool — so this needs no KVM/Kata and
 # only four images.
 
 on:
@@ -17,7 +17,7 @@ on:
       - 'cmd/**'
       - 'internal/**'
       - 'pkg/**'
-      - 'templates/static-nginx/**'
+      - 'templates/static/**'
       - 'deploy/helm/vibed/**'
       - 'test/e2e/**'
       - 'Dockerfile'
@@ -30,7 +30,7 @@ on:
       - 'cmd/**'
       - 'internal/**'
       - 'pkg/**'
-      - 'templates/static-nginx/**'
+      - 'templates/static/**'
       - 'deploy/helm/vibed/**'
       - 'test/e2e/**'
       - 'Dockerfile'
@@ -100,7 +100,7 @@ jobs:
             "vibed:Dockerfile"
             "vibed-controller:cmd/vibed-controller/Dockerfile"
             "vibed-router:cmd/vibed-router/Dockerfile"
-            "vibed-template-static-nginx:templates/static-nginx/Dockerfile"
+            "vibed-template-static:templates/static/Dockerfile"
             "vibed-runner-python:templates/python-313/Dockerfile"
             "vibed-egress-authz:cmd/vibed-egress-authz/Dockerfile"
             "vibed-egress-proxy:deploy/egress-proxy/Dockerfile"
@@ -115,7 +115,7 @@ jobs:
       - name: Load images into kind
         run: |
           set -euo pipefail
-          for name in vibed vibed-controller vibed-router vibed-template-static-nginx vibed-runner-python vibed-egress-authz vibed-egress-proxy; do
+          for name in vibed vibed-controller vibed-router vibed-template-static vibed-runner-python vibed-egress-authz vibed-egress-proxy; do
             kind load docker-image "localhost/${name}:dev" --name "${KIND_CLUSTER}"
           done
 
@@ -139,10 +139,10 @@ jobs:
             --set egressControl.engine=${{ matrix.egress }} \
             --wait --timeout 5m
 
-      - name: Wait for the static-nginx warm pool
+      - name: Wait for the static warm pool
         run: |
           for i in $(seq 1 60); do
-            ready=$(kubectl get sandboxwarmpool static-nginx -n vibed-apps \
+            ready=$(kubectl get sandboxwarmpool static -n vibed-apps \
               -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo 0)
             echo "warm pool readyReplicas=${ready:-0}"
             [ "${ready:-0}" -ge 1 ] && exit 0
@@ -252,7 +252,7 @@ jobs:
             "vibed:Dockerfile"
             "vibed-controller:cmd/vibed-controller/Dockerfile"
             "vibed-router:cmd/vibed-router/Dockerfile"
-            "vibed-template-static-nginx:templates/static-nginx/Dockerfile"
+            "vibed-template-static:templates/static/Dockerfile"
           )
           for b in "${builds[@]}"; do
             name="${b%%:*}"; dockerfile="${b#*:}"
@@ -273,6 +273,8 @@ jobs:
           kubectl get deploy -n vibed-system -o wide
 
       - name: Wait for the static-nginx warm pool
+        # The previous release still calls the static pool static-nginx; the
+        # upgrade renames it to static (apps keep their claimed sandboxes).
         run: |
           for i in $(seq 1 100); do
             ready=$(kubectl get sandboxwarmpool static-nginx -n vibed-apps \

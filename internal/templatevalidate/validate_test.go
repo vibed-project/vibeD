@@ -36,7 +36,9 @@ func TestEvaluate(t *testing.T) {
 		wantValid bool
 	}{
 		{"node ok", "node-24", ok("node", "v24.1.0"), nil, true},
-		{"static ok", "static-nginx", ok("static", "nginx/1.27"), nil, true},
+		{"static ok", "static", ok("static", "v2.11.9"), nil, true},
+		{"static wrong language", "static", ok("node", "v24"), nil, false},
+		{"deprecated static-nginx slot", "static-nginx", ok("static", "nginx/1.27"), nil, true},
 		{"custom slot (no lang assertion)", "node-24-fips", ok("node", "v24"), nil, true},
 		{"wrong language", "node-24", ok("python", "3.13"), nil, false},
 		{"runtime probe failed", "node-24", &runneragent.InfoResponse{Language: "node", AgentContract: runneragent.AgentContract, RuntimeProbe: "node --version", RuntimeProbeOK: false, RuntimeProbeOutput: "not found"}, nil, false},
@@ -208,21 +210,21 @@ func TestValidateAllAgentStartGrace(t *testing.T) {
 	objs := []client.Object{
 		sandboxTemplate("node-24", "ghcr.io/x/node:1"),
 		sandboxTemplate("python-313", "ghcr.io/x/py:1"),
-		sandboxTemplate("static-nginx", "ghcr.io/x/static:1"),
+		sandboxTemplate("static", "ghcr.io/x/static:1"),
 		// node-24: only pod became Ready 5s ago and its agent isn't up yet.
 		readyAt("node-24-a", "node-24", "10.0.0.1", fixedNow.Add(-5*time.Second)),
 		// python-313: only pod has been Ready for 5 minutes and never answers.
 		readyAt("python-313-a", "python-313", "10.0.0.2", fixedNow.Add(-5*time.Minute)),
-		// static-nginx: one fresh pod not answering, one older pod answering.
-		readyAt("static-nginx-a", "static-nginx", "10.0.0.3", fixedNow.Add(-2*time.Second)),
-		readyAt("static-nginx-b", "static-nginx", "10.0.0.4", fixedNow.Add(-10*time.Minute)),
+		// static: one fresh pod not answering, one older pod answering.
+		readyAt("static-a", "static", "10.0.0.3", fixedNow.Add(-2*time.Second)),
+		readyAt("static-b", "static", "10.0.0.4", fixedNow.Add(-10*time.Minute)),
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	v := &Validator{
 		Client:    c,
 		Namespace: "vibed-apps",
 		Now:       func() time.Time { return fixedNow },
-		Probe:     fakeProbe{"10.0.0.4": ok("static", "nginx")}, // others: unreachable
+		Probe:     fakeProbe{"10.0.0.4": ok("static", "v2.11.9")}, // others: unreachable
 	}
 
 	results, err := v.ValidateAll(context.Background())
@@ -239,7 +241,7 @@ func TestValidateAllAgentStartGrace(t *testing.T) {
 	if r := got["python-313"]; r.Valid || r.Pending || r.Reason == "" {
 		t.Errorf("python-313 (agent never answers, pod Ready 5m): want invalid with reason, got %+v", r)
 	}
-	if r := got["static-nginx"]; !r.Valid {
-		t.Errorf("static-nginx (one pod answers): want valid, got %+v", r)
+	if r := got["static"]; !r.Valid {
+		t.Errorf("static (one pod answers): want valid, got %+v", r)
 	}
 }

@@ -146,7 +146,7 @@ func TestBackendLaneMappingServesPlugin(t *testing.T) {
 
 func TestBackendOtherLaneUnaffected(t *testing.T) {
 	app := validApp("fast-static")
-	app.Spec.Runtime = vibedv1.Runtime{Lane: vibedv1.LaneFast, Template: "static-nginx"}
+	app.Spec.Runtime = vibedv1.Runtime{Lane: vibedv1.LaneFast, Template: "static"}
 	r := newReconciler(t, app, func(r *Reconciler) {
 		r.Backends = map[string]Backend{"fake": &fakeBackend{}}
 		r.LaneBackends = map[vibedv1.Lane]string{vibedv1.LaneGeneral: "fake"}

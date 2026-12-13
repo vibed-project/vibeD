@@ -8,6 +8,9 @@ These mirror templates/<name>/template.yaml but are values-driven so image
 refs / pool sizes / the RuntimeClass are environment-configurable.
 */ -}}
 {{- $root := . }}
+{{- if hasKey .Values.warmPools "static-nginx" }}
+{{- fail "warmPools.static-nginx was renamed to warmPools.static (static sites are now served by Caddy, image ghcr.io/vibed-project/vibed-template-static). Move your static-nginx overrides to warmPools.static and remove the static-nginx key. Apps that name the static-nginx template keep working: vibeD resolves it to static." }}
+{{- end }}
 {{- $jwt := eq ($root.Values.agentAuth.mode | default "jwt") "jwt" }}
 {{- if $root.Values.warmPoolsEnabled }}
 {{- range $name, $cfg := .Values.warmPools }}

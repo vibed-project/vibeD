@@ -11,7 +11,7 @@ service, the classifier, the `vibed-controller` reconciler, and `vibed-router`
 binding and the vibed-agent probe are simulated by the controller's `Dummy*`
 implementations.
 
-It deploys one fixture per classifier destination (static-nginx, node-24,
+It deploys one fixture per classifier destination (static, node-24,
 python-313, go-123, base-al2023, workerd) and drives each all the way to a
 programmed Caddy route, then tears it down — the closest thing to refactor.md
 §10.2 ("deploy each fixture, assert a route") that runs **without a cluster,

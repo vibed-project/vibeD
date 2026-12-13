@@ -170,7 +170,7 @@ func TestSlicePerTemplate(t *testing.T) {
 		wantLane     vibedv1.Lane
 		fastLane     bool // routes via workerd (host:port upstream) vs sandbox pod (podIP:8080)
 	}{
-		{"static", map[string]string{"index.html": "<h1>hi</h1>"}, "static-nginx", vibedv1.LaneFast, false},
+		{"static", map[string]string{"index.html": "<h1>hi</h1>"}, "static", vibedv1.LaneFast, false},
 		{"node", map[string]string{"package.json": `{"dependencies":{"express":"^4"}}`, "index.js": "x"}, "node-24", vibedv1.LaneGeneral, false},
 		{"python", map[string]string{"requirements.txt": "flask", "app.py": "x"}, "python-313", vibedv1.LaneGeneral, false},
 		{"goapp", map[string]string{"go.mod": "module x\ngo 1.23\n", "main.go": "package main"}, "go-123", vibedv1.LaneGeneral, false},

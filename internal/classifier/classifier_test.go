@@ -72,7 +72,7 @@ func TestNineRules(t *testing.T) {
 			},
 			wantRule: RuleStaticOnly,
 			wantLane: vibedv1.LaneFast,
-			wantTpl:  TemplateStaticNginx,
+			wantTpl:  "static", // literal: the name is API (warm pool, spec.runtime.template)
 		},
 		{
 			name: "rule 2: SPA with build script + vite dep",
@@ -86,7 +86,7 @@ func TestNineRules(t *testing.T) {
 			},
 			wantRule: RuleBrowserBundle,
 			wantLane: vibedv1.LaneFast,
-			wantTpl:  TemplateStaticNginx,
+			wantTpl:  "static",
 		},
 		{
 			name: "rule 3: wrangler.toml → workerd",
@@ -307,8 +307,8 @@ func TestMacOSMetadataIgnored(t *testing.T) {
 		".DS_Store":             "\x00\x00\x00\x01",
 		"__MACOSX/._index.html": "\x00\x05\x16\x07",
 	})
-	if d.Lane != vibedv1.LaneFast || d.Template != TemplateStaticNginx {
-		t.Errorf("macOS-cruft static site classified as {lane=%s tpl=%s}, want {fast static-nginx}", d.Lane, d.Template)
+	if d.Lane != vibedv1.LaneFast || d.Template != TemplateStatic {
+		t.Errorf("macOS-cruft static site classified as {lane=%s tpl=%s}, want {fast static}", d.Lane, d.Template)
 	}
 	if d.Rule != RuleStaticOnly {
 		t.Errorf("rule = %d, want %d (static-only); macOS metadata must not invalidate rule 1", d.Rule, RuleStaticOnly)

@@ -60,7 +60,7 @@ Pass Tilt arguments through `stack.sh`, or run Tilt directly:
 
 ```sh
 testbed/stack/stack.sh up -- --prebuilt routed,mindd,hived   # released images, skip those builds
-testbed/stack/stack.sh up -- --pools static-nginx            # fewer warm pools, faster start
+testbed/stack/stack.sh up -- --pools static                  # fewer warm pools, faster start
 testbed/stack/stack.sh up -- --parallel 2                    # two builds at once (needs a roomy podman machine)
 tilt up -f testbed/stack/Tiltfile vibed routed               # only some services (deps come along)
 ```
@@ -90,7 +90,7 @@ It takes about a minute. Each step is also its own button under `demo-steps`:
 3. **hiveD** applies a Colony, an Agent and an AgentVersion like Kubernetes
    manifests and starts a Run.
 4. **vibeD** turns the results into a web page and deploys it: classified as
-   static, a warm `static-nginx` sandbox is claimed, the source injected and
+   static, a warm `static` sandbox is claimed, the source injected and
    Caddy routes `http://<label>.localhost` to it. Open the printed URL.
 
 Running it again redeploys the same app with fresh results. `demo-reset`

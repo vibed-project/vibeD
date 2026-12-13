@@ -88,10 +88,10 @@ Now a container escape lands the attacker in a **throwaway guest kernel inside a
 |---|---|---|---|---|
 | **runc** (default) | shared host kernel | namespaces, cgroups, seccomp | ~none | Kind/dev only (`runtime.defaultClass=""`) |
 | gVisor | user-space kernel (Sentry) | syscall interception | low–med | not used |
-| **Kata** (QEMU/FC/CLH) | dedicated guest kernel per pod | **hypervisor / VM** | med | **all warm-pool sandboxes** in prod (general lane + `static-nginx`) |
+| **Kata** (QEMU/FC/CLH) | dedicated guest kernel per pod | **hypervisor / VM** | med | **all warm-pool sandboxes** in prod (general lane + `static`) |
 | VM per tenant | dedicated kernel + full OS | hypervisor | high | not vibeD's model |
 
-The general lane runs whatever the user uploaded, so it **always** gets the VM boundary. The `static-nginx` fast-lane pool is a warm-pool sandbox too, so in the shipped chart it inherits the same Kata RuntimeClass, cheap defense-in-depth for user-supplied assets. The one fast path that never uses a microVM is **`workerd`**: user code there is confined to a **V8 isolate** by the workerd runtime rather than to a pod, so it isn't a SandboxWarmPool at all.
+The general lane runs whatever the user uploaded, so it **always** gets the VM boundary. The `static` fast-lane pool is a warm-pool sandbox too, so in the shipped chart it inherits the same Kata RuntimeClass, cheap defense-in-depth for user-supplied assets. The one fast path that never uses a microVM is **`workerd`**: user code there is confined to a **V8 isolate** by the workerd runtime rather than to a pod, so it isn't a SandboxWarmPool at all.
 
 ### Hardware requirement: `/dev/kvm`
 
@@ -127,7 +127,7 @@ spec:
       containers: [ ... ]             #   omitted entirely when defaultClass is ""
 ```
 
-The Helm chart sets `runtimeClassName` on **every warm-pool pod** (all five pools, the four general-lane templates *and* `static-nginx`) from `runtime.defaultClass`. So:
+The Helm chart sets `runtimeClassName` on **every warm-pool pod** (all five pools, the four general-lane templates *and* `static`) from `runtime.defaultClass`. So:
 
 - `runtime.defaultClass: kata-qemu` (or `kata-fc`) → general-lane sandboxes are microVMs.
 - `runtime.defaultClass: ""` → the field is omitted, pods schedule under the cluster default (**runc, no VM isolation**). This is the **Kind/dev default** (`values-kind.yaml`) because Kind nodes have no `/dev/kvm`. **Never run production this way.**
