@@ -36,13 +36,26 @@ storage:
   tarball:
     backend: "s3"
     s3:
-      endpoint: ""        # empty for AWS S3; set for MinIO
+      endpoint: ""        # empty for AWS S3; set for any S3-compatible service
       bucket: "vibed-sources"
-      region: "us-east-1"
+      region: "us-east-1" # optional; defaults to us-east-1
+      usePathStyle: null  # optional; defaults to true when endpoint is set
       presignTTL: "15m"
 ```
 
-Credentials come from the standard AWS SDK chain: `AWS_*` environment variables, shared config files, web identity (IRSA), or an ECS/EC2 instance role. Static `accessKey`/`secretKey` in the vibeD config take precedence when set. With the Helm chart, use one of:
+### S3-compatible services
+
+The `s3` backend works with any service that implements the S3 API with SigV4 signing, for example Ceph RGW, SeaweedFS, Garage, VersityGW, Zenko CloudServer, MinIO, Cloudflare R2, Backblaze B2, Wasabi, Hetzner or OVH Object Storage, and Google Cloud Storage's XML API. vibeD only uses `PutObject`, `DeleteObject` and pre-signed `GetObject` URLs, and keeps to the parts of the API every implementation supports:
+
+- **Plain signed uploads:** each upload is a single `PUT` with a `Content-Length` and a signed SHA-256 payload hash. vibeD turns off the AWS SDK's default CRC32 checksum headers and `aws-chunked` uploads, which many non-AWS services reject.
+- **Addressing:** with an `endpoint`, objects are addressed path-style (`<endpoint>/<bucket>/<key>`). Set `usePathStyle: false` for a service that only takes virtual-hosted addresses (`<bucket>.<endpoint>/<key>`).
+- **Region:** SigV4 always signs for a region. Leave `region` empty for `us-east-1`, which most services accept, or set what your service expects (R2 takes `auto`).
+
+The agent downloads the source from the pre-signed URL, so the `endpoint` must be reachable from the sandboxes, and its host has to be in the egress `systemHosts` when egress control is on.
+
+The tarball store is tested against SeaweedFS and VersityGW in CI.
+
+Credentials come from the standard AWS SDK chain, which S3-compatible services use too (their access key and secret go in the same `AWS_*` variables): `AWS_*` environment variables, shared config files, web identity (IRSA), or an ECS/EC2 instance role. Static `accessKey`/`secretKey` in the vibeD config take precedence when set. With the Helm chart, use one of:
 
 - **A Secret:** set `config.storage.tarball.s3.credentialsSecret` to the name of a Secret with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The chart loads it into both the API server and the controller.
 - **A role (IRSA / workload identity):** annotate both ServiceAccounts with `serviceAccount.annotations` and `controller.serviceAccount.annotations`, for example `eks.amazonaws.com/role-arn`.

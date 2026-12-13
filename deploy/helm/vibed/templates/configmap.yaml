@@ -73,6 +73,11 @@ data:
           endpoint: {{ .s3.endpoint | default "" | quote }}
           bucket: {{ .s3.bucket | default "" | quote }}
           region: {{ .s3.region | default "" | quote }}
+          {{- if hasKey .s3 "usePathStyle" }}
+          {{- if not (kindIs "invalid" .s3.usePathStyle) }}
+          usePathStyle: {{ .s3.usePathStyle }}
+          {{- end }}
+          {{- end }}
           presignTTL: {{ .s3.presignTTL | default "15m" | quote }}
       {{- end }}
     registry:

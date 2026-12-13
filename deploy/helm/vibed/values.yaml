@@ -419,7 +419,11 @@ config:
       s3:
         endpoint: ""
         bucket: ""
-        region: ""
+        region: ""          # empty -> us-east-1 (what most S3-compatible services accept)
+        # -- Address objects as <endpoint>/<bucket>/<key>. Unset (null): on
+        #    when endpoint is set, off for AWS. Set false for a service that
+        #    only supports virtual-hosted addressing.
+        usePathStyle: null
         presignTTL: "15m"
         # -- Name of a Secret holding AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
         #    (optionally AWS_SESSION_TOKEN). Loaded as env vars into the API

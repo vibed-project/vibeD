@@ -79,6 +79,55 @@ jobs:
         # -race requires cgo; default Ubuntu runners have it.
         run: go test -race -count=1 -short ./internal/... ./pkg/...
 
+  # The s3 tarball backend must work with any S3-compatible service, not just
+  # AWS. Round-trips a source (upload, pre-signed GET, delete) against two
+  # independent S3 implementations over plain HTTP with SigV4 auth.
+  s3-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: seaweedfs
+            port: 8333
+            run: >-
+              docker run -d --name s3 -p 8333:8333
+              -v ${{ github.workspace }}/.github/s3compat/seaweedfs.json:/etc/s3.json:ro
+              docker.io/chrislusf/seaweedfs:4.57 server -s3 -s3.config=/etc/s3.json
+          - name: versitygw
+            port: 7070
+            run: >-
+              docker run -d --name s3 -p 7070:7070
+              -e ROOT_ACCESS_KEY=vibedtest -e ROOT_SECRET_KEY=vibedtest123
+              docker.io/versity/versitygw:v1.12.0 --port :7070 posix /tmp
+    name: s3-compat (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+
+      - name: Start ${{ matrix.name }}
+        run: |
+          ${{ matrix.run }}
+          for i in $(seq 60); do
+            curl -s -o /dev/null "http://127.0.0.1:${{ matrix.port }}/" && exit 0
+            sleep 1
+          done
+          docker logs s3; exit 1
+
+      - name: Round-trip a source
+        env:
+          VIBED_S3_ENDPOINT: http://127.0.0.1:${{ matrix.port }}
+          VIBED_S3_BUCKET: vibed-compat
+          VIBED_S3_ACCESS_KEY: vibedtest
+          VIBED_S3_SECRET_KEY: vibedtest123
+          VIBED_S3_CREATE_BUCKET: "1"
+        run: go test -tags s3compat -count=1 -v -run TestS3Compat ./internal/tarball/
+
   # Module boundary: this module must stay self-contained (no dependency on a
   # sibling github.com/vibed-project module). Pure static check — no Go/Node
   # toolchain needed — so it runs fast and in parallel.

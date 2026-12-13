@@ -217,3 +217,13 @@ func TestS3CredentialsWiring(t *testing.T) {
 		t.Error("default render must not reference S3 credentials or annotations")
 	}
 }
+
+// TestS3UsePathStyleRendering: usePathStyle is left out unless set, so the
+// binary's default (path-style for a custom endpoint) applies; an explicit
+// false must reach the config for virtual-hosted-only services.
+func TestS3UsePathStyleRendering(t *testing.T) {
+	if strings.Contains(helmTemplate(t), "usePathStyle") {
+		t.Error("default render sets usePathStyle; it must be left to the binary's default")
+	}
+	containsAll(t, "explicit false", helmTemplate(t, "config.storage.tarball.s3.usePathStyle=false"), "usePathStyle: false")
+}

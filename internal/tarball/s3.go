@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -56,9 +57,22 @@ func loadAWSConfig(ctx context.Context, cfg config.S3TarballConfig) (aws.Config,
 		opts = append(opts, awsconfig.WithCredentialsProvider(
 			credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, "")))
 	}
+	// Only send and verify checksums where the S3 API requires them. Since
+	// s3 v1.73 the SDK adds CRC32 checksum headers or aws-chunked trailers to
+	// every upload by default, which many S3-compatible services (Ceph RGW,
+	// GCS, Backblaze B2, Garage, older MinIO) reject.
+	opts = append(opts,
+		awsconfig.WithRequestChecksumCalculation(aws.RequestChecksumCalculationWhenRequired),
+		awsconfig.WithResponseChecksumValidation(aws.ResponseChecksumValidationWhenRequired),
+	)
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
 		return aws.Config{}, fmt.Errorf("tarball s3: load AWS config: %w", err)
+	}
+	// SigV4 always signs for a region. S3-compatible services accept
+	// us-east-1 (R2 also takes "auto"), and so does AWS's global endpoint.
+	if awsCfg.Region == "" {
+		awsCfg.Region = "us-east-1"
 	}
 	return awsCfg, nil
 }
@@ -83,11 +97,9 @@ func newS3Store(cfg config.S3TarballConfig) (*s3Store, error) {
 
 	client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
 		if cfg.Endpoint != "" {
-			// MinIO / non-AWS: explicit endpoint + path-style addressing
-			// (MinIO doesn't do virtual-hosted-style buckets by default).
 			o.BaseEndpoint = aws.String(cfg.Endpoint)
-			o.UsePathStyle = true
 		}
+		o.UsePathStyle = usePathStyle(cfg)
 	})
 
 	return &s3Store{
@@ -98,21 +110,75 @@ func newS3Store(cfg config.S3TarballConfig) (*s3Store, error) {
 	}, nil
 }
 
+// usePathStyle: the configured value, else path-style for any custom
+// endpoint and virtual-hosted for AWS.
+func usePathStyle(cfg config.S3TarballConfig) bool {
+	if cfg.UsePathStyle != nil {
+		return *cfg.UsePathStyle
+	}
+	return cfg.Endpoint != ""
+}
+
 func (s *s3Store) Put(ctx context.Context, id string, r io.Reader) (string, error) {
 	if id == "" {
 		return "", fmt.Errorf("tarball s3: id is empty")
 	}
+	// Upload a seekable body with a known length: the SDK then signs the
+	// payload hash in a plain PUT. An unseekable stream would need
+	// aws-chunked encoding, which S3-compatible services often don't speak
+	// (and which the SDK refuses over plain HTTP).
+	body, size, cleanup, err := seekableBody(r)
+	if err != nil {
+		return "", fmt.Errorf("tarball s3: buffer source: %w", err)
+	}
+	defer cleanup()
 	key := objectName(id)
 	if _, err := s.client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:      aws.String(s.bucket),
-		Key:         aws.String(key),
-		Body:        r,
-		ContentType: aws.String("application/gzip"),
+		Bucket:        aws.String(s.bucket),
+		Key:           aws.String(key),
+		Body:          body,
+		ContentLength: aws.Int64(size),
+		ContentType:   aws.String("application/gzip"),
 	}); err != nil {
 		return "", fmt.Errorf("tarball s3: put %s: %w", key, err)
 	}
 
 	return s3Scheme + s.bucket + "/" + key, nil
+}
+
+// seekableBody returns r as an io.ReadSeeker positioned at its start, with
+// the number of bytes left to read. A reader that can't seek is spooled to a
+// temp file first; cleanup removes it.
+func seekableBody(r io.Reader) (io.ReadSeeker, int64, func(), error) {
+	noop := func() {}
+	if rs, ok := r.(io.ReadSeeker); ok {
+		cur, err := rs.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return nil, 0, noop, err
+		}
+		end, err := rs.Seek(0, io.SeekEnd)
+		if err != nil {
+			return nil, 0, noop, err
+		}
+		if _, err := rs.Seek(cur, io.SeekStart); err != nil {
+			return nil, 0, noop, err
+		}
+		return rs, end - cur, noop, nil
+	}
+	f, err := os.CreateTemp("", "vibed-s3-put-*")
+	if err != nil {
+		return nil, 0, noop, err
+	}
+	cleanup := func() { _ = f.Close(); _ = os.Remove(f.Name()) }
+	n, err := io.Copy(f, r)
+	if err == nil {
+		_, err = f.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		cleanup()
+		return nil, 0, noop, err
+	}
+	return f, n, cleanup, nil
 }
 
 // FetchURL pre-signs a GET for ref, valid for presignTTL from now. ref is

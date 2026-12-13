@@ -217,12 +217,18 @@ type ServedTarballConfig struct {
 }
 
 type S3TarballConfig struct {
-	Endpoint   string `yaml:"endpoint"` // empty for AWS; set for MinIO
-	Bucket     string `yaml:"bucket"`
-	Region     string `yaml:"region"`
-	AccessKey  string `yaml:"accessKey"`
-	SecretKey  string `yaml:"secretKey"`
-	PresignTTL string `yaml:"presignTTL"` // GET URL validity (default "15m")
+	// Endpoint of an S3-compatible service (MinIO, Ceph RGW, Garage,
+	// SeaweedFS, Cloudflare R2, ...). Empty means AWS S3.
+	Endpoint string `yaml:"endpoint"`
+	// UsePathStyle addresses objects as <endpoint>/<bucket>/<key> instead of
+	// <bucket>.<endpoint>/<key>. Unset means: path-style when Endpoint is set
+	// (what most S3-compatible services expect), virtual-hosted on AWS.
+	UsePathStyle *bool  `yaml:"usePathStyle"`
+	Bucket       string `yaml:"bucket"`
+	Region       string `yaml:"region"`
+	AccessKey    string `yaml:"accessKey"`
+	SecretKey    string `yaml:"secretKey"`
+	PresignTTL   string `yaml:"presignTTL"` // GET URL validity (default "15m")
 }
 
 type RegistryConfig struct {
