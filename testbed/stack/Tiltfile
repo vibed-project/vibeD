@@ -7,6 +7,7 @@
 #   routeD  model-routing decision layer, inline mode in front of a mock gateway
 #   mindD   agent memory (kv / episodic / artifact / lease), in-memory backends
 #   hiveD   agent control plane (Keeper + Postgres), API only, no executor
+#   StewarD the user's profile, consent and access ledger for agents, local mode
 #
 # Quick start, from the vibeD repo root (details: testbed/stack/README.md):
 #
@@ -40,29 +41,32 @@ ROUTED_PORT = 8801
 MOCKGW_PORT = 8802
 HIVED_PORT = 8803
 MINDD_PORT = 8804
+STEWARD_PORT = 8805
 
 ALL_POOLS = ['static-nginx', 'node-24', 'python-313']
 PREBUILT_TAGS = {
     'routed': 'v0.1.6',
-    'mindd': 'v0.2.0',
-    'hived': 'latest',   # main: v0.1.0 predates insecure dev auth
+    'mindd': 'v0.3.0',
+    'hived': 'v0.3.0',
 }
+# StewarD has no released image yet, so it always builds from its checkout.
 
 # Source checkouts. This file lives in vibeD/testbed/stack; the sibling
 # projects are expected next to the vibeD checkout (vibeD-project/{vibeD,
-# routeD,mindD,hiveD}), or wherever STACK_SRC points, like
+# routeD,mindD,hiveD,StewarD}), or wherever STACK_SRC points, like
 # docs/scripts/sync-stack-docs.sh.
 VIBED = os.path.abspath('../..')
 SRC = os.getenv('STACK_SRC', '') or os.path.dirname(VIBED)
 ROUTED = os.path.join(SRC, 'routeD')
 MINDD = os.path.join(SRC, 'mindD')
 HIVED = os.path.join(SRC, 'hiveD')
-for repo in [ROUTED, MINDD, HIVED]:
+STEWARD = os.path.join(SRC, 'StewarD')
+for repo in [ROUTED, MINDD, HIVED, STEWARD]:
     if not os.path.exists(repo):
         fail(('%s not found. Clone it next to vibeD:\n  git clone https://github.com/vibed-project/%s.git %s\n' +
               'or set STACK_SRC to the directory holding your checkouts.') % (repo, os.path.basename(repo), repo))
 # Tilt resolves ignore globs against this directory, so anchor them per repo.
-TEST_GO = [os.path.join(r, '**/*_test.go') for r in [VIBED, MINDD, HIVED]]
+TEST_GO = [os.path.join(r, '**/*_test.go') for r in [VIBED, MINDD, HIVED, STEWARD]]
 
 config.define_string_list('to-run', args=True)
 config.define_string_list('prebuilt', usage='projects to run from released ghcr images instead of building: ' + ', '.join(PREBUILT_TAGS.keys()))
@@ -70,11 +74,18 @@ config.define_string_list('pools', usage='vibeD warm pools to build and run (def
 config.define_string('parallel', usage='image builds to run at once (default 1)')
 cfg = config.parse()
 
-prebuilt = cfg.get('prebuilt', [])
+def split_list(values):
+    # Accept both `--prebuilt a,b` (as documented) and `--prebuilt a --prebuilt b`.
+    out = []
+    for v in values:
+        out += [x.strip() for x in v.split(',') if x.strip()]
+    return out
+
+prebuilt = split_list(cfg.get('prebuilt', []))
 for p in prebuilt:
     if p not in PREBUILT_TAGS:
         fail('--prebuilt: unknown project %r (known: %s)' % (p, ', '.join(PREBUILT_TAGS.keys())))
-pools = cfg.get('pools', ALL_POOLS)
+pools = split_list(cfg.get('pools', ALL_POOLS))
 for p in pools:
     if p not in ALL_POOLS:
         fail('--pools: unknown pool %r (known: %s)' % (p, ', '.join(ALL_POOLS)))
@@ -274,6 +285,18 @@ k8s_resource('hived-keeper', resource_deps=['hived-postgres'],
              links=[link('http://localhost:%d/healthz' % HIVED_PORT, 'healthz')])
 
 # ----------------------------------------------------------------------------
+# StewarD (local mode: one user, SQLite in an emptyDir; see k8s/steward.yaml)
+# ----------------------------------------------------------------------------
+
+kind_image('localhost/stewardd', STEWARD, STEWARD + '/Containerfile',
+           deps=[STEWARD + '/cmd', STEWARD + '/internal', STEWARD + '/go.mod', STEWARD + '/go.sum', STEWARD + '/Containerfile'],
+           ignore=TEST_GO)
+k8s_yaml('k8s/steward.yaml')
+k8s_resource('steward', objects=['steward:namespace'],
+             port_forwards=['%d:7474' % STEWARD_PORT], labels=['steward'],
+             links=[link('http://localhost:%d/readyz' % STEWARD_PORT, 'readyz')])
+
+# ----------------------------------------------------------------------------
 # Demo: manual buttons in the Tilt UI ("demo" label), or `make stack-demo`.
 # Each step can run on its own; "demo" runs the whole tour and publishes a
 # report page through vibeD.
@@ -285,6 +308,7 @@ DEMO_ENV = {
     'ROUTED_URL': 'http://localhost:%d' % ROUTED_PORT,
     'MOCKGW_URL': 'http://localhost:%d' % MOCKGW_PORT,
     'HIVED_URL': 'http://localhost:%d' % HIVED_PORT,
+    'STEWARD_URL': 'http://localhost:%d' % STEWARD_PORT,
 }
 
 def demo_step(name, script, deps, label='demo'):
@@ -298,9 +322,10 @@ def demo_step(name, script, deps, label='demo'):
         labels=[label],
     )
 
-demo_step('demo', 'run.sh', ['vibed', 'routed', 'mindd', 'hived-keeper'])
+demo_step('demo', 'run.sh', ['vibed', 'routed', 'mindd', 'hived-keeper', 'steward'])
 demo_step('demo-routed', 'routed.sh', ['routed'], 'demo-steps')
 demo_step('demo-mindd', 'mindd.sh', ['mindd'], 'demo-steps')
 demo_step('demo-hived', 'hived.sh', ['hived-keeper'], 'demo-steps')
+demo_step('demo-steward', 'steward.sh', ['steward'], 'demo-steps')
 demo_step('demo-vibed', 'vibed.sh', ['vibed'], 'demo-steps')
 demo_step('demo-reset', 'reset.sh', [], 'demo-steps')

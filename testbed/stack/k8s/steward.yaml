@@ -1,0 +1,60 @@
+# StewarD for the local stack: one stewardd in local mode (one user, SQLite).
+#
+# StewarD's Helm chart (StewarD/deploy/helm/steward) deploys shared mode only,
+# which needs Postgres and an OIDC provider. The demo is about one user and
+# their agents, which is local mode: an admin token for the user, client keys
+# for agents, a SQLite file. So this is a small manifest instead of the chart.
+#
+# Local mode listens on loopback only (it refuses any other address), so:
+#   - Tilt's port-forward reaches it (kubectl port-forward dials the pod's
+#     own 127.0.0.1), as http://localhost:8805;
+#   - nothing else in the cluster can, and kubelet HTTP probes can't either,
+#     hence no probes; demo/steward.sh waits for /readyz through the forward.
+# The database lives in an emptyDir: a pod restart starts from scratch, like
+# mindD's in-memory backends.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: steward
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: steward
+  namespace: steward
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: steward }
+  template:
+    metadata:
+      labels: { app: steward }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: stewardd
+          image: localhost/stewardd
+          imagePullPolicy: IfNotPresent
+          # The CLI in demo/steward.sh (`kubectl exec ... stewardd ...`) uses
+          # the same --db, so it sees the server's data and admin token.
+          args: ["serve", "--db", "/data/steward/steward.db", "--addr", "127.0.0.1:7474"]
+          env:
+            - { name: HOME, value: /data }
+          ports:
+            - { containerPort: 7474, name: http }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          emptyDir: {}

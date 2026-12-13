@@ -62,7 +62,7 @@ case "${1:-}" in
     exec demo/run.sh
     ;;
   status)
-    for ns in vibed-system vibed-apps agent-sandbox-system routed mindd hived; do
+    for ns in vibed-system vibed-apps agent-sandbox-system routed mindd hived steward; do
       echo "== $ns"; kubectl --context "$CONTEXT" -n "$ns" get pods 2>/dev/null || true
     done
     ;;

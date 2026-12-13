@@ -15,7 +15,7 @@ rm -rf "$site"; mkdir -p "$site"
 # ---- build the page ---------------------------------------------------------
 row() { printf '<tr>'; for c in "$@"; do printf '<td>%s</td>' "$(printf '%s' "$c" | html_escape)"; done; printf '</tr>\n'; }
 
-routed_rows="" mindd_rows="" hived_pre=""
+routed_rows="" mindd_rows="" hived_pre="" steward_rows="" steward_ledger=""
 if [[ -s "$RESULTS/routed.tsv" ]]; then
   while IFS=$'\t' read -r title header outcome tier received reason; do
     routed_rows+=$(row "$title" "$header" "$outcome" "$tier" "$received" "$reason")
@@ -27,6 +27,12 @@ if [[ -s "$RESULTS/mindd.tsv" ]]; then
   done <"$RESULTS/mindd.tsv"
 fi
 [[ -s "$RESULTS/hived.txt" ]] && hived_pre=$(html_escape <"$RESULTS/hived.txt")
+if [[ -s "$RESULTS/steward.tsv" ]]; then
+  while IFS=$'\t' read -r what verdict detail; do
+    steward_rows+=$(row "$what" "$verdict" "$detail")
+  done <"$RESULTS/steward.tsv"
+fi
+[[ -s "$RESULTS/steward-ledger.txt" ]] && steward_ledger=$(sed 's/^  //' "$RESULTS/steward-ledger.txt" | html_escape)
 
 missing='<p class="missing">Not run yet. Trigger this step in the Tilt UI, or run <code>make stack-demo</code>.</p>'
 section_table() { # rows, header cells...
@@ -51,18 +57,20 @@ cat >"$site/index.html" <<EOF
   main { max-width:1100px; margin:0 auto; padding:40px 20px 80px; }
   h1 { font-size:30px; margin:0 0 4px; }
   .sub { color:var(--dim); margin:0 0 28px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-bottom:28px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:28px; }
   .tile { background:var(--card); border-radius:10px; padding:14px 16px; }
   .tile b { color:var(--acc); }
   .tile p { margin:4px 0 0; color:var(--dim); font-size:13px; }
   section { background:var(--card); border-radius:12px; padding:20px 22px; margin-bottom:18px; }
   h2 { margin:0 0 4px; font-size:20px; }
+  h3 { margin:18px 0 6px; font-size:15px; color:var(--dim); }
   section > p { color:var(--dim); margin:0 0 14px; }
   table { width:100%; border-collapse:collapse; font-size:13.5px; }
   th, td { text-align:left; padding:7px 8px; border-bottom:1px solid color-mix(in srgb, var(--dim) 25%, transparent); vertical-align:top; }
   th { color:var(--dim); font-weight:600; }
   pre { white-space:pre-wrap; font-size:12.5px; margin:0; color:var(--fg); }
   code { font-size:13px; }
+  pre.table { white-space:pre; overflow-x:auto; }
   .missing { color:var(--dim); font-style:italic; }
   footer { color:var(--dim); font-size:13px; margin-top:24px; }
 </style>
@@ -76,6 +84,7 @@ cat >"$site/index.html" <<EOF
   <div class="tile"><b>routeD</b><p>Decides which model tier serves a request: security and sovereignty first, then cost.</p></div>
   <div class="tile"><b>mindD</b><p>Agent memory behind signed capability tokens, isolated per tenant.</p></div>
   <div class="tile"><b>hiveD</b><p>Control plane for agents: Colonies, Agents, versions and Runs.</p></div>
+  <div class="tile"><b>StewarD</b><p>The user's own profile: agents read only what the user granted, and every read is on a ledger.</p></div>
 </div>
 
 <section>
@@ -94,6 +103,13 @@ cat >"$site/index.html" <<EOF
   <h2>hiveD: declarative agents</h2>
   <p>Colony, Agent and AgentVersion applied like Kubernetes manifests, then a Run started.</p>
   $( [[ -n "$hived_pre" ]] && printf '<pre>%s</pre>' "$hived_pre" || printf '%s' "$missing" )
+</section>
+
+<section>
+  <h2>StewarD: the user decides what an agent reads</h2>
+  <p>Agent <code>report-writer</code> calls StewarD over MCP. It may read style and context (boundaries always), never restricted entries; every read and refusal lands on a hash-chained ledger.</p>
+  $(section_table "$steward_rows" Attempt Result Detail)
+  $( [[ -n "$steward_ledger" ]] && printf '<h3>Ledger</h3><pre class="table">%s</pre>' "$steward_ledger" )
 </section>
 
 <footer>Redeploy with fresh results: run the demo again. Tear down: <code>make stack-down</code>.</footer>

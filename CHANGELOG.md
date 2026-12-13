@@ -6,6 +6,16 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+- Local stack (`testbed/stack`, `make stack-up`): StewarD joins the stack
+  and the demo. It is built from a StewarD checkout next to vibeD, runs in
+  local mode on port 8805, and a new `demo-steward` step shows a narrow
+  grant over MCP, a refused read, a suggestion that waits for the user and
+  a verified ledger; the demo's results page has a StewarD section. The
+  hiveD step now shows the Run's (empty) event log and reads the Run over
+  the Keeper's HTTP/JSON API. `--prebuilt` pins mindD and hiveD v0.3.0, and
+  `--prebuilt routed,mindd,hived` (a comma list, as documented) works; it
+  used to fail with "unknown project". New docs page: Getting started, Try
+  the whole stack.
 - `oauth` auth mode now rejects a forwarded user ID that starts with
   `apikey-` (401). That prefix is reserved for static API keys; a forwarded
   `apikey-<name>` used to pick up the role of a stored API-key user record

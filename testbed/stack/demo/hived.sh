@@ -41,9 +41,14 @@ created="Run $RUN created, phase $(awk '/phase:/{print $2}' <<<"$res")"
 ok "$created"
 printf '$ hived --colony acme run report-writer --name %s\n%s\n\n' "$RUN" "$created" >>"$out"
 show "Runs" --colony acme get runs
-say "${DIM}No executor in this stack, so the Run stays PENDING. The Run, its spec and its event log are real.${N}"
+show "Events" --colony acme events "$RUN"
+printf '(no events: this stack has no executor, so the Run is never scheduled)\n\n' >>"$out"
+say "${DIM}No executor in this stack, so nothing picks the Run up: it stays PENDING and its event log stays empty.${N}"
+say "${DIM}With an executor the Keeper schedules the Run into a Cell, and its steps are recorded here.${N}"
 
-step "The same data over the Keeper's HTTP/JSON API"
-cmd "curl $HIVED_URL/healthz"
-curl -fsS "$HIVED_URL/healthz" | sed 's/^/  /'; echo
+step "The same Run over the Keeper's Connect API (HTTP/JSON)"
+cmd "curl -X POST $HIVED_URL/hived.v1alpha1.RunService/Get -d '{\"colony\":\"acme\",\"name\":\"$RUN\"}'"
+res=$(curl -fsS -X POST -H 'content-type: application/json' \
+  -d "{\"colony\":\"acme\",\"name\":\"$RUN\"}" "$HIVED_URL/hived.v1alpha1.RunService/Get") || die "RunService/Get failed"
+jq -c '{name: .metadata.name, colony: .metadata.colony, agent: .spec.agentRef, input: .spec.input, phase: .status.phase}' <<<"$res" | sed 's/^/  /'
 ok "hiveD demo done"
