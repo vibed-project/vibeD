@@ -71,9 +71,12 @@ const (
 	ReasonInjectFailed     = "InjectFailed"
 	ReasonServiceFailed    = "ServiceFailed"
 	ReasonTemplateInvalid  = "TemplateInvalid"
-	ReasonTemplateMissing  = "TemplateMissing"
-	ReasonClaimRejected    = "ClaimRejected"
-	ReasonSuspended        = "Suspended"
+	// ReasonTemplateValidationPending: the claim waits because the template's
+	// image validity isn't known yet (see GateWait). Transient.
+	ReasonTemplateValidationPending = "TemplateValidationPending"
+	ReasonTemplateMissing           = "TemplateMissing"
+	ReasonClaimRejected             = "ClaimRejected"
+	ReasonSuspended                 = "Suspended"
 )
 
 // Claimer obtains a Sandbox for a VibedApp by creating (or reading) a
@@ -443,17 +446,27 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		return r.finish(ctx, &app, before, true)
 
 	case vibedv1.PhaseClaiming:
-		// Hard-gate on BYO base-image validation: refuse to claim a sandbox
-		// whose image is known to have failed validation (wrong language /
-		// missing runtime / no agent). Terminal — the user must fix the image
-		// or the operator the slot config.
-		if ok, reason := r.Gate.Allowed(ctx, app.Spec.Runtime.Template); !ok {
+		// Gate on BYO base-image validation. A recorded failure (wrong
+		// language / missing runtime / no agent) is terminal — the user must
+		// fix the image or the operator the slot config. A slot whose
+		// validity isn't known yet (pool not Ready, awaiting re-validation)
+		// holds the app in Claiming and retries; it must never fail the app.
+		switch decision, reason := r.Gate.Check(ctx, app.Spec.Runtime.Template); decision {
+		case GateDeny:
 			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonTemplateInvalid,
 				fmt.Sprintf("template %q image failed validation: %s", app.Spec.Runtime.Template, reason))
 			app.Status.Phase = vibedv1.PhaseFailed
 			app.Status.ObservedGeneration = app.Generation
 			logger.Info("blocking claim: template image invalid", "template", app.Spec.Runtime.Template, "reason", reason)
 			return r.finish(ctx, &app, before, false)
+		case GateWait:
+			setCondition(&app, ConditionReady, metav1.ConditionFalse, ReasonTemplateValidationPending,
+				fmt.Sprintf("template %q is waiting on image validation: %s", app.Spec.Runtime.Template, reason))
+			logger.Info("holding claim: template validation pending", "template", app.Spec.Runtime.Template, "reason", reason)
+			if perr := r.patchStatusIfChanged(ctx, &app, before); perr != nil {
+				return reconcile.Result{}, perr
+			}
+			return reconcile.Result{RequeueAfter: requeueAfter}, nil
 		}
 		bound, sandboxRef, podIP, err := backend.EnsureClaim(ctx, &app)
 		if errors.Is(err, ErrTemplateNotFound) {

@@ -8,8 +8,6 @@ source "$(dirname "$0")/lib.sh"
 APP=stack-tour
 banner "vibeD · deploy an app from a tarball"
 need_url vibeD "$VIBED_URL" /healthz
-# Cheap when the warm pools are already validated; fixes a stale startup check.
-"$STACK_DIR/scripts/vibed-revalidate.sh" | sed 's/^/  /'
 
 site="$RESULTS/site"
 rm -rf "$site"; mkdir -p "$site"

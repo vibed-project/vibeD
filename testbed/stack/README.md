@@ -110,7 +110,7 @@ testbed/stack/
 ├── kind-config.yaml   cluster vibed-stack, host ports 80 and 8800
 ├── values/            Helm overlays for vibeD, routeD, mindD
 ├── k8s/               hiveD (Keeper + Postgres), routeD mock gateway
-├── scripts/           podman build + kind load, dev keys, warm-pool re-check
+├── scripts/           podman build + kind load, dev keys
 ├── demo/              one script per project + run.sh
 └── .local/            generated, git-ignored: dev mindD keypair, demo output
 ```
@@ -128,10 +128,6 @@ Tilt tags each build uniquely, so no registry is involved.
 - Each project builds from whatever is checked out, including uncommitted
   changes. Check out `main` in the siblings (or use `--prebuilt`) for a clean
   demo.
-- After vibeD deploys, `vibed-warm-pools` restarts the controller once the
-  pools are Ready. The controller validates warm-pool images at startup and
-  then every 2 minutes; on a fresh install the startup pass runs before any
-  pool pod is Ready and deploys fail with `TemplateInvalid` until the next pass.
 - Dev credentials only: the mindD keypair in `.local/`, the Postgres password
   and hiveD's insecure dev auth must never be used anywhere real.
 - **Rebuilds use disk.** Each rebuild leaves the previous build stages behind

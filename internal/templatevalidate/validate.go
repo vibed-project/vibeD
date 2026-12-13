@@ -71,9 +71,14 @@ type Result struct {
 	// status (e.g. "docker-pullable://ghcr.io/.../vibed-runner-node@sha256:…").
 	// This is what the gate compares against the live pod's current ImageID
 	// to detect a mutable-tag content swap between validator runs.
-	ImageID   string `json:"imageID,omitempty"`
-	Language  string `json:"language,omitempty"` // language the agent reported
-	Valid     bool   `json:"valid"`
+	ImageID  string `json:"imageID,omitempty"`
+	Language string `json:"language,omitempty"` // language the agent reported
+	Valid    bool   `json:"valid"`
+	// Pending marks a slot that could not be checked yet because no warm-pool
+	// pod is Ready (fresh install, pool rolling). It is "not yet known", not a
+	// failure: the gate lets the claim wait instead of failing the app, and the
+	// validator re-checks as soon as a pool pod becomes Ready.
+	Pending   bool   `json:"pending,omitempty"`
 	Reason    string `json:"reason,omitempty"`
 	CheckedAt string `json:"checkedAt"`
 }
@@ -130,8 +135,10 @@ func evaluate(slot, image, imageID string, info *runneragent.InfoResponse, probe
 
 // ValidateAll validates every SandboxTemplate in the namespace and returns one
 // Result per slot. It does not create pods: it reads a Ready warm-pool pod per
-// slot (the exact image the pool runs). A slot with no Ready pod is invalid —
-// a broken image shows up as a pool that never becomes Ready.
+// slot (the exact image the pool runs). A slot with no Ready pod is Pending,
+// not invalid: on a fresh install the first pass runs before any pool pod is
+// Ready. A broken image shows up as a slot that stays Pending, which the
+// reason spells out.
 func (v *Validator) ValidateAll(ctx context.Context) ([]Result, error) {
 	if v.Now == nil {
 		v.Now = time.Now
@@ -159,7 +166,8 @@ func (v *Validator) ValidateAll(ctx context.Context) ([]Result, error) {
 				Template:  slot,
 				Image:     image,
 				CheckedAt: v.Now().UTC().Format(time.RFC3339),
-				Reason:    "no Ready warm-pool pod for this slot (image may be failing to start — check the pod)",
+				Pending:   true,
+				Reason:    "no Ready warm-pool pod for this slot yet (if this persists, the image may be failing to start — check the pool pods)",
 			})
 			continue
 		}
@@ -186,19 +194,39 @@ func (v *Validator) readyPod(ctx context.Context, slot string) (podIP, imageID s
 		if p.Status.Phase != corev1.PodRunning || p.Status.PodIP == "" || p.DeletionTimestamp != nil {
 			continue
 		}
-		ready := false
-		for _, c := range p.Status.Conditions {
-			if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
-				ready = true
-				break
-			}
-		}
-		if !ready {
+		if !podReady(p) {
 			continue
 		}
 		return p.Status.PodIP, firstContainerImageID(p), true
 	}
 	return "", "", false
+}
+
+// podReady reports whether the pod's Ready condition is True.
+func podReady(p *corev1.Pod) bool {
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady {
+			return c.Status == corev1.ConditionTrue
+		}
+	}
+	return false
+}
+
+// WarmPodBecameReady reports whether an informer event shows a warm-pool pod
+// (one carrying TemplateLabelKey) that is now Ready and was not before: an add
+// of a Ready pod (old == nil), or an update from not-Ready to Ready. The
+// controller uses it to re-validate as soon as a pool can be probed instead of
+// waiting for the next timer pass. Non-Pod objects return false.
+func WarmPodBecameReady(oldObj, newObj any) bool {
+	n, ok := newObj.(*corev1.Pod)
+	if !ok || n.Labels[TemplateLabelKey] == "" || n.DeletionTimestamp != nil || !podReady(n) {
+		return false
+	}
+	if oldObj == nil {
+		return true
+	}
+	o, ok := oldObj.(*corev1.Pod)
+	return !ok || !podReady(o)
 }
 
 // firstContainerImageID returns the kubelet-resolved imageID of the first

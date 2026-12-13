@@ -183,17 +183,6 @@ helm_resource(
     ],
 )
 
-# The controller validates warm-pool images at startup and every 2 minutes;
-# on a fresh install the first pass runs before the pools are Ready and blocks
-# deploys. This waits for the pools and forces a re-check (see the script).
-local_resource(
-    'vibed-warm-pools',
-    cmd='scripts/vibed-revalidate.sh',
-    env={'KUBE_CONTEXT': CONTEXT},
-    resource_deps=['vibed'],
-    labels=['vibed'],
-)
-
 # ----------------------------------------------------------------------------
 # routeD (+ mock gateway)
 # ----------------------------------------------------------------------------
@@ -309,9 +298,9 @@ def demo_step(name, script, deps, label='demo'):
         labels=[label],
     )
 
-demo_step('demo', 'run.sh', ['vibed-warm-pools', 'routed', 'mindd', 'hived-keeper'])
+demo_step('demo', 'run.sh', ['vibed', 'routed', 'mindd', 'hived-keeper'])
 demo_step('demo-routed', 'routed.sh', ['routed'], 'demo-steps')
 demo_step('demo-mindd', 'mindd.sh', ['mindd'], 'demo-steps')
 demo_step('demo-hived', 'hived.sh', ['hived-keeper'], 'demo-steps')
-demo_step('demo-vibed', 'vibed.sh', ['vibed-warm-pools'], 'demo-steps')
+demo_step('demo-vibed', 'vibed.sh', ['vibed'], 'demo-steps')
 demo_step('demo-reset', 'reset.sh', [], 'demo-steps')

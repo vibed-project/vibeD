@@ -244,7 +244,34 @@ func TestReadyStaysWhenPodIPUnchanged(t *testing.T) {
 // denyGate fails every template, for the BYO validation hard-gate test.
 type denyGate struct{ reason string }
 
-func (g denyGate) Allowed(context.Context, string) (bool, string) { return false, g.reason }
+func (g denyGate) Check(context.Context, string) (GateDecision, string) { return GateDeny, g.reason }
+
+// waitGate reports every template as not yet validated.
+type waitGate struct{ reason string }
+
+func (g waitGate) Check(context.Context, string) (GateDecision, string) { return GateWait, g.reason }
+
+// TestClaimingWaitsWhileTemplateValidationPending: a slot whose validity
+// isn't known yet (fresh install, pool not Ready) must hold the app in
+// Claiming and requeue — never fail it (#189).
+func TestClaimingWaitsWhileTemplateValidationPending(t *testing.T) {
+	app := validApp("early")
+	app.Status.Phase = vibedv1.PhaseClaiming
+	r := newReconciler(t, app, func(r *Reconciler) {
+		r.Gate = waitGate{reason: "no Ready warm-pool pod for this slot yet"}
+	})
+
+	got, res := runOnce(t, r, app)
+	if got.Status.Phase != vibedv1.PhaseClaiming {
+		t.Fatalf("phase=%q want Claiming (pending validation must not fail the app)", got.Status.Phase)
+	}
+	if !hasConditionWithReason(got, ConditionReady, metav1.ConditionFalse, ReasonTemplateValidationPending) {
+		t.Errorf("expected Ready=False/TemplateValidationPending, got %+v", got.Status.Conditions)
+	}
+	if res.RequeueAfter <= 0 {
+		t.Errorf("pending validation must requeue, got %v", res.RequeueAfter)
+	}
+}
 
 // TestClaimingBlockedByInvalidTemplate: a slot whose image failed BYO
 // validation hard-gates the claim — the app goes Failed with TemplateInvalid
@@ -271,10 +298,11 @@ func TestClaimingBlockedByInvalidTemplate(t *testing.T) {
 // TestClaimingBlockedByStrictGateOnImageDrift exercises the strict-mode gate
 // in the full reconcile path: when the validator's recorded ImageID for a
 // slot diverges from the live warm-pool pod's ImageID (a mutable-tag content
-// swap between validator runs), the gate must block the claim with a
-// TemplateInvalid condition mentioning the drift. Catches regressions in
+// swap between validator runs), the gate must hold the claim — Claiming with
+// a TemplateValidationPending condition mentioning the drift, requeued until
+// the new pod is re-validated, never terminal. Catches regressions in
 // CurrentImageID() lookup or the strict-mode branch ordering.
-func TestClaimingBlockedByStrictGateOnImageDrift(t *testing.T) {
+func TestClaimingHeldByStrictGateOnImageDrift(t *testing.T) {
 	const (
 		appNS       = "default"    // app namespace = where the VibedApp lives
 		poolNS      = "vibed-apps" // where SandboxTemplate + warm pods + validation CM live
@@ -336,11 +364,11 @@ func TestClaimingBlockedByStrictGateOnImageDrift(t *testing.T) {
 	}
 
 	got, res := runOnce(t, r, app)
-	if got.Status.Phase != vibedv1.PhaseFailed {
-		t.Fatalf("phase=%q want Failed (strict gate must block on ImageID drift)", got.Status.Phase)
+	if got.Status.Phase != vibedv1.PhaseClaiming {
+		t.Fatalf("phase=%q want Claiming (strict gate must hold, not fail, on ImageID drift)", got.Status.Phase)
 	}
-	if !hasConditionWithReason(got, ConditionReady, metav1.ConditionFalse, ReasonTemplateInvalid) {
-		t.Errorf("expected Ready=False/TemplateInvalid, got %+v", got.Status.Conditions)
+	if !hasConditionWithReason(got, ConditionReady, metav1.ConditionFalse, ReasonTemplateValidationPending) {
+		t.Errorf("expected Ready=False/TemplateValidationPending, got %+v", got.Status.Conditions)
 	}
 	// The condition's message must mention what happened so an operator can
 	// triage without diving into validator logs.
@@ -348,8 +376,8 @@ func TestClaimingBlockedByStrictGateOnImageDrift(t *testing.T) {
 	if cond == nil || !strings.Contains(strings.ToLower(cond.Message), "image has changed") {
 		t.Errorf("condition message %q does not mention the drift", condMessage(cond))
 	}
-	if res.RequeueAfter != 0 {
-		t.Errorf("terminal Failed should not requeue, got %v", res.RequeueAfter)
+	if res.RequeueAfter <= 0 {
+		t.Errorf("held claim must requeue until re-validated, got %v", res.RequeueAfter)
 	}
 }
 

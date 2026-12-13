@@ -211,7 +211,7 @@ func TestScopedCacheGateStrictReadPaths(t *testing.T) {
 
 	c := scopedClient(t, opts, &cm, pod)
 	g := &ConfigMapTemplateGate{Client: c, Namespace: pool, Strict: true}
-	if ok, reason := g.Allowed(context.Background(), "node-24"); !ok {
+	if d, reason := g.Check(context.Background(), "node-24"); d != GateAllow {
 		t.Errorf("strict gate denied through scoped view: %s", reason)
 	}
 }

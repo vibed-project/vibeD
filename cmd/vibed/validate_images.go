@@ -57,7 +57,13 @@ func runValidateImages(args []string) int {
 	for _, r := range results {
 		status := "yes"
 		detail := r.Language
-		if !r.Valid {
+		switch {
+		case r.Valid:
+		case r.Pending:
+			// Not checked yet (no Ready pool pod): not a failure.
+			status = "pending"
+			detail = r.Reason
+		default:
 			status = "NO"
 			detail = r.Reason
 			anyInvalid = true

@@ -106,7 +106,7 @@ func TestValidateAllAndPersist(t *testing.T) {
 	objs := []client.Object{
 		sandboxTemplate("node-24", "ghcr.io/x/node:1"),
 		sandboxTemplate("python-313", "ghcr.io/x/py:1"),
-		sandboxTemplate("go-123", "ghcr.io/x/go:1"), // no ready pod -> invalid
+		sandboxTemplate("go-123", "ghcr.io/x/go:1"), // no ready pod -> pending
 		readyPod("node-24-aaaa", "node-24", "10.0.0.1"),
 		readyPod("python-313-bbbb", "python-313", "10.0.0.2"),
 	}
@@ -133,11 +133,13 @@ func TestValidateAllAndPersist(t *testing.T) {
 	if !got["node-24"].Valid {
 		t.Errorf("node-24 should be valid: %q", got["node-24"].Reason)
 	}
-	if got["python-313"].Valid {
-		t.Errorf("python-313 should be invalid (wrong language)")
+	if got["python-313"].Valid || got["python-313"].Pending {
+		t.Errorf("python-313 should be invalid, not pending (wrong language): %+v", got["python-313"])
 	}
-	if got["go-123"].Valid || got["go-123"].Reason == "" {
-		t.Errorf("go-123 should be invalid with a reason (no ready pod), got %+v", got["go-123"])
+	// No Ready pod is "not known yet", never a recorded failure: a fresh
+	// install's first pass must not fail deploys (#189).
+	if g := got["go-123"]; g.Valid || !g.Pending || g.Reason == "" {
+		t.Errorf("go-123 should be pending with a reason (no ready pod), got %+v", g)
 	}
 
 	// Persist + reload round-trip.
@@ -150,5 +152,42 @@ func TestValidateAllAndPersist(t *testing.T) {
 	}
 	if !r.Valid || r.Image != "ghcr.io/x/node:1" {
 		t.Errorf("loaded node-24 = %+v", r)
+	}
+}
+
+func TestWarmPodBecameReady(t *testing.T) {
+	warm := func(ready bool) *corev1.Pod {
+		p := readyPod("node-24-aaaa", "node-24", "10.0.0.1")
+		if !ready {
+			p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse}}
+		}
+		return p
+	}
+	unlabeled := warm(true)
+	unlabeled.Labels = nil
+	deleting := warm(true)
+	now := metav1.Now()
+	deleting.DeletionTimestamp = &now
+
+	cases := []struct {
+		name     string
+		old, new any
+		want     bool
+	}{
+		{"add ready", nil, warm(true), true},
+		{"add not ready", nil, warm(false), false},
+		{"not ready -> ready", warm(false), warm(true), true},
+		{"ready -> ready (resync)", warm(true), warm(true), false},
+		{"ready -> not ready", warm(true), warm(false), false},
+		{"not a warm-pool pod", nil, unlabeled, false},
+		{"terminating", warm(false), deleting, false},
+		{"not a pod", nil, &corev1.ConfigMap{}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := WarmPodBecameReady(tc.old, tc.new); got != tc.want {
+				t.Errorf("WarmPodBecameReady = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
