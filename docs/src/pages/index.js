@@ -48,7 +48,7 @@ const PROJECTS = [
     role: 'Model routing',
     accent: 'var(--stack-routed)',
     logo: '/img/stack/routed-logo.png',
-    status: 'v0.1.7',
+    status: 'v0.1.8',
     docs: '/routed/',
     repo: 'routeD',
     body: 'A Kubernetes-native semantic router that decides which model serves a request. Data sovereignty and cost come first, and every decision is explained. Works in front of any OpenAI-compatible gateway.',
