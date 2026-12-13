@@ -72,7 +72,8 @@ Span attributes:
 
 This section covers the `mindd` server. The [ingest](./ingest.md#metrics)
 worker serves its own `mindd_ingest_*` series on a separate address (`:9092` in
-the examples).
+the examples), and the [context](./context.md#health-and-metrics) service its
+`mindd_context_*` series (`:9093`).
 
 ```yaml
 observability:

@@ -9,10 +9,11 @@ hiveD is pre-1.0 and pre-alpha. The API surface under `proto/hived/v1alpha1`
 may still change between minor versions, and all ADRs are Draft.
 
 Work is organized into milestones. M0 (foundations) is complete and shipped as
-v0.1.0. M1 (first colony) is in progress: its job is to make a Run actually
-execute. v0.2.0 ships the M1 work packages that had landed by then, and `main`
-has more that is not released yet; see
-[On `main`, not released yet](#m1-on-main-not-released-yet).
+v0.1.0. M1 (first colony) is complete on `main`: a Run executes end to end and
+survives losing its Cell. v0.2.0 shipped the M1 work packages that had landed
+by then; the rest is not released yet, see
+[On `main`, not released yet](#m1-on-main-not-released-yet). M2, the Policy
+engine and the vibeD Executor, is [next](#m2-next).
 
 ## M0: shipped in v0.1.0
 
@@ -131,14 +132,21 @@ the `[Unreleased]` section of `CHANGELOG.md`. To use them now, build from
 - **Contributors:** the toolchain scripts and the Makefile run on podman or
   docker (`HIVED_CONTAINER_ENGINE`). See `CONTRIBUTING.md`.
 
-## M1: what is left
+## M1: done
 
-Every work package in M1's scope is now on `main`; those that landed after
-v0.2.0 are not released yet. The acceptance test (`make test-acceptance`)
-checks the definition of done.
+Every work package in M1's scope is on `main`; those that landed after v0.2.0
+are not released yet.
 
 **Definition of done for M1:** kill the Cell mid-run and the Run resumes from
-its last checkpoint in a new Cell.
+its last checkpoint in a new Cell. Met: the acceptance test
+(`make test-acceptance`) checks it in CI.
+
+## M2: next
+
+| Planned | What it will do |
+|---|---|
+| The Policy engine and approval flow | Policies, evaluated only in the Keeper, decide which tools and models a Run gets and cap its limits. Risky tool calls wait for a person: `hived approve` lets them through. Tools get a closed set of risk classes. |
+| The vibeD Executor and lane hints | Run Cells in vibeD, under the contract of ADR-0003. It needs vibeD to run a workload to completion and report its exit, which vibeD does not do yet, so it comes after the Policy engine. |
 
 ## Explicitly out of scope until a later milestone
 
@@ -147,14 +155,12 @@ seems to require one of them should be flagged rather than built.
 
 | Deferred | Note |
 |---|---|
-| The vibeD executor and lane hints | ADR-0003 fixes the contract; the implementation is later. |
-| The Policy engine and approval flow | `hived approve` stays a stub. `Tool.spec.riskClass` is stored, not enforced. |
 | Sessions as a resource | `Run.spec.sessionRef` is stored as a string with nothing behind it. |
 | The Keeper's MCP surface | Driving hiveD from a coding agent. |
 | The Python SDK (`hived-py`) | |
 | The Helm chart | Compose is the only supported deployment today. |
 | Streaming responses in the Model Gateway | |
-| A bidirectional Drone control stream | Heartbeat polling is the M1 contract. |
+| A bidirectional Drone control stream | Heartbeat polling is the contract. |
 | Postgres `LISTEN`/`NOTIFY` for Watch | The poller is sufficient for the Scheduler. |
 | OpenTelemetry export | `internal/obs` wires slog and Prometheus only, and exists as the seam a tracer provider hangs on. |
 | The run inspector UI | |
@@ -172,6 +178,23 @@ parent that ends, leaves its children running until they finish or time out.
 **`hived logs` needs the Cells.** Once a Cell is removed, after the Run ends
 and `HIVED_CELL_RETENTION` has passed, its output is gone. `RunService.Logs`
 refuses `since` for now.
+
+**Policy is stored, not evaluated** until M2. `Tool.spec.riskClass` is
+recorded and not enforced, and `hived approve` exits non-zero by design.
+
+**A timed-out Run usually ends `FAILED`** ("ran past its time limit"), not
+`TIMED_OUT`: the Drone and the Keeper both enforce the limit, and the Drone
+usually notices first (ADR-0008).
+
+**A model call can be repeated.** If a Cell is lost after the model answered
+and before the checkpoint was saved, the next attempt asks again, and pays
+again. `io.outputSchema` is not enforced.
+
+**One Keeper replica.** The token budget and the child Run cap assume it.
+
+**About 30 Cells per Docker host.** Each Cell has its own network, kept as
+long as the Cell, and Docker's default address pools hold about 30. See
+`deploy/compose/README.md`.
 
 The limitations of v0.2.0 below apply too, except where this page says they
 are fixed on `main`.

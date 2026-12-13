@@ -27,7 +27,8 @@ docker pull ghcr.io/vibed-project/mindd:latest
 
 The image is distroless `nonroot` (UID/GID 65532, no shell, no package
 manager). It ships `mindd` and `mindctl` (and, from the next release,
-`mindd-ingest`; see [Ingest](./ops/ingest.md)), expects a config mounted at
+`mindd-ingest` and `mindd-context`; see [Ingest](./ops/ingest.md) and
+[Context](./ops/context.md)), expects a config mounted at
 `/etc/mindd/config.yaml`, and exposes 7777 (gRPC), 8080 (HTTP gateway) and
 9090 (metrics):
 
@@ -47,7 +48,8 @@ Each tag attaches cross-platform archives plus `checksums.txt` to the
 archive contains **both** `mindd` and `mindctl`, because `mindctl` mints the
 tokens the `mindd` it ships with will accept, so the two should never be
 version-skewed. From the next release the archives also hold `mindd-ingest`,
-the [ingest](./ops/ingest.md) worker, for the same reason. Platforms: linux, darwin and windows on amd64 and arm64.
+the [ingest](./ops/ingest.md) worker, and `mindd-context`, the
+[context](./ops/context.md) service, for the same reason. Platforms: linux, darwin and windows on amd64 and arm64.
 
 ```bash
 VERSION=0.3.0
@@ -119,10 +121,11 @@ module's build info instead: `mindd --version` reports `v0.3.0` rather than
 ```bash
 git clone https://github.com/vibed-project/mindD.git
 cd mindD
-make build            # produces bin/mindd, bin/mindctl and bin/mindd-ingest
+make build            # produces bin/mindd, bin/mindctl, bin/mindd-ingest and bin/mindd-context
 ```
 
-`bin/mindd-ingest` is the [ingest](./ops/ingest.md) worker, which is on `main`
+`bin/mindd-ingest` is the [ingest](./ops/ingest.md) worker and
+`bin/mindd-context` the [context](./ops/context.md) service. Both are on `main`
 but not yet in a release.
 
 `make build` stamps the version, commit and build date from git. You only need

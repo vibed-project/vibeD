@@ -52,6 +52,7 @@ const sidebars: SidebarsConfig = {
         'ops/key-rotation',
         'ops/observability',
         'ops/ingest',
+        'ops/context',
       ],
     },
     {
