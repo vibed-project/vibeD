@@ -14,10 +14,10 @@ Durable state lives in the Kubernetes API (the `VibedApp` CRs are the source of 
 |---|---|---|
 | **vibed** | `cmd/vibed` | Control plane. Stateless HTTP server: authN/Z, multipart source upload, the classifier, `VibedApp` CR creation, plus the React dashboard and the MCP server. |
 | **vibed-controller** | `cmd/vibed-controller` | The `VibedApp` reconciler / state machine. Claims a warm sandbox, probes the agent, injects source, creates the per-app Service, publishes the URL. |
-| **vibed-router** | `cmd/vibed-router` | Watches `VibedApp` status and programs **Caddy** routes via its admin API. Read-only on the K8s side; idempotent and safe to run N replicas. |
+| **vibed-router** | `cmd/vibed-router` | Watches `VibedApp` status and programs **Caddy** routes via its admin API, and re-asserts the whole route table on a timer (see [Self-healing](#self-healing)). Read-only on the K8s side; idempotent and safe to run N replicas. |
 | **vibed-agent** | `cmd/vibed-agent` | In-sandbox PID-1 agent baked into every template image. Exposes vibeD's control API; pulls the source tarball into `/workspace`, starts and supervises the user process. |
 | **vibed-egress-authz** | `cmd/vibed-egress-authz` | Per-connection egress authorizer for the Squid forward proxy. Maps a source pod IP to the owning `VibedApp`'s allow-list and returns allow/deny. Default-deny. |
-| **vibed-workerd-loader** | `cmd/vibed-workerd-loader` | Fast-lane workerd sidecar. Receives a deploy from the controller, fetches the tarball, writes the worker module, re-renders `config.capnp`, and reloads workerd. |
+| **vibed-workerd-loader** | `cmd/vibed-workerd-loader` | Fast-lane workerd sidecar. Receives a deploy from the controller, fetches the tarball, writes the worker module, re-renders `config.capnp`, and reloads workerd. Restores its workers from the shared volume when it restarts. |
 
 ### Metrics & health ports
 
@@ -47,7 +47,15 @@ Two side branches run before the main phase switch:
 - **Spec validation**: `spec.source` must set exactly one of `tarballRef` or `gitRef`, and `spec.runtime.lane` is required. A validation failure sets `SourceValid=False` and moves the app to `Failed` until the user fixes the spec.
 - **Suspend/restore**: `spec.suspended` is the declarative toggle. Setting it releases the backing compute (the `SandboxClaim`, or the workerd worker) and parks the app in `Suspended`; clearing it re-enters the claim machine.
 
-The **workerd fast lane** collapses the whole lifecycle into one step: there is no warm-pool claim or agent, so the loader deploys the script directly and a successful deploy is immediately `Ready`. The state machine below describes the **general lane** (and the static-nginx fast lane, which still runs on a sandbox pod).
+The **workerd fast lane** collapses the whole lifecycle into one step: there is no warm-pool claim or agent, so the loader deploys the script directly and a successful deploy is immediately `Ready`. While `Ready`, the controller checks the worker is still loaded every `--workerd-resync-interval` and redeploys it if not (see [Self-healing](#self-healing)). The state machine below describes the **general lane** (and the static-nginx fast lane, which still runs on a sandbox pod).
+
+## Self-healing
+
+Caddy's routes and the workerd workers live outside Kubernetes, so a restart of either loses state that no `VibedApp` change would ever restore. Both are re-asserted from the `VibedApp`s:
+
+- **Caddy routes.** Caddy boots from a config with an empty route list. `vibed-router` runs a resync pass at startup and then every `--resync-interval` (Helm `router.resyncInterval`, default `30s`). Each pass reads Caddy's route table once and compares it with what the `VibedApp`s call for: missing or changed routes are written, routes of apps that shouldn't be served are dropped, and routes whose `VibedApp` no longer exists are pruned. Pruning only touches routes whose `@id` has vibeD's exact shape (`vibed-app-` plus the 12-character app label), so routes added to Caddy by other means are left alone, and it re-checks the app list against the API server first so a replica with a lagging cache can't remove a fresh route. A pass with nothing to fix makes no writes to Caddy. After a Caddy restart, apps return within one interval.
+- **workerd loader restart.** The loader records each app's port next to its script on the volume it shares with workerd. When only the loader container restarts, it rebuilds its app set from that volume and renders the same config, so workerd keeps serving and every app keeps its port. Leftovers it can't restore (a deploy that crashed half-way, or two apps recording the same port) are deleted at startup so they don't fill the volume; scripts of loaded apps are never removed.
+- **workerd pod replaced.** A new pod (eviction, node drain, chart upgrade) starts with an empty volume. The controller asks the app's loader replica whether a `Ready` fast-lane app's worker is still loaded every `--workerd-resync-interval` (Helm `workerd.resyncInterval`, default `60s`) and redeploys it from its source if it's missing or on a different port. A failed check (loader unreachable) leaves the app `Ready` and is retried at the next interval; if the redeploy itself fails the app leaves `Ready` as for any failed deploy.
 
 ## State machine
 

@@ -88,6 +88,7 @@ func Main() {
 		workerdService       string
 		workerdNamespace     string
 		workerdAuth          string
+		workerdResync        time.Duration
 		upgradeCRDs          bool
 	)
 
@@ -125,6 +126,8 @@ func Main() {
 		"Namespace the workerd StatefulSet runs in.")
 	flag.StringVar(&workerdAuth, "workerd-auth", "legacy",
 		"How the controller authenticates to the workerd loaders: legacy (shared --agent-token) or jwt (per-replica tokens; needs --agent-signing-key, and the loaders must run with VIBED_AGENT_AUTH=jwt).")
+	flag.DurationVar(&workerdResync, "workerd-resync-interval", controller.DefaultFastLaneResync,
+		"How often each Ready fast-lane app is checked against its workerd loader and redeployed if its worker is gone (e.g. after the loader pod was replaced). Must be > 0.")
 	flag.BoolVar(&upgradeCRDs, "upgrade-crds", true,
 		"At startup, bring the installed vibeD CRDs up to this controller's schema (Helm never upgrades CRDs). "+
 			"Needs get+update on the CRDs; never creates one.")
@@ -222,6 +225,9 @@ func Main() {
 	if workerdAuth != "legacy" && workerdAuth != "jwt" {
 		fatal(logger, "flags", fmt.Errorf("--workerd-auth must be legacy or jwt, got %q", workerdAuth))
 	}
+	if workerdResync <= 0 {
+		fatal(logger, "flags", fmt.Errorf("--workerd-resync-interval must be > 0, got %s", workerdResync))
+	}
 	if workerdAuth == "jwt" && agentSigningKey == "" {
 		fatal(logger, "flags", fmt.Errorf("--workerd-auth=jwt needs --agent-signing-key"))
 	}
@@ -303,7 +309,8 @@ func Main() {
 				},
 			},
 		}
-		logger.Info("workerd fast lane enabled", "replicas", workerdReplicas, "service", svc)
+		reconciler.FastLaneResync = workerdResync
+		logger.Info("workerd fast lane enabled", "replicas", workerdReplicas, "service", svc, "resyncInterval", workerdResync)
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		fatal(logger, "reconciler setup", err)

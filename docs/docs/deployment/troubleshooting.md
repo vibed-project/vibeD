@@ -51,11 +51,13 @@ kubectl get vibedapp <name> -n vibed-apps -o jsonpath='{range .status.conditions
 
 - **502 after a sandbox pod restart**: the route follows a per-app `Service`, and the controller re-injects source on pod recreation, so this self-heals within a reconcile. If it persists, check the Service has endpoints: `kubectl get endpoints vibed-app-<label> -n vibed-apps`.
 - **`https://<label>.localhost` won't open (dev)**: dev Caddy serves plain HTTP on host port 80 (via kind's `extraPortMappings` 31080 → 80). Use the URL vibeD actually returns: `http://<label>.localhost/` (no port). `*.localhost` resolves in Chrome/Firefox; in Safari add a `/etc/hosts` entry or use Chrome.
-- **Caddy route missing**: check `vibed-router` logs and the Caddy admin API:
+- **Caddy route missing**: `vibed-router` re-asserts every route each `router.resyncInterval` (default 30s), so routes lost to a Caddy restart come back on their own. If one stays missing, check `vibed-router` logs (look for `route resync pass failed`) and the Caddy admin API:
 
   ```bash
   kubectl exec -n vibed-system deploy/vibed-caddy -- wget -qO- http://localhost:2019/config/apps/http/servers
   ```
+
+- **Fast-lane (workerd) app `Ready` but unreachable after the workerd pod was replaced**: the controller checks each `Ready` worker every `workerd.resyncInterval` (default 60s) and redeploys missing ones. If it doesn't recover, check the controller logs for `fast-lane worker check failed` (loader unreachable or rejecting the controller's token).
 
 ## App deployed but not in the dashboard
 

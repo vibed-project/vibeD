@@ -8,9 +8,9 @@
 // hundreds of apps come and go on the warm pool.
 //
 // Caddy expects the apps/http/servers/srv0/routes array to be addressable;
-// the vibeD convention is one route per app, with @id = "vibed-app/<label>"
+// the vibeD convention is one route per app, with @id = "vibed-app-<label>"
 // (where label is the 12-char DNS label from
-// controller.AppLabel). DeleteRoute targets the @id directly so misordered
+// controller.AppLabel; see RoutePrefix). DeleteRoute targets the @id directly so misordered
 // reconciles never delete the wrong app's route.
 package router
 
@@ -112,10 +112,27 @@ func (c *CaddyClient) DeleteRoute(ctx context.Context, id string) error {
 	return fmt.Errorf("caddy DELETE id/%s: status %d", id, status)
 }
 
-// ListRouteIDs returns every @id currently in the routes array that
-// matches the vibed-app/* prefix. Used by the reconciler to compute the
-// set of routes to delete (routes Caddy has but no VibedApp claims).
+// ListRouteIDs returns the @id of every route currently in the routes array
+// (vibeD-owned or not; callers filter with OwnedRouteID).
 func (c *CaddyClient) ListRouteIDs(ctx context.Context) ([]string, error) {
+	routes, err := c.ListRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(routes))
+	for _, r := range routes {
+		ids = append(ids, r.ID)
+	}
+	return ids, nil
+}
+
+// ListRoutes returns every route in the routes array that carries an @id,
+// decoded into the Route shape vibed-router writes (first host matcher, first
+// reverse_proxy upstream). Routes vibed-router didn't write decode with empty
+// Host/Upstream fields. The resync loop uses this to compare Caddy's actual
+// table with the desired one and only touch routes that differ, so a resync
+// pass with nothing to fix costs a single GET.
+func (c *CaddyClient) ListRoutes(ctx context.Context) ([]Route, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.AdminURL+c.routesPath(), nil)
 	if err != nil {
 		return nil, err
@@ -134,19 +151,35 @@ func (c *CaddyClient) ListRouteIDs(ctx context.Context) ([]string, error) {
 		return nil, fmt.Errorf("caddy GET routes: status %d", resp.StatusCode)
 	}
 	var rs []struct {
-		ID string `json:"@id"`
+		ID    string `json:"@id"`
+		Match []struct {
+			Host []string `json:"host"`
+		} `json:"match"`
+		Handle []struct {
+			Handler   string `json:"handler"`
+			Upstreams []struct {
+				Dial string `json:"dial"`
+			} `json:"upstreams"`
+		} `json:"handle"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&rs); err != nil {
 		return nil, fmt.Errorf("decode routes: %w", err)
 	}
-	ids := make([]string, 0, len(rs))
+	routes := make([]Route, 0, len(rs))
 	for _, r := range rs {
 		if r.ID == "" {
 			continue
 		}
-		ids = append(ids, r.ID)
+		route := Route{ID: r.ID}
+		if len(r.Match) > 0 && len(r.Match[0].Host) > 0 {
+			route.Host = r.Match[0].Host[0]
+		}
+		if len(r.Handle) > 0 && r.Handle[0].Handler == "reverse_proxy" && len(r.Handle[0].Upstreams) > 0 {
+			route.Upstream = r.Handle[0].Upstreams[0].Dial
+		}
+		routes = append(routes, route)
 	}
-	return ids, nil
+	return routes, nil
 }
 
 // ---- helpers ----

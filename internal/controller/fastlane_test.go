@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -148,5 +149,100 @@ func TestFastLaneDeleteUnloadsWorker(t *testing.T) {
 	gone := &vibedv1.VibedApp{}
 	if err := r.Get(ctx, types.NamespacedName{Name: app.Name, Namespace: app.Namespace}, gone); !apierrors.IsNotFound(err) {
 		t.Errorf("app still present after finalizing (err=%v, finalizers=%v)", err, gone.Finalizers)
+	}
+}
+
+// checkingFastLane is a fakeFastLane that also implements FastLaneChecker,
+// like the real workerd-backed deployer.
+type checkingFastLane struct {
+	fakeFastLane
+	loadedTarget string
+	loaded       bool
+	checkErr     error
+	checks       int
+}
+
+func (f *checkingFastLane) Loaded(_ context.Context, _ *vibedv1.VibedApp) (string, bool, error) {
+	f.checks++
+	return f.loadedTarget, f.loaded, f.checkErr
+}
+
+func readyWorkerdApp(name, target string) *vibedv1.VibedApp {
+	app := workerdApp(name)
+	app.Status.Phase = vibedv1.PhaseReady
+	app.Status.URL = "https://x.vibed.example.com"
+	app.Status.RouteTarget = target
+	return app
+}
+
+// A replaced loader pod comes back with an empty scripts volume while the
+// VibedApp still says Ready. The periodic check must notice and redeploy.
+func TestFastLaneReadyAppRedeployedWhenWorkerGone(t *testing.T) {
+	const target = "vibed-workerd-0.vibed-workerd.vibed-system.svc:9100"
+	app := readyWorkerdApp("lost", target)
+	fl := &checkingFastLane{fakeFastLane: fakeFastLane{target: target}, loaded: false}
+	r := newReconciler(t, app, func(r *Reconciler) { r.FastLane = fl; r.FastLaneResync = 42 * time.Second })
+
+	got, res := runOnce(t, r, app)
+	if fl.checks != 1 || fl.deploys != 1 {
+		t.Fatalf("checks=%d deploys=%d, want 1 and 1", fl.checks, fl.deploys)
+	}
+	if got.Status.Phase != vibedv1.PhaseReady || got.Status.RouteTarget != target {
+		t.Errorf("status = %s / %q, want Ready / %q", got.Status.Phase, got.Status.RouteTarget, target)
+	}
+	if res.RequeueAfter != 42*time.Second {
+		t.Errorf("RequeueAfter = %v, want the resync interval", res.RequeueAfter)
+	}
+}
+
+// The redeploy may land on a different port (the loader assigns the lowest
+// free slot); a loaded worker at a different target also triggers it so the
+// route target gets refreshed.
+func TestFastLaneReadyAppRedeployedWhenTargetMoved(t *testing.T) {
+	app := readyWorkerdApp("moved", "w-0:9100")
+	fl := &checkingFastLane{fakeFastLane: fakeFastLane{target: "w-0:9103"}, loaded: true, loadedTarget: "w-0:9103"}
+	r := newReconciler(t, app, func(r *Reconciler) { r.FastLane = fl })
+
+	got, _ := runOnce(t, r, app)
+	if fl.deploys != 1 {
+		t.Errorf("deploys = %d, want 1", fl.deploys)
+	}
+	if got.Status.RouteTarget != "w-0:9103" {
+		t.Errorf("RouteTarget = %q, want w-0:9103", got.Status.RouteTarget)
+	}
+}
+
+// While the worker is loaded where the status says, the check is all that
+// happens, and the next one is scheduled.
+func TestFastLaneReadyAppLoadedIsCheckedNotRedeployed(t *testing.T) {
+	app := readyWorkerdApp("fine", "w-1:9100")
+	fl := &checkingFastLane{loaded: true, loadedTarget: "w-1:9100"}
+	r := newReconciler(t, app, func(r *Reconciler) { r.FastLane = fl })
+
+	_, res := runOnce(t, r, app)
+	if fl.checks != 1 || fl.deploys != 0 {
+		t.Errorf("checks=%d deploys=%d, want 1 and 0", fl.checks, fl.deploys)
+	}
+	if res.RequeueAfter != DefaultFastLaneResync {
+		t.Errorf("RequeueAfter = %v, want %v", res.RequeueAfter, DefaultFastLaneResync)
+	}
+}
+
+// A failed check (loader briefly unreachable) is not proof the worker is
+// gone: keep Ready, don't redeploy, try again next interval.
+func TestFastLaneReadyAppCheckErrorRetriesLater(t *testing.T) {
+	app := readyWorkerdApp("blip", "w-2:9100")
+	fl := &checkingFastLane{checkErr: errors.New("connection refused")}
+	r := newReconciler(t, app, func(r *Reconciler) { r.FastLane = fl })
+
+	got, res := runOnce(t, r, app)
+	if fl.deploys != 0 {
+		t.Errorf("deploys = %d, want 0 on a failed check", fl.deploys)
+	}
+	if got.Status.Phase != vibedv1.PhaseReady {
+		t.Errorf("phase = %s, want Ready", got.Status.Phase)
+	}
+	if res.RequeueAfter != DefaultFastLaneResync {
+		t.Errorf("RequeueAfter = %v, want %v", res.RequeueAfter, DefaultFastLaneResync)
 	}
 }
