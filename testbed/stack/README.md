@@ -1,8 +1,10 @@
-# Local stack: vibeD + routeD + mindD + hiveD (Tilt)
+# Local stack: vibeD + routeD + mindD + hiveD + StewarD (Tilt)
 
 One command brings up the whole vibeD stack on a local kind cluster, built
-from your checkouts, plus a guided demo that touches all four projects. Use it
-to test changes across projects or to show the stack to someone.
+from your checkouts, plus a guided demo that touches all five projects. Use it
+to test changes across projects or to show the stack to someone. A walkthrough
+of the demo with real output is on vibed.run:
+[Try the whole stack](https://vibed.run/docs/getting-started/try-the-stack).
 
 `make dev` stays the way to work on vibeD alone (with Keycloak and the
 observability stack). This is a separate cluster, `vibed-stack`, so the two
@@ -24,7 +26,8 @@ never collide.
   ├── vibeD/    (this repository)
   ├── routeD/   git clone https://github.com/vibed-project/routeD.git
   ├── mindD/    git clone https://github.com/vibed-project/mindD.git
-  └── hiveD/    git clone https://github.com/vibed-project/hiveD.git
+  ├── hiveD/    git clone https://github.com/vibed-project/hiveD.git
+  └── StewarD/  git clone https://github.com/vibed-project/StewarD.git
   ```
 
   Somewhere else? `export STACK_SRC=/path/to/dir-holding-them`.
@@ -37,8 +40,8 @@ make stack-up        # creates kind-vibed-stack if needed, then tilt up
 
 Press space for the Tilt UI (http://localhost:10350). The first build takes
 30-40 minutes (Go, Node and two Rust images, one at a time); after that only what changed is
-rebuilt. Edit code in any of the four repositories and Tilt rebuilds and
-rolls that service.
+rebuilt, and a restart with a warm podman cache takes a few minutes. Edit
+code in any of the five repositories and Tilt rebuilds and rolls that service.
 
 | What | Where |
 |------|-------|
@@ -49,9 +52,10 @@ rolls that service.
 | routeD mock gateway | http://localhost:8802/_control/requests |
 | hiveD Keeper | http://localhost:8803/healthz |
 | mindD HTTP gateway | http://localhost:8804/ |
+| StewarD (web UI, REST `/v1`, MCP `/mcp`) | http://localhost:8805/ |
 
 vibeD is on 8800 rather than `make dev`'s 8080 so the two clusters (and
-anything else on 8080) can coexist. Ports 8801-8804 are Tilt port-forwards:
+anything else on 8080) can coexist. Ports 8801-8805 are Tilt port-forwards:
 they exist while Tilt runs.
 
 ### Options
@@ -62,11 +66,13 @@ Pass Tilt arguments through `stack.sh`, or run Tilt directly:
 testbed/stack/stack.sh up -- --prebuilt routed,mindd,hived   # released images, skip those builds
 testbed/stack/stack.sh up -- --pools static                  # fewer warm pools, faster start
 testbed/stack/stack.sh up -- --parallel 2                    # two builds at once (needs a roomy podman machine)
+tilt args -- --prebuilt mindd                                # switch a running Tilt, no restart
 tilt up -f testbed/stack/Tiltfile vibed routed               # only some services (deps come along)
 ```
 
-`--prebuilt` pins routeD v0.1.6, mindD v0.2.0 and hiveD `latest`. vibeD always
-builds from this checkout.
+`--prebuilt` takes a comma list or the flag once per project and pins routeD
+v0.1.6, mindD v0.3.0 and hiveD v0.3.0. vibeD always builds from this
+checkout, and so does StewarD, which has no released image yet.
 
 ## Demo
 
@@ -76,7 +82,7 @@ Click the **demo** resource's trigger button in the Tilt UI, or:
 make stack-demo
 ```
 
-It takes about a minute. Each step is also its own button under `demo-steps`:
+It takes a few seconds. Each step is also its own button under `demo-steps`:
 
 1. **routeD** sends the same `model: auto` request four ways: plain (the
    cheapest tier that meets the quality floor wins), tagged as personal data
@@ -88,13 +94,24 @@ It takes about a minute. Each step is also its own button under `demo-steps`:
    reads a note, a read-only token can't write, another tenant can't see the
    note, and a token can't leave its namespace.
 3. **hiveD** applies a Colony, an Agent and an AgentVersion like Kubernetes
-   manifests and starts a Run.
-4. **vibeD** turns the results into a web page and deploys it: classified as
-   static, a warm `static` sandbox is claimed, the source injected and
+   manifests, starts a Run, shows its event log (empty: no executor) and
+   reads the Run back over the Keeper's HTTP/JSON (Connect) API.
+4. **StewarD** writes the user's profile over the REST API (five entries,
+   one restricted, one preference). Agent `report-writer` calls `resolve`
+   over MCP without a key (denied), then with a key the user issued and a
+   grant narrowed to style and context: it gets the boundary, style and the
+   normal context entry, not the preference or the restricted one. Its
+   `request_access` and `propose_update` wait for the user; after the user
+   revokes it, its next read is denied. The hash-chained ledger lists all
+   three reads and `stewardd ledger verify` checks it. The script prints a
+   login link for StewarD's UI.
+5. **vibeD** turns the results into a web page and deploys it: classified as
+   static, a warm `static-nginx` sandbox is claimed, the source injected and
    Caddy routes `http://<label>.localhost` to it. Open the printed URL.
 
-Running it again redeploys the same app with fresh results. `demo-reset`
-deletes the app and clears local results.
+Running it again redeploys the same app with fresh results and starts
+StewarD over with an empty profile. `demo-reset` deletes the app, clears the
+mock gateway's log, restarts StewarD and clears local results.
 
 For a live agent demo afterwards, point Claude Desktop, Claude Code or Goose at
 `http://localhost:8800/mcp` and ask it to deploy something (see
@@ -109,7 +126,7 @@ testbed/stack/
 ├── stack.sh           up | demo | status | down (wrapped by make stack-*)
 ├── kind-config.yaml   cluster vibed-stack, host ports 80 and 8800
 ├── values/            Helm overlays for vibeD, routeD, mindD
-├── k8s/               hiveD (Keeper + Postgres), routeD mock gateway
+├── k8s/               hiveD (Keeper + Postgres), StewarD, routeD mock gateway
 ├── scripts/           podman build + kind load, dev keys
 ├── demo/              one script per project + run.sh
 └── .local/            generated, git-ignored: dev mindD keypair, demo output
@@ -124,6 +141,11 @@ Tilt tags each build uniquely, so no registry is involved.
   needs a Docker or Podman socket, which a kind node doesn't have, so Runs stay
   `PENDING` and the hiveD to mindD and routeD wiring (which goes through Cells)
   isn't active. The Keeper API, CLI, storage and event log are real.
+- **StewarD runs in local mode** from `k8s/steward.yaml`: one user, SQLite in
+  an `emptyDir` (a pod restart starts it empty). Its Helm chart deploys
+  shared mode only (Postgres + OIDC), and hiveD run tokens need shared mode,
+  so they are not part of the demo. Local mode listens on the pod's loopback
+  only: Tilt's port-forward reaches it, nothing else in the cluster does.
 - **mindD keeps memory in RAM.** A pod restart clears it.
 - Each project builds from whatever is checked out, including uncommitted
   changes. Check out `main` in the siblings (or use `--prebuilt`) for a clean

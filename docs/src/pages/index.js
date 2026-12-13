@@ -128,6 +128,17 @@ function Stack() {
           documented APIs, so you can swap any of them out.
         </p>
         <StackDiagram />
+        <p className={styles.sectionLead} style={{marginTop: '2.5rem', marginBottom: 0}}>
+          Want to see them work? One command builds all five on a local kind cluster and runs a
+          short demo: routeD picking and blocking models, mindD enforcing capability tokens, hiveD
+          storing agents and Runs, StewarD handing an agent only what the user granted, and vibeD
+          publishing the results as an app.
+        </p>
+        <div className={styles.buttons}>
+          <Link className="button button--secondary button--lg" to="/docs/getting-started/try-the-stack">
+            Try the whole stack
+          </Link>
+        </div>
       </div>
     </section>
   );

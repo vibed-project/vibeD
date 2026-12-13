@@ -6,8 +6,8 @@
 # Host ports:
 #   80   -> Caddy (NodePort 31080): deployed vibeD apps at http://<label>.localhost
 #   8800 -> vibeD API, dashboard and /mcp (NodePort 31808)
-# Everything else (routeD, hiveD, mindD) is reached through Tilt port-forwards
-# on 8801-8804, so it only exists while `tilt up` runs.
+# Everything else (routeD, hiveD, mindD, StewarD) is reached through Tilt port-forwards
+# on 8801-8805, so it only exists while `tilt up` runs.
 #
 # If you change a host port here, change the matching value in Tiltfile
 # (VIBED_HOST_PORT / APPS_HOST_PORT) and recreate the cluster.

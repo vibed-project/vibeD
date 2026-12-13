@@ -11,6 +11,7 @@ mkdir -p "$RESULTS"
 : "${ROUTED_URL:=http://localhost:8801}"
 : "${MOCKGW_URL:=http://localhost:8802}"
 : "${HIVED_URL:=http://localhost:8803}"
+: "${STEWARD_URL:=http://localhost:8805}"
 
 if [[ -t 1 || -n "${TILT_HOST:-}${FORCE_COLOR:-}" ]]; then
   B=$'\033[1m' DIM=$'\033[2m' G=$'\033[32m' Y=$'\033[33m' R=$'\033[31m' C=$'\033[36m' N=$'\033[0m'
