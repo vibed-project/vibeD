@@ -451,6 +451,17 @@ cosign verify \
   ghcr.io/vibed-project/routed:v0.1.6
 ```
 
+Verify downloaded release files (chart package and SBOMs) against the
+release's `SHA256SUMS`:
+
+```sh
+gh release download v0.1.6 -R vibed-project/routeD --dir routed-v0.1.6
+cd routed-v0.1.6 && sha256sum -c SHA256SUMS
+```
+
+`SHA256SUMS` itself is not signed, so it detects corrupted or mismatched
+downloads; the cosign signature on the images is the authenticity check.
+
 `cargo deny` gates advisories and licenses in CI, and the toolchain and runtime
 images are digest-pinned Debian releases kept in lockstep. Local builds are
 marked `-dev` and are never signed. Release process and rationale:

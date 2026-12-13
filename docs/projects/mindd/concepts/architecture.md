@@ -110,7 +110,9 @@ full restart. See [Hot reload](../config/hot-reload.md).
   recall is composed by the agent (sharing ids across blocks), not by the
   sidecar.
 
-These limits apply to the `mindd` sidecar. Data intake and context serving are
-planned as a separate, optional **context plane**: clients of the public API
-that run outside the sidecar and are not built yet. See
+These limits apply to the `mindd` sidecar. Data intake and context serving
+belong to a separate, optional **context plane**: clients of the public API
+that run outside the sidecar. The intake half,
+[`mindd-ingest`](../ops/ingest.md), is on `main` as a preview and ships in the
+next release; context serving (`mindd-context`) is planned and not built yet. See
 [ADR-0004](https://github.com/vibed-project/mindD/blob/main/docs/adr/0004-context-plane.md).

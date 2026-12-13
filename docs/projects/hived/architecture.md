@@ -48,7 +48,7 @@ hiveD is two binaries with one hard line between them.
 | Where it runs | Control plane, alongside Postgres | Inside every Cell |
 | Owns | Resources, scheduling, identity, policy, budgets, audit | The agent loop, checkpoints, tool and model calls |
 | Never does | Executes agent logic | Makes a policy decision |
-| Status | Implemented, with the Scheduler since v0.2.0 | Not built yet |
+| Status | Implemented, with the Scheduler since v0.2.0 | On `main` after v0.2.0, not released yet |
 
 The reason for the split is that agent code is untrusted. It is arbitrary
 user code, often driven by model output, running in a sandbox. If the
@@ -135,7 +135,9 @@ then fails. If the Executor cannot report on a Cell, that alone loses nothing.
 
 **No two Cells.** The new attempt is recorded first, which locks the old
 Cell's tokens out. Its Cell is created only once the Executor has confirmed
-that the old one is gone.
+that every earlier Cell has stopped. v0.2.0 removes a lost Cell at once. On
+`main` it is stopped and kept, with its logs for `hived logs`, until the Run
+is finished, and for `HIVED_CELL_RETENTION` after that.
 
 **One winner.** Every status write is conditional on the version it was
 computed from. If a Drone finishes just as the Scheduler decides its Cell is
@@ -213,21 +215,23 @@ not sent again. A server that answers with a tool error is a normal answer.
 Records hold tool arguments and results and are deleted after
 `HIVED_TOOL_CALL_RETENTION`.
 
-**Child Runs.** The Keeper serves `spawn_run`, `wait_run` and `AGENT` Tools
+**Child Runs.** On `main` after v0.2.0, the Keeper serves `spawn_run`, `wait_run` and `AGENT` Tools
 itself. An `AGENT` Tool starts a child Run of its Agent; `spawn_run` does the
 same for any Agent an `AGENT` Tool of the AgentVersion names. A child is named
 from (Run, step, call id), so repeating the call never starts a second one. A
 Run may start 8 children, and a child may start none. `wait_run` returns the
 child's phase and, when it has ended, its result; it answers within 20 seconds
 and is repeated until `done` is true. A Run may wait only on its own children.
-A child is not stopped when its parent is.
+A child is not stopped when its parent is. Children carry `parentRunRef` and
+the label `hived.io/parent-run`. To offer them, declare `BUILTIN` and `AGENT`
+Tools in the AgentVersion; see [Tool](./resources.md#tool).
 
 ## The Drone
 
-`hived-drone` is the runtime inside a Cell (ADR-0008). It reads its Run from
-the Keeper with the bootstrap token, then loops: ask the model through the
-Model Gateway, run the tool calls through the Tool Broker, add the results to
-the transcript, ask again. A reply with no tool calls is the Run's output, and
+On `main` after v0.2.0. `hived-drone` is the runtime inside a Cell (ADR-0008).
+It reads its Run from the Keeper with the bootstrap token, then loops: ask the
+model through the Model Gateway, run the tool calls through the Tool Broker,
+add the results to the transcript, ask again. A reply with no tool calls is the Run's output, and
 the Drone reports it with `Finish`.
 
 It keeps no state of its own. The whole transcript is one checkpoint in mindD,

@@ -74,18 +74,29 @@ What works:
 - A docker-compose dev stack (Keeper plus Postgres) and released binaries
   and a container image.
 
+On `main`, not released yet:
+
+- The Drone, `hived-drone`, which runs the agent loop inside a Cell and
+  resumes a Run from its last checkpoint in a new Cell. With the compose
+  overlay `deploy/compose/cells.yaml` an agent runs end to end.
+- Child Runs: the Tool Broker serves `spawn_run`, `wait_run` and `AGENT`
+  Tools.
+- `hived logs <run> --follow`, across every attempt's Cell.
+- `examples/hello-agent`, the smallest complete Agent, and M1's acceptance
+  test, which kills Cells mid-run and checks that the Run resumes.
+- Releases signed with Sigstore cosign.
+
 What does not work yet:
 
-- **No agent runs end to end.** The `hived-drone` binary, the Drone that
-  would work inside a Cell, does not exist. Its proto contract is defined;
-  the implementation is not.
+- **No agent runs end to end in v0.2.0.** The Drone that works inside a Cell
+  is not part of it; it is on `main`.
 - v0.1.0 had no authentication and `List` returned every Colony's resources
   when no colony was given. Do not expose a v0.1.0 Keeper to untrusted
   callers.
 - Policy is stored but never evaluated. `Tool.spec.riskClass` is recorded and
   not enforced.
-- `hived approve` exits non-zero on purpose. `hived logs` needs a Keeper
-  that runs Cells.
+- `hived approve` exits non-zero on purpose. So does `hived logs` in v0.2.0;
+  on `main` it works with a Keeper that runs Cells.
 
 The full list is in [Roadmap and known limitations](./roadmap.md).
 
