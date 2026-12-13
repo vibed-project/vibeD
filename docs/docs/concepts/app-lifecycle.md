@@ -107,7 +107,7 @@ vibeD reports two condition types on `status.conditions`, using the standard `me
 | Type | `True` means | Common reasons on `False` |
 |---|---|---|
 | **SourceValid** | `spec.source` resolves to exactly one of `tarballRef` / `gitRef`. | `SourceMissing`, `SourceAmbiguous` |
-| **Ready** | The app is serving traffic. | `Claiming`, `Starting`, `TemplateInvalid`, `TemplateMissing`, `ClaimFailed`, `AgentUnreachable`, `InjectFailed`, `ServiceFailed`, `RouterFailed`, `Suspended` |
+| **Ready** | The app is serving traffic. | `Claiming`, `Starting`, `TemplateValidationPending`, `TemplateInvalid`, `TemplateMissing`, `ClaimFailed`, `AgentUnreachable`, `InjectFailed`, `ServiceFailed`, `RouterFailed`, `Suspended` |
 
 ## Suspend & resume
 

@@ -28,10 +28,12 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
+	toolscache "k8s.io/client-go/tools/cache"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
@@ -102,7 +104,7 @@ func Main() {
 	flag.BoolVar(&validateImages, "validate-images", true,
 		"Validate warm-pool base images (BYO contract) and hard-gate deploys whose image is invalid. Disable for trusted/air-gapped installs.")
 	flag.BoolVar(&strictValidation, "template-validation-strict", false,
-		"Strict gate: deny claims for slots without a Valid recorded result AND when the warm-pool pod's current ImageID drifts from the validated digest (mutable-tag bypass guard). Default fail-open during the 2-minute warmup.")
+		"Strict gate: hold claims (the app waits in Claiming) for slots without a Valid recorded result AND when the warm-pool pod's current ImageID drifts from the validated digest (mutable-tag bypass guard), until the slot is (re-)validated. Default: fail-open while a slot is not yet validated.")
 	flag.StringVar(&poolNamespace, "pool-namespace", "vibed-pools",
 		"Namespace where SandboxWarmPool / SandboxTemplate live (matches templates/*/template.yaml).")
 	flag.StringVar(&agentToken, "agent-token", os.Getenv("VIBED_AGENT_TOKEN"),
@@ -319,6 +321,34 @@ func Main() {
 			Probe:     templatevalidate.HTTPInfoProbe{},
 		}
 		if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+			// Re-validate as soon as a warm-pool pod becomes Ready, so a fresh
+			// install (or a rolled pool) is usable without waiting for the
+			// timer. The buffered channel coalesces a burst of pods becoming
+			// Ready into one extra pass; the ticker stays as a backstop.
+			trigger := make(chan struct{}, 1)
+			poke := func() {
+				select {
+				case trigger <- struct{}{}:
+				default:
+				}
+			}
+			if inf, err := mgr.GetCache().GetInformer(ctx, &corev1.Pod{}); err != nil {
+				logger.Warn("warm-pool pod informer unavailable; validating on the timer only", "error", err)
+			} else if _, err := inf.AddEventHandler(toolscache.ResourceEventHandlerFuncs{
+				AddFunc: func(obj any) {
+					if templatevalidate.WarmPodBecameReady(nil, obj) {
+						poke()
+					}
+				},
+				UpdateFunc: func(oldObj, newObj any) {
+					if templatevalidate.WarmPodBecameReady(oldObj, newObj) {
+						poke()
+					}
+				},
+			}); err != nil {
+				logger.Warn("watching warm-pool pods failed; validating on the timer only", "error", err)
+			}
+
 			runValidation(ctx, validator, logger)
 			t := time.NewTicker(2 * time.Minute)
 			defer t.Stop()
@@ -327,8 +357,9 @@ func Main() {
 				case <-ctx.Done():
 					return nil
 				case <-t.C:
-					runValidation(ctx, validator, logger)
+				case <-trigger:
 				}
+				runValidation(ctx, validator, logger)
 			}
 		})); err != nil {
 			fatal(logger, "add image validator", err)
@@ -374,7 +405,11 @@ func runValidation(ctx context.Context, v *templatevalidate.Validator, logger *s
 		return
 	}
 	for _, r := range results {
-		if !r.Valid {
+		switch {
+		case r.Valid:
+		case r.Pending:
+			logger.Info("template image validation pending", "template", r.Template, "image", r.Image, "reason", r.Reason)
+		default:
 			logger.Warn("template image invalid", "template", r.Template, "image", r.Image, "reason", r.Reason)
 		}
 	}

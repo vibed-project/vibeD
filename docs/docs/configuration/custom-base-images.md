@@ -16,7 +16,9 @@ When you register a custom image, the controller boot-checks it against a contra
 2. The image declares the language the slot expects (e.g. a `node-24` image must declare `node`).
 3. The declared **runtime probe** actually succeeds (e.g. `node --version` exits 0), proving the runtime is really present.
 
-If validation fails, apps routed to that slot go **`Failed`** with a `TemplateInvalid` condition and the exact reason (wrong language, missing runtime, no agent), instead of silently breaking. Slots not yet validated are allowed through (the validator re-runs every 2 minutes).
+If validation fails, apps routed to that slot go **`Failed`** with a `TemplateInvalid` condition and the exact reason (wrong language, missing runtime, no agent), instead of silently breaking.
+
+The controller validates every slot at startup, again as soon as a warm-pool pod becomes Ready, and every 2 minutes as a backstop. A slot it can't check yet (no Ready pool pod, for example right after install) is *pending*, not invalid: apps are allowed through in the default mode, and in strict mode (`--template-validation-strict`) they wait in `Claiming` with a `TemplateValidationPending` condition until the slot is validated. A pending slot never fails an app; `vibed validate-images` lists it as `pending`.
 
 ## Creating your own base image
 

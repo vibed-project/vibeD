@@ -12,7 +12,7 @@ import (
 // so alerts can match `vibed_template_validation{result="invalid"} == 1`.
 var validationGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 	Name: "vibed_template_validation",
-	Help: "Bring-your-own base-image validation state per template slot (1 = current state; result=valid|invalid).",
+	Help: "Bring-your-own base-image validation state per template slot (1 = current state; result=valid|pending|invalid).",
 }, []string{"template", "result"})
 
 var registerOnce sync.Once
@@ -26,11 +26,17 @@ func RegisterMetrics() {
 // RecordResults updates the metric from a validation pass.
 func RecordResults(results []Result) {
 	for _, r := range results {
-		valid, invalid := 0.0, 1.0
-		if r.Valid {
-			valid, invalid = 1.0, 0.0
+		valid, pending, invalid := 0.0, 0.0, 0.0
+		switch {
+		case r.Valid:
+			valid = 1
+		case r.Pending:
+			pending = 1
+		default:
+			invalid = 1
 		}
 		validationGauge.WithLabelValues(r.Template, "valid").Set(valid)
+		validationGauge.WithLabelValues(r.Template, "pending").Set(pending)
 		validationGauge.WithLabelValues(r.Template, "invalid").Set(invalid)
 	}
 }

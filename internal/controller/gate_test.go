@@ -25,20 +25,24 @@ func TestConfigMapTemplateGate(t *testing.T) {
 	if err := v.Persist(context.Background(), []templatevalidate.Result{
 		{Template: "node-24", Valid: false, Reason: "wrong language"},
 		{Template: "python-313", Valid: true},
+		{Template: "go-123", Pending: true, Reason: "no Ready warm-pool pod for this slot yet"},
 	}); err != nil {
 		t.Fatalf("persist: %v", err)
 	}
 
 	g := &ConfigMapTemplateGate{Client: c, Namespace: "vibed-apps"}
 
-	if ok, reason := g.Allowed(context.Background(), "node-24"); ok || reason == "" {
-		t.Errorf("invalid slot: allowed=%v reason=%q, want denied with a reason", ok, reason)
+	if d, reason := g.Check(context.Background(), "node-24"); d != GateDeny || reason == "" {
+		t.Errorf("invalid slot: decision=%v reason=%q, want deny with a reason", d, reason)
 	}
-	if ok, _ := g.Allowed(context.Background(), "python-313"); !ok {
-		t.Error("valid slot should be allowed")
+	if d, _ := g.Check(context.Background(), "python-313"); d != GateAllow {
+		t.Errorf("valid slot: decision=%v, want allow", d)
 	}
-	if ok, _ := g.Allowed(context.Background(), "never-validated"); !ok {
-		t.Error("unvalidated slot should be allowed (warm-up window), not blocked")
+	if d, _ := g.Check(context.Background(), "never-validated"); d != GateAllow {
+		t.Errorf("unvalidated slot: decision=%v, want allow (warm-up window)", d)
+	}
+	if d, _ := g.Check(context.Background(), "go-123"); d != GateAllow {
+		t.Errorf("pending slot (no Ready pool pod yet): decision=%v, want allow (#189)", d)
 	}
 }
 
@@ -78,6 +82,7 @@ func TestConfigMapTemplateGateStrict(t *testing.T) {
 		{Template: "python-313", Valid: true, ImageID: validatedID},
 		{Template: "ts-22", Valid: true, ImageID: validatedID}, // pod now serves driftedID
 		{Template: "missing-id", Valid: true, ImageID: ""},     // ancient result, no digest captured
+		{Template: "go-123", Pending: true, Reason: "no Ready warm-pool pod"},
 	}); err != nil {
 		t.Fatalf("persist: %v", err)
 	}
@@ -86,20 +91,21 @@ func TestConfigMapTemplateGateStrict(t *testing.T) {
 
 	cases := []struct {
 		slot      string
-		wantAllow bool
+		want      GateDecision
 		reasonSub string
 	}{
-		{"node-24", false, "wrong language"},            // recorded failure: always denied
-		{"python-313", true, ""},                        // valid + ImageID matches live pod
-		{"never-validated", false, "not yet validated"}, // strict: warmup denial
-		{"ts-22", false, "image has changed"},           // strict: digest drift
-		{"missing-id", false, "no recorded ImageID"},    // strict: legacy result
+		{"node-24", GateDeny, "wrong language"},            // recorded failure: always denied
+		{"python-313", GateAllow, ""},                      // valid + ImageID matches live pod
+		{"never-validated", GateWait, "not yet validated"}, // strict: warm-up waits, never fails
+		{"go-123", GateWait, "no Ready warm-pool pod"},     // strict: pending waits (#189)
+		{"ts-22", GateWait, "image has changed"},           // strict: digest drift awaits re-validation
+		{"missing-id", GateWait, "no recorded ImageID"},    // strict: legacy result awaits re-validation
 	}
 	for _, tc := range cases {
 		t.Run(tc.slot, func(t *testing.T) {
-			ok, reason := g.Allowed(context.Background(), tc.slot)
-			if ok != tc.wantAllow {
-				t.Fatalf("allowed=%v, want %v (reason=%q)", ok, tc.wantAllow, reason)
+			d, reason := g.Check(context.Background(), tc.slot)
+			if d != tc.want {
+				t.Fatalf("decision=%v, want %v (reason=%q)", d, tc.want, reason)
 			}
 			if tc.reasonSub != "" && !strings.Contains(reason, tc.reasonSub) {
 				t.Errorf("reason %q does not contain %q", reason, tc.reasonSub)
