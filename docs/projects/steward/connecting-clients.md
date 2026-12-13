@@ -1,3 +1,8 @@
+---
+sidebar_position: 4
+title: Connecting MCP clients
+---
+
 # Connecting MCP clients
 
 Every client has an **agent id**: `claude-code`, `codex`, `cursor`,
@@ -55,6 +60,15 @@ Authorization: Bearer stwd_...
 
 `X-Steward-Agent` is not needed; if sent, it is only a label for reads
 without a valid key.
+
+## A shared StewarD
+
+If your organization runs StewarD in [shared mode](shared-mode.md)
+(preview), you do not run `stewardd serve` yourself. Create a key per
+agent on the shared StewarD's **Agents** page, then point HTTP clients
+at `<public_url>/mcp` with that key, or start stdio-only clients with
+`stewardd mcp --remote <public_url> --key-file <file>`. See
+[Connecting agents](shared-mode.md#connecting-agents).
 
 The client configuration formats below were current when this was
 written; check your client's documentation if one has changed.

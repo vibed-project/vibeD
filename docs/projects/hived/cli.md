@@ -6,8 +6,9 @@ title: CLI reference
 # `hived` CLI reference
 
 `hived` drives a hiveD Keeper: apply resources, inspect Runs, watch events.
-This page documents every command and flag that exists in v0.2.0. Commands
-described in the design brief but not implemented are listed at the bottom.
+This page documents every command and flag that exists in v0.2.0, and marks
+what is new on `main` since then. Commands described in the design brief but
+not implemented are listed at the bottom.
 
 ```
 hived [command] [flags]
@@ -30,7 +31,7 @@ These are accepted by every subcommand.
 - Unary commands get it as a context deadline, which bounds the whole request.
 - `apply` applies it per document, so a 100-document manifest does not fail
   because the whole apply took longer than one request's timeout.
-- Streaming commands (`watch`) are not bounded by it. It still applies to dial
+- Streaming commands (`watch`, `logs`) are not bounded by it. It still applies to dial
   and response headers on the transport, so a black-hole server cannot hang
   the CLI, but an established stream stays open.
 
@@ -201,6 +202,9 @@ hived logs <run> [--follow]
 |---|---|---|---|
 | `--follow`, `-f` | bool | `false` | Keep printing, across new attempts, until the Run is finished. |
 
+New on `main` after v0.2.0; in v0.2.0 the command exits non-zero with a "not
+implemented" message. Requires `--colony`.
+
 Prints what the Run's Cells wrote, oldest attempt first. stdout gets only the
 Cells' output. stderr gets a line where each attempt starts, such as
 `==> attempt 2 (cell hived-cell-...) <==`, so a Cell that was lost and
@@ -212,6 +216,10 @@ Cell is removed its output is gone. Needs an operator token and a Keeper with
 an [executor](./quickstart.md#running-cells); without one the Keeper answers
 `CodeUnimplemented`.
 
+```bash
+hived --colony acme logs run-1 --follow
+```
+
 ### `hived approve`
 
 ```
@@ -219,8 +227,8 @@ hived approve <run>
 ```
 
 No flags. **Always exits non-zero** with a "not implemented" message.
-Approving a pending tool call requires the Policy engine, an Approval resource
-and the Tool Broker. None of them exists.
+Approving a pending tool call requires the Policy engine and an Approval
+resource. Neither exists.
 
 ### `hived version`
 

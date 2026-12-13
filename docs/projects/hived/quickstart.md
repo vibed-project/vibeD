@@ -26,8 +26,9 @@ Three options.
 
 **Release binaries.** Every [release](https://github.com/vibed-project/hiveD/releases)
 attaches `hived` and `hived-keeper` binaries for linux, macOS and Windows on
-amd64 and arm64, plus a `checksums.txt`. Releases after v0.2.0 also sign
-`checksums.txt` and the Keeper image with [Sigstore](https://www.sigstore.dev/)
+amd64 and arm64, plus a `checksums.txt`. In releases after v0.2.0 the Linux
+archives also carry `hived-drone`. Those releases also sign `checksums.txt`
+and the Keeper and Drone images with [Sigstore](https://www.sigstore.dev/)
 cosign, keyless; there is no key to download. With cosign v2.4 or newer:
 
 ```bash
@@ -42,6 +43,10 @@ cosign verify "ghcr.io/vibed-project/hived-keeper:v${VERSION}" \
   --certificate-identity "https://github.com/vibed-project/hiveD/.github/workflows/ci.yaml@refs/tags/v${VERSION}" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+Verify `ghcr.io/vibed-project/hived-drone` the same way. Images built from
+`main` are signed too; their certificate identity ends in `@refs/heads/main`
+instead of the tag.
 
 **With a Go toolchain:**
 
@@ -64,7 +69,9 @@ The Keeper ships as a container image:
 docker pull ghcr.io/vibed-project/hived-keeper:v0.2.0
 ```
 
-The image is multi-arch (linux amd64 and arm64).
+The image is multi-arch (linux amd64 and arm64). The Drone, which runs inside
+each Cell, has its own image, `ghcr.io/vibed-project/hived-drone`, built from
+`main` after v0.2.0 and published with every later release.
 
 Pin a version tag. `:latest` is republished on every push to `main`, not only
 on releases, so it does not track the newest release and can move under you.
@@ -121,7 +128,24 @@ The Keeper is configured entirely through environment variables.
 New in v0.2.0. By default the Keeper runs nothing. The Drone, `hived-drone`,
 is on `main` after v0.2.0, with its image `ghcr.io/vibed-project/hived-drone`.
 The compose stack does not configure the Scheduler; `deploy/compose/cells.yaml`
-is an overlay that does.
+is an overlay that does. On `main` it runs an agent end to end on one machine:
+it turns the Scheduler on, with the Drone in each Cell, the `fake` model and
+mindD for checkpoints. It needs two signing keys and the Drone image on the
+engine, and it turns insecure dev auth off. `deploy/compose/README.md`
+("Running Cells") has the commands. Development only.
+
+`examples/hello-agent` is the smallest complete Agent on that stack: a Run
+that calls a real MCP tool through the Tool Broker, on the `fake` model or on
+Ollama. Its README shows how to start the stack with its tool server through
+`make test-acceptance`, which needs Docker, and then:
+
+```bash
+hived apply -f examples/hello-agent/hello.yaml
+hived apply -f examples/hello-agent/version-fake.yaml
+hived --colony demo run hello --name hello-1 --input '{"name":"colony"}'
+hived --colony demo get run hello-1      # SUCCEEDED, output "Hello, colony!"
+hived --colony demo logs hello-1
+```
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -150,7 +174,7 @@ must name a configured provider.
 | `HIVED_MODEL_API_KEY_FILE` | none | File holding its API key. Needs `https`, except to loopback. |
 | `HIVED_MODEL_MAX_TOKENS_FIELD` | `max_tokens` | Field used to cap replies. Some models need `max_completion_tokens`. |
 | `HIVED_MODEL_FAKE` | `false` | Adds the provider `fake`, which calls no model. For tests and demos. |
-| `HIVED_MODEL_FAKE_SCRIPT` | none | Scripted replies for `fake`: a JSON list such as `[{"content":"hi"}]`, or an object of lists keyed by model name with `"*"` as the default. Replies may set `delay_ms` and use `{{tool.<path>}}` from the latest tool result; see `examples/hello-agent`. |
+| `HIVED_MODEL_FAKE_SCRIPT` | none | Path to a file of scripted replies for `fake`, which needs `HIVED_MODEL_FAKE=true`: a JSON list such as `[{"content":"hi"}]`, or an object of lists keyed by model name with `"*"` as the default. Replies may set `delay_ms` and use `{{tool.<path>}}` from the latest tool result; see `examples/hello-agent`. |
 
 See [Model Gateway](./architecture.md#model-gateway) for what it allows.
 
@@ -350,9 +374,9 @@ hived approve run-1
 ```
 
 It exits non-zero with a "not implemented" message: `approve` needs the Policy
-engine, an Approval resource and the Tool Broker. `hived logs run-1` works
-once the Keeper runs Cells; on a Keeper without an executor it fails with
-`CodeUnimplemented`.
+engine and an Approval resource. On `main`, `hived logs run-1` works once the
+Keeper runs Cells; on a Keeper without an executor it fails with
+`CodeUnimplemented`. In v0.2.0 it exits non-zero too.
 
 ## Pointing the CLI elsewhere
 

@@ -1,9 +1,14 @@
+---
+sidebar_position: 5
+title: The access ledger
+---
+
 # The access ledger
 
 Every resolve writes one access event, and every `check_outcome` one
 check record. Events form one hash chain per
 owner: each event's hash covers its content and the previous event's
-hash. The exact format is in [spec/ledger.md](https://github.com/vibed-project/StewarD/blob/542910cb910928d25d7c768478be46b85a15e4f0/spec/ledger.md) and the
+hash. The exact format is in [spec/ledger.md](https://github.com/vibed-project/StewarD/blob/main/spec/ledger.md) and the
 reasoning in [ADR-0004](adr/ADR-0004-ledger-hash-chain.md).
 
 ## What a record contains
@@ -38,6 +43,9 @@ BROKEN at seq 17: hash does not match the event's content (event modified)
 ```
 
 The **Who read what** tab runs the same check and shows the head.
+`stewardd ledger verify` reads the local database; in
+[shared mode](shared-mode.md) each user verifies their own ledger in
+that tab.
 
 ## Keep the head somewhere else
 

@@ -179,7 +179,7 @@ change an agent, create a new version.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `maxSteps` | int64 | |
+| `maxSteps` | int64 | Model replies a Run may take, over all attempts. Enforced by the [Drone](./architecture.md#the-drone) on `main` after v0.2.0; `0` or unset means 100. |
 | `maxTokens` | int64 | Total model tokens for a Run, over all attempts. Enforced by the [Model Gateway](./architecture.md#model-gateway) since v0.2.0. `0` means no limit. |
 | `maxCost` | string | Decimal string. Refused since v0.2.0: there is no price table to enforce it with. |
 | `timeout` | duration | Run wall clock, for example `300s`. |
@@ -223,7 +223,7 @@ configured, and always in v0.1.0, a Run stays `PENDING`. See
 | `version` | string | AgentVersion to pin, by its `spec.version` or resource name. Checked when the Run is scheduled, not when it is applied. |
 | `input` | struct | Arbitrary JSON object passed to the Run. |
 | `sessionRef` | string | Session grouping. Session is not a resource yet. |
-| `parentRunRef` | string | Set when a Run was spawned by another Run. |
+| `parentRunRef` | string | Set when a Run was spawned by another Run. On `main` after v0.2.0 the Tool Broker sets it on child Runs, together with the label `hived.io/parent-run`. |
 | `executorHint` | string | Maps to an Executor lane per ADR-0003. Consumed by nothing today. |
 | `cancel` | bool | Desired state, Kubernetes style: setting it asks the Scheduler to stop the Run and move it to `RUN_PHASE_CANCELLED`. It has no effect on a terminal Run. Once set it cannot be cleared (since v0.2.0). |
 
@@ -271,8 +271,9 @@ references Tools by name in `spec.tools`.
 The design point: the Tool Broker resolves those references and is the only
 component that ever contacts `spec.endpoint`. The Drone never sees a Tool's
 endpoint or credentials. Since v0.2.0 the Broker serves `TOOL_TYPE_MCP`
-Tools. `TOOL_TYPE_BUILTIN` and `TOOL_TYPE_AGENT` Tools are
-stored, and not served yet.
+Tools. On `main` after v0.2.0 it also serves `TOOL_TYPE_BUILTIN` Tools for
+`spawn_run` and `wait_run`, and `TOOL_TYPE_AGENT` Tools; in v0.2.0 they are
+stored and not served.
 
 `spec`:
 
@@ -295,6 +296,55 @@ stored, and not served yet.
 | `TOOL_TYPE_AGENT` | Calling the tool spawns a child Run of `spec.agentRef`. |
 
 `status`: `conditions`, `observedGeneration`.
+
+### Child Runs
+
+On `main` after v0.2.0. The model calls a `BUILTIN` or `AGENT` Tool by the
+name of the Tool resource, so the name may not contain `.`: the model accepts
+only letters, digits, `_` and `-`, and resource names allow no `_`.
+Reference it in the AgentVersion's `spec.tools` by name; it needs no `config`.
+
+- An `AGENT` Tool takes `{input}` and starts a child Run of its Agent.
+- A `BUILTIN` Tool with `builtin: spawn_run` takes `{agent, input}` and starts
+  a child Run of any Agent that an `AGENT` Tool of the same AgentVersion
+  names. Without such an `AGENT` Tool it is not offered.
+- A `BUILTIN` Tool with `builtin: wait_run` takes `{run, timeout_seconds}` and
+  returns the child's `phase`, and once it has ended `done: true` with its
+  `result`. It answers within 20 seconds; ask again while `done` is false.
+
+A Run may start 8 children, and a child is offered none of these tools. See
+[Child Runs](./architecture.md#tool-broker) for how a repeated call is
+handled.
+
+```yaml
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata:
+  name: summarizer
+  colony: acme
+spec:
+  type: TOOL_TYPE_AGENT
+  agentRef: summarizer
+  description: summarize a document
+---
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata:
+  name: spawn-run
+  colony: acme
+spec:
+  type: TOOL_TYPE_BUILTIN
+  builtin: spawn_run
+---
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata:
+  name: wait-run
+  colony: acme
+spec:
+  type: TOOL_TYPE_BUILTIN
+  builtin: wait_run
+```
 
 ```yaml
 apiVersion: hived/v1alpha1
@@ -329,7 +379,7 @@ delete. Since v0.2.0, `Append` requires the Run to exist.
 ADR-0005 fixes a closed vocabulary of UpperCamelCase names and splits it by
 emitter. **Nothing emits any of these in v0.1.0**, because neither emitter
 exists there. Since v0.2.0 the Keeper emits its types when it has an executor
-configured; the Drone does not exist yet. The vocabulary is fixed in advance so that `hived events`, a future
+configured. The Drone on `main` does not append its types yet. The vocabulary is fixed in advance so that `hived events`, a future
 run inspector and any SIEM export can key off `type` without churn.
 
 Keeper-emitted, written by the Scheduler and the Tool Broker:

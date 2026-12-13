@@ -10,7 +10,9 @@ may still change between minor versions, and all ADRs are Draft.
 
 Work is organized into milestones. M0 (foundations) is complete and shipped as
 v0.1.0. M1 (first colony) is in progress: its job is to make a Run actually
-execute. v0.2.0 ships the M1 work packages that have landed so far.
+execute. v0.2.0 ships the M1 work packages that had landed by then, and `main`
+has more that is not released yet; see
+[On `main`, not released yet](#m1-on-main-not-released-yet).
 
 ## M0: shipped in v0.1.0
 
@@ -72,7 +74,7 @@ upgrading from v0.1.0.
 - **Tool Broker.** Drones list and call the MCP tools their AgentVersion
   allows, through the Keeper, which contacts only servers listed in
   `HIVED_TOOL_ENDPOINTS`. A call is never sent twice. `spawn_run`, `wait_run`
-  and `AGENT` Tools are not served yet.
+  and `AGENT` Tools are not served in v0.2.0; they are on `main`.
 - **mindD access for Drones.** A client generated from mindD's vendored `kv`
   and `episodic` API, per-Colony tokens handed out at `Bootstrap`, and a
   pinned mindD service in the compose `mind` profile. Runs of one Colony are
@@ -89,18 +91,51 @@ upgrading from v0.1.0.
 - **A Run's spec is frozen** once it is created, except `spec.cancel`, which
   cannot be cleared once set.
 
-## M1: in scope, not built yet
+## M1: on `main`, not released yet
 
-This is the honest gap. Every item below is planned for the current milestone
-and does not exist in v0.2.0.
+These merged after v0.2.0 was tagged and will ship in the next release. See
+the `[Unreleased]` section of `CHANGELOG.md`. To use them now, build from
+`main` or use the images built from it.
 
-| Not built | What it will do |
-|---|---|
-| Scheduler and `local-docker` follow-ups | Shipped in v0.2.0. Not yet part of them: policy evaluation and a compose setup that runs Cells. |
-| Tool Broker: built-in `spawn_run` | The Broker serves MCP Tools since v0.2.0; `spawn_run` is not served yet. |
-| Using memory | The client, tokens and compose service shipped in v0.2.0. Nothing uses them until the Drone exists. |
-| `hived logs --follow` | On `main` after v0.2.0: every attempt's Cell output, kept until the Run is finished. |
-| `examples/hello-agent` | No examples directory exists. |
+- **The Drone, `hived-drone`** (ADR-0008). The runtime inside a Cell: it runs
+  the default agent loop against the Model Gateway and the Tool Broker, saves
+  a checkpoint to mindD after every model reply, and resumes from it in a
+  replacement Cell without asking the model again or running a tool twice. It
+  stops a Run at `limits.maxSteps` (100 if unset). Its image is
+  `ghcr.io/vibed-project/hived-drone`, and the Linux release archives will
+  carry the binary. See [The Drone](./architecture.md#the-drone).
+- **A compose overlay that runs Cells.** `deploy/compose/cells.yaml` turns the
+  Scheduler on with the Drone, the `fake` model and mindD, so an agent runs
+  end to end on one machine. See [Running Cells](./quickstart.md#running-cells).
+- **Child Runs.** The Tool Broker serves `spawn_run`, `wait_run` and `AGENT`
+  Tools. A Run starts child Runs of the Agents its AgentVersion names, up to
+  8, one level deep, and waits for their results. See
+  [Child Runs](./architecture.md#tool-broker) and the
+  [Tool resource](./resources.md#tool).
+- **`hived logs <run> [--follow]`.** Prints every attempt's Cell output, oldest
+  first. The Scheduler keeps the stopped Cell of a lost attempt until the Run
+  is finished, and `HIVED_CELL_RETENTION` keeps them longer. See the
+  [CLI reference](./cli.md#hived-logs).
+- **Signed releases.** Images and `checksums.txt` are signed with Sigstore
+  cosign, keyless. See [Install the CLI](./quickstart.md#install-the-cli).
+- **`examples/hello-agent`.** The smallest complete Agent: a Run that calls a
+  real MCP tool, on the `fake` model or on Ollama, with its MCP server and
+  image.
+- **M1's acceptance test.** `make test-acceptance` (Docker only, also a CI
+  job) runs hello-agent on the compose stack with real Cells, kills Cells at
+  several points of a Run and checks that it resumes from its checkpoint
+  without running a tool twice. It also restarts the Keeper mid-run, cancels,
+  times out, and has a Run start and wait for a child through an `AGENT` Tool.
+- **The `fake` model's script** may be keyed by model name, delay a reply
+  (`delay_ms`) and quote the latest tool result (`{{tool.<path>}}`).
+- **Contributors:** the toolchain scripts and the Makefile run on podman or
+  docker (`HIVED_CONTAINER_ENGINE`). See `CONTRIBUTING.md`.
+
+## M1: what is left
+
+Every work package in M1's scope is now on `main`; those that landed after
+v0.2.0 are not released yet. The acceptance test (`make test-acceptance`)
+checks the definition of done.
 
 **Definition of done for M1:** kill the Cell mid-run and the Run resumes from
 its last checkpoint in a new Cell.
@@ -125,12 +160,29 @@ seems to require one of them should be flagged rather than built.
 | The run inspector UI | |
 | OpenAPI publication | |
 
+## Known limitations on `main`
+
+**The Drone appends no Events.** The Drone-emitted types of ADR-0005, such as
+`RunStarted` and `ModelCalled`, are not written yet, so `hived events` shows
+only what the Keeper records. The transcript is in mindD's episodic memory.
+
+**A child Run is not stopped with its parent.** Cancelling a parent, or a
+parent that ends, leaves its children running until they finish or time out.
+
+**`hived logs` needs the Cells.** Once a Cell is removed, after the Run ends
+and `HIVED_CELL_RETENTION` has passed, its output is gone. `RunService.Logs`
+refuses `since` for now.
+
+The limitations of v0.2.0 below apply too, except where this page says they
+are fixed on `main`.
+
 ## Known limitations in v0.2.0
 
-**No agent runs end to end.** The Drone is not built, so a Cell has nothing
-to run the agent with, and without an executor configured a Run stays
-`PENDING`.
-`hived logs` and `hived approve` exit non-zero by design.
+**No agent runs end to end in v0.2.0.** The Drone is not part of it, so a
+Cell has nothing to run the agent with, and without an executor configured a
+Run stays `PENDING`. On `main` the Drone exists; see
+[above](#m1-on-main-not-released-yet).
+`hived approve` exits non-zero by design, and so does `hived logs` in v0.2.0.
 
 **`Watch` ignores `labelSelector`** (`List` honours it), holds a pool
 connection while delivering, and swallows query errors while continuing to

@@ -1,3 +1,8 @@
+---
+sidebar_position: 6
+title: Security model
+---
+
 # Security model (local mode)
 
 What StewarD protects in local mode, and what it does not. The decisions
@@ -34,8 +39,9 @@ you can:
 So the protections above stop accidental, careless or overly helpful
 agents, not malicious code running as you. For real separation, run
 agents as a different OS user, in a sandbox without access to your
-StewarD files, or connect them to the shared service (M4), where
-identity comes from OIDC, SPIFFE or hiveD run tokens.
+StewarD files, or connect them to a shared StewarD
+([shared mode](shared-mode.md), preview), where people sign in through
+OIDC and agents use keys issued per user or hiveD run tokens.
 
 Two practical consequences:
 

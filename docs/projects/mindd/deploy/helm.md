@@ -69,6 +69,7 @@ helm install mindd deploy/helm/mindd \
 | `Deployment` | always |
 | `Secret` (type `kubernetes.io/tls`) | when `tls.enabled=true` and no `existingSecret` is set |
 | `ServiceMonitor` | when `serviceMonitor.enabled=true` |
+| `ConfigMap` and `Deployment` for `mindd-ingest` | when `ingest.enabled=true` (off by default) |
 
 ## Default config
 
@@ -186,6 +187,29 @@ replicaCount: 3
 The in-memory drivers shipped as defaults are **per-replica**. Multiple
 replicas reading the same in-memory namespace will not see each other's data;
 point those namespaces at Postgres or S3.
+
+### Ingest worker
+
+`ingest.enabled=true` adds a second Deployment that runs
+[`mindd-ingest`](../ops/ingest.md) `run` from the same image, with
+`ingest.config` rendered into its own ConfigMap as `ingest.yaml`. The chart
+refuses to render without at least one source in `ingest.config.sources`, or
+without `ingest.token.existingSecret` (a Secret you create holding the ingest
+token under `ingest.token.key`, default `token`). Leave
+`ingest.config.mindd.addr` empty to reach this release's `mindd` Service.
+
+| Value | Default | Meaning |
+|---|---|---|
+| `ingest.enabled` | `false` | run the ingest worker |
+| `ingest.replicaCount` | `1` | more than one only buys failover; a lease lets one replica sync a source at a time |
+| `ingest.token.existingSecret`, `ingest.token.key` | `""`, `token` | the Secret holding the token |
+| `ingest.resources` | 100m / 256Mi requested, 1 CPU / 1Gi limit | keep the memory limit at 1Gi or more for sources with PDFs |
+| `ingest.extraEnv` | `[]` | connector credentials, e.g. an `s3` source's key variables |
+| `ingest.extraVolumes`, `ingest.extraVolumeMounts` | `[]` | files for `fs` sources; mount them read-only |
+| `ingest.config` | no sources | rendered into `ingest.yaml`; see [Ingest](../ops/ingest.md#configuration) |
+
+The chart's default image (v0.3.0) does not contain `mindd-ingest`; it ships
+in the next release. Until then set `image.tag` to an image built from `main`.
 
 ### Prometheus operator scrape
 
