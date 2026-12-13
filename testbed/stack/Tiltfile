@@ -43,7 +43,7 @@ MINDD_PORT = 8804
 
 ALL_POOLS = ['static-nginx', 'node-24', 'python-313']
 PREBUILT_TAGS = {
-    'routed': 'v0.1.4',
+    'routed': 'v0.1.6',
     'mindd': 'v0.2.0',
     'hived': 'latest',   # main: v0.1.0 predates insecure dev auth
 }
