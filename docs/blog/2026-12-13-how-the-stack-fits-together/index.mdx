@@ -3,14 +3,14 @@ slug: how-the-stack-fits-together
 title: "How vibeD, hiveD, mindD, routeD and StewarD Fit Together"
 authors: [vibed-team]
 tags: [architecture, stack]
-draft: true
+draft: false
 ---
 
 import StackDiagram from '@site/src/components/StackDiagram';
 import RunDiagram from './run.svg';
 import TrustDiagram from './trust.svg';
 
-Our release posts tell you what changed in one project. This one is about the space between the projects: what each of the five does, how one agent run crosses all of them, who checks which credential on the way, and which of those connections work today.
+Our release posts, like [this week's](/blog/december-releases), tell you what changed in each project. This one is about the space between the projects: what each of the five does, how one agent run crosses all of them, who checks which credential on the way, and which of those connections work today.
 
 The short version: an open, self-hosted stack for running AI agents and the apps they build, where each project does one job, works on its own, and talks to the others only through documented, standard interfaces: MCP, OpenAI-compatible HTTP, gRPC, and signed tokens (PASETO, JWT, OIDC).
 
