@@ -1,0 +1,153 @@
+---
+slug: how-the-stack-fits-together
+title: "How vibeD, hiveD, mindD, routeD and StewarD Fit Together"
+authors: [vibed-team]
+tags: [architecture, stack]
+draft: true
+---
+
+import StackDiagram from '@site/src/components/StackDiagram';
+import RunDiagram from './run.svg';
+import TrustDiagram from './trust.svg';
+
+Our release posts tell you what changed in one project. This one is about the space between the projects: what each of the five does, how one agent run crosses all of them, who checks which credential on the way, and which of those connections work today.
+
+The short version: an open, self-hosted stack for running AI agents and the apps they build, where each project does one job, works on its own, and talks to the others only through documented, standard interfaces: MCP, OpenAI-compatible HTTP, gRPC, and signed tokens (PASETO, JWT, OIDC).
+
+<!-- truncate -->
+
+## What an agent needs
+
+Give a model some tools and a loop and you have an agent. Run that agent for a team, on real data, and it needs a lot more around it.
+
+It needs **somewhere safe to run code**, because the code it runs was often written by a model a minute ago and nobody has read it. It needs **someone to govern it**: which tools it may call, which model it may use, how many tokens it may spend, and which calls wait for a person. It needs **memory** that outlives the process, so a crash does not throw away an hour of work. It needs **a model choice that respects data rules**, because a prompt with a customer's IBAN in it should not go to whichever model happens to be cheapest. And it needs **the user's consent** before it knows anything about them.
+
+Hosted agent platforms bundle all of this into one product. That is convenient until you want to keep the sandboxes but change the model router, or use the memory layer from a framework the platform does not support, or run the whole thing on your own cluster. We went the other way and split it into five projects.
+
+## Five jobs, five projects
+
+<StackDiagram />
+
+**vibeD runs things.** An AI coding tool deploys a small web app over MCP and gets a URL back in seconds. Each app lands in a pre-booted sandbox on your own Kubernetes cluster: a Kata microVM for arbitrary code, or a lighter fast lane for static sites and workers. With egress control on, an app reaches only the hosts it declared.
+
+**hiveD governs agents.** Teams declare agents the way they declare Kubernetes resources: a Colony per tenant, an Agent with immutable AgentVersions, Tools, Policies and Runs. The Keeper schedules each Run into a Cell, holds the model provider key, is the only component that talks to tool servers, and enforces Policy. The Drone inside the Cell runs the agent loop and decides nothing.
+
+**mindD remembers.** A memory sidecar with one gRPC API for six kinds of memory: kv, episodic, semantic, artifact, lease and graph, over pluggable backends. Every request carries a capability token that says which tenant, namespaces and operations it covers.
+
+**routeD chooses the model.** It sits in front of an LLM gateway, classifies each request locally, and picks a model under hard constraints first (data class, jurisdiction, risk) and cost and quality second. Every decision comes with an explanation.
+
+**StewarD holds the user's side.** One profile per person: how agents should work with them, what they expect, and what agents must never do. Agents read it over MCP, only after the user approved them and only within the grant the user set. Every read, delivered or refused, goes into a hash-chained ledger the user can verify.
+
+The line styles in the diagram carry the status, and we will come back to them at the end: solid works today, dashed is designed with a written contract, dotted is composable over standard APIs but not wired.
+
+## One agent run, end to end
+
+The clearest way to see how the pieces meet is to follow one Run. The diagram below has one lane per participant and numbers the steps.
+
+<div className="stack-diagram-scroll">
+  <RunDiagram
+    className="stack-diagram"
+    role="img"
+    aria-label="One hiveD Run across the stack in twelve numbered steps: define, start a Cell, bootstrap, read the user's profile, then a repeated loop of model calls, tool calls, approvals, deploys and checkpoints, and finally the result and the events"
+  />
+</div>
+
+**1. Define.** A team writes a Colony, an Agent, an AgentVersion with its model, tools and limits, and perhaps a Policy, and applies them with `hived apply`. `hived run` starts a Run. Both carry an operator token that the Keeper signed.
+
+**2. Isolate.** The Keeper's Scheduler picks the AgentVersion, records the first attempt and asks an Executor for a Cell. Today the only Executor is `local-docker`: a hardened container on its own internal network, on Docker or Podman. The vibeD Executor is the dashed arrow. Its contract is written down in hiveD's ADR-0003 (what goes where in the sandbox, which environment variables the Drone starts from, secrets passed by reference, egress denied by default and enforced by the Executor), but it is not built. It needs vibeD to run a workload to completion and report its exit, which vibeD does not do yet.
+
+**3. Bootstrap.** The Executor puts a short-lived bootstrap token into the Cell. The Drone trades it at the Keeper for the Run's manifest, a run token for this attempt and a mindD token. Nothing else goes into the Cell: no model provider key, no tool credentials.
+
+**4. Know the user.** This step is dashed. StewarD already accepts hiveD run tokens: a user binds a hiveD agent to their profile, StewarD checks the token's signature against the hive's public key, and the Run reads that user's profile under the binding's grant. That is built on StewarD's side (its ADR-0015). Nothing in a Cell sends the token to StewarD yet, and a run token does not say which person a Run works for. More on that under trust below.
+
+Steps 5 to 10 repeat for every step of the agent, until the model answers without asking for a tool.
+
+**5 and 6. Ask the model.** The Drone sends an ordinary `chat/completions` request to the Keeper's Model Gateway with its run token. The Keeper allows only the AgentVersion's model, counts every token against the Run's budget, and makes the actual call with a provider key that never leaves the Keeper. The provider is any OpenAI-compatible endpoint. Point it at routeD, and routeD classifies the request, applies the data-class constraints and forwards it to your LLM gateway. That is the dotted path: nothing in hiveD is specific to routeD and nothing needs to be, but we have not wired and tested the two together yet.
+
+**7 and 8. Call a tool.** Tool calls go to the Keeper's Tool Broker. A Run may call only the tools its AgentVersion declares, the Keeper contacts only tool servers inside the URLs its operator allowed, and every call is recorded before it is sent, so a Cell that dies mid-call never makes the call twice. Policies take tools out of the list or refuse calls. An approval gate holds a risky call, and the Run waits until someone runs `hived approve`.
+
+**9. Publish the result.** vibeD's MCP server is an MCP server like any other, so a hiveD Tool could point at it and an agent could call `deploy_artifact` to publish what it built. This is dotted for a concrete reason: the Tool Broker does not send credentials to tool servers yet, so a tool server must accept the Keeper without one, and a vibeD you would expose to agents asks for an API key or an OIDC token. Today the path from an agent to a vibeD app goes through an AI coding tool, which is solid.
+
+**10. Remember.** After every model reply and every round of tool results, the Drone saves the whole transcript as one checkpoint in mindD's kv block and appends each message to episodic memory. If the Cell is lost, the Scheduler starts a new attempt, the new Drone finds the checkpoint and carries on. Tool calls that never got an answer are repeated with the same ids, and the Broker answers the ones it already ran from its record.
+
+**11 and 12. Finish and observe.** The Drone reports the result with `Finish`. The Scheduler, the Tool Broker and the Drone record what happened as Events in the Run's append-only log, and the team follows it with `hived watch`, `hived events` and `hived logs`.
+
+## Who trusts whom
+
+Five projects with five sets of credentials could easily turn into one shared secret store that everything reads from. We did not want that. Each boundary is checked where it is enforced, by the project that enforces it, with nothing shared but public keys and standard tokens.
+
+<div className="stack-diagram-scroll">
+  <TrustDiagram
+    className="stack-diagram"
+    role="img"
+    aria-label="Who signs and who verifies: the hiveD Keeper signs operator, bootstrap, run and mindD tokens; mindD and StewarD verify with keys from their own configuration; vibeD signs a short-lived JWT for each call into a sandbox; routeD treats hint headers as untrusted"
+  />
+</div>
+
+**hiveD's Keeper is the only issuer in hiveD.** It signs PASETO v4.public tokens with its Ed25519 key: operator tokens for people (at most seven days), a bootstrap token per attempt (at most 15 minutes, used once), and a run token per attempt (at most 24 hours). A run token is good only for its own Run and only while its attempt is current, so a replaced Cell is locked out the moment the new attempt is recorded. The Keeper publishes its public keys at `/.well-known/hived-keys.json`.
+
+**mindD only verifies.** The Keeper mints each Run's mindD token with a second key and a different issuer, so the Keeper never accepts one as its own. The token names the Colony as mindD's tenant, two exact namespaces (no wildcards) and four operations: `kv.get`, `kv.put`, `episodic.append` and `episodic.range`. mindD checks every call against it with a public key from its own configuration. It accepts PASETO v4.public or JWT, so any issuer can mint tokens for it, not just hiveD. There is one honest gap, written down in hiveD's ADR-0004: Runs of one Colony share those namespaces, and the `run/<id>/` key prefix the Drone uses is a naming convention, not a boundary. mindD's `main` branch can now confine a token to a key prefix for kv, lease and artifact. hiveD does not use that yet.
+
+**StewarD checks every request against the user's decisions.** An AI coding tool presents a client key, and StewarD stores only a hash of it. In shared mode, people sign in with OIDC. A hiveD run token is accepted only if its signature verifies against a hive key in StewarD's own configuration (StewarD fetches nothing from hiveD), its claims match, and a user has bound that agent. Then the user's grant decides which entries the agent gets, and the read goes into the ledger either way. The missing piece is the person. A run token names the hive, Colony, agent and Run, but not who started it, so one bound hiveD agent reads one user's profile on every Run. StewarD has proposed an optional `onBehalfOf` claim, set only by the Keeper from the Run's initiator (hiveD issue #63). It needs people to sign in to hiveD with OIDC first, which hiveD does not support yet.
+
+**vibeD keeps its sandboxes on a short leash.** Callers authenticate with an API key or OIDC. Inside the cluster, the controller signs a separate JWT for every call into a sandbox: Ed25519, valid for at most 60 seconds, for one action on one pod. Sandboxes hold only the public keys and never call back into vibeD. With egress control on, a sandbox can leave only through an egress proxy that allows the hosts its app declared, and nothing else. And with egress credential injection (alpha, off by default), an app that calls a paid API never holds the key: it sees a placeholder, and the egress gateway puts the real secret into the request.
+
+**routeD trusts no hint it did not compute.** Callers can send `X-Routed-*` headers, for example to declare a data class. Those headers can only add constraints, never remove one, and they are stripped before the request goes on, in both directions. The operator and the routers talk over mutual TLS. The LLM gateway behind routeD is the enforcement point, and the integration guides set it up to fail closed.
+
+The pattern is the same everywhere. A token is minted by the component that knows the answer (the Keeper knows which Run is current, the user knows what they granted), and it is checked by the component that guards the resource. No project reads another project's database.
+
+## Why five projects and not one
+
+Because every one of them is useful without the other four, and because you might already have a good answer for one of the jobs.
+
+| Project | Works with, on its own |
+|---|---|
+| vibeD | Any MCP coding tool (Claude, Codex, Cursor), the REST API, the dashboard |
+| hiveD | Any OpenAI-compatible model endpoint, any MCP tool server, Docker or Podman for Cells |
+| mindD | Any agent framework, through the Python and TypeScript SDKs, gRPC, adapters for LangGraph, CrewAI and the Vercel AI SDK, or its MCP server |
+| routeD | In front of LiteLLM, Envoy AI Gateway, agentgateway or Kong, or inline in front of any OpenAI-compatible endpoint |
+| StewarD | Any MCP client, on your own machine (local mode) or as a shared service with OIDC (shared mode) |
+
+The boundaries are enforced in code as well as in docs. hiveD imports no Go module of its siblings: a CI check refuses it, and it reaches mindD through mindD's protos, vendored unmodified. routeD sees a model call from hiveD as an ordinary OpenAI-compatible request. StewarD learns about hiveD only through a public key an operator pastes into its config.
+
+That is what makes the swaps work. Put routeD in front of the gateway you already run. Use mindD from LangGraph and never touch hiveD. Give Claude Code a StewarD profile without running any of the others. Let your coding tool publish apps to vibeD and leave agents out of it.
+
+## Where it stands
+
+Here is every connection in the two diagrams, and what supports it on `main` today.
+
+| Connection | Status |
+|---|---|
+| AI coding tools deploy apps to vibeD over MCP | Works |
+| AI coding tools read a StewarD profile over MCP | Works |
+| hiveD runs a Run end to end in a local Docker Cell | Works (hiveD v0.3.0) |
+| The Drone keeps checkpoints and its transcript in mindD | Works (hiveD v0.3.0) |
+| Policy and approval gates in the Keeper | Works (hiveD v0.4.0) |
+| Model calls to any OpenAI-compatible endpoint | Works |
+| Egress credential injection in vibeD | On `main`, alpha, off by default |
+| hiveD's Model Gateway through routeD | Composable, not wired or tested together |
+| A hiveD Run deploys to vibeD over MCP | Composable once the Tool Broker can send credentials |
+| hiveD Cells as vibeD sandboxes (vibeD Executor) | Designed (hiveD ADR-0003), not built |
+| hiveD Runs read StewarD profiles | Built in StewarD (ADR-0015); hiveD does not send the token yet |
+| Per-user profiles for shared hiveD agents (`onBehalfOf`) | Proposed (hiveD #63) |
+| One Run cannot read a sibling Run's memory | Not yet: mindD can confine tokens by key prefix on `main`; hiveD does not use it |
+
+## What comes next
+
+The vibeD Executor is the remaining half of hiveD's current milestone, M2. It turns the dashed arrow from the Keeper into vibeD solid: Cells in warm vibeD sandboxes with egress denied by default. First vibeD has to learn to run a workload to completion and report its exit.
+
+`onBehalfOf` would let one shared hiveD agent read the profile of whoever started the Run. It depends on hiveD signing people in with OIDC.
+
+routeD between the Model Gateway and the LLM gateway needs no new code on either side, but it is not done until we have run it and shown it. We want that path in the local stack.
+
+mindD's next release brings the context plane: `mindd-ingest` for documents from directories, buckets and git, and `mindd-context`, which answers one Recall across every memory lane. It is on `main` and documented.
+
+We are not putting dates on any of these. Each project's roadmap says what is in its current milestone.
+
+## Try it
+
+The fastest way to see all five is [Try the whole stack](/docs/getting-started/try-the-stack): one command brings them up on a local kind cluster, and a demo of about five seconds calls each project through its real API, CLI or MCP interface. It is honest about its limits: the kind cluster has no Docker socket for hiveD's Cells, so the demo stores a Run but does not execute it. To watch a Run go end to end, use hiveD's [quickstart](/hived/quickstart) with its Cells overlay.
+
+To go deeper into one project, start with its own docs: [vibeD's architecture](/docs/concepts/architecture), [hiveD's architecture](/hived/architecture), [mindD's capability tokens](/mindd/concepts/capabilities), [how routeD routes](/routed/how-routing-works), and [StewarD's agents, keys and grants](/steward/concepts/access), including [binding hiveD agents](/steward/guides/hived-agents).
+
+If you find a place where the diagrams and the code disagree, that is a bug. Issues and pull requests are welcome in every repository.

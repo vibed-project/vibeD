@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 960" width="1000" height="960" class="sfr-root">
+<title>One agent Run across the stack</title>
+<desc>One hiveD Run, step by step, across eight lanes: the team, vibeD, the hiveD Keeper, the Cell with its Drone, mindD, StewarD, routeD and the models behind an LLM gateway. 1: the team applies a Colony, an Agent and a Run with an operator token. 2: the Keeper's Scheduler starts a Cell on local Docker; a vibeD sandbox as the Cell is designed, not built. 3: the Drone bootstraps and gets its manifest, run token and mindD token. 4: reading the user's profile from StewarD with the run token is designed, not wired. Steps 5 to 10 repeat for every step of the agent: 5 the Drone asks the model through the Model Gateway; 6 the Keeper calls the provider, optionally through routeD (composable, not wired); 7 tool calls go through the Tool Broker, which applies the allowlist, Policy and approval gates; 8 an operator approves a held call with hived approve; 9 deploying the result to vibeD over MCP is composable, not wired; 10 the Drone saves its checkpoint and transcript in mindD. 11: the Drone reports the result with Finish. 12: the team follows the Run with hived watch, events and logs.</desc>
+<style>
+.sfr-root { font-family: var(--ifm-font-family-base, system-ui, -apple-system, Segoe UI, Roboto, sans-serif); }
+.sfr-box { fill: var(--ifm-background-surface-color, #ffffff); stroke-width: 2; }
+.sfr-dim { fill: var(--ifm-color-emphasis-100, #f2f2f2); stroke: var(--ifm-color-emphasis-300, #c4c4c4); stroke-width: 1.5; }
+.sfr-hived { stroke: var(--stack-hived, #a8790a); }
+.sfr-vibed { stroke: var(--stack-vibed, #d0580a); }
+.sfr-mindd { stroke: var(--stack-mindd, #3f74e0); }
+.sfr-routed { stroke: var(--stack-routed, #1a8a67); }
+.sfr-steward { stroke: var(--stack-steward, #2f5d50); }
+.sfr-wash-hived { fill: var(--stack-hived-wash, rgba(168, 121, 10, 0.06)); stroke: var(--stack-hived, #a8790a); stroke-width: 2; }
+.sfr-band { fill: var(--stack-hived-wash, rgba(168, 121, 10, 0.06)); stroke: none; }
+.sfr-life { fill: none; stroke: var(--ifm-color-emphasis-300, #c4c4c4); stroke-width: 1; }
+.sfr-title { font-size: 17px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+.sfr-accent-vibed { font-size: 17px; font-weight: 700; fill: var(--stack-vibed, #d0580a); }
+.sfr-accent-hived { font-size: 17px; font-weight: 700; fill: var(--stack-hived, #a8790a); }
+.sfr-line { font-size: 12.5px; fill: var(--ifm-color-emphasis-800, #333333); }
+.sfr-caption { font-size: 12px; font-style: italic; fill: var(--ifm-color-emphasis-700, #4b4b4b); }
+.sfr-edge { fill: none; stroke: var(--ifm-color-emphasis-700, #4b4b4b); stroke-width: 1.8; }
+.sfr-dashed { fill: none; stroke: var(--ifm-color-emphasis-700, #4b4b4b); stroke-width: 1.8; stroke-dasharray: 7 5; }
+.sfr-dotted { fill: none; stroke: var(--ifm-color-emphasis-700, #4b4b4b); stroke-width: 1.8; stroke-dasharray: 2 4; stroke-linecap: round; }
+.sfr-head { fill: var(--ifm-color-emphasis-700, #4b4b4b); stroke: none; }
+.sfr-label { font-size: 11.5px; font-weight: 600; fill: var(--ifm-color-emphasis-800, #333333); paint-order: stroke; stroke: var(--ifm-background-color, #ffffff); stroke-width: 4px; stroke-linejoin: round; }
+.sfr-num { fill: var(--ifm-color-emphasis-800, #333333); stroke: none; }
+.sfr-numtext { font-size: 11.5px; font-weight: 700; fill: var(--ifm-background-color, #ffffff); }
+.sfr-legend { font-size: 12px; fill: var(--ifm-color-emphasis-800, #333333); }
+</style>
+<rect class="sfr-band" x="24" y="376" width="952" height="364" rx="12"/>
+<text class="sfr-caption" x="38" y="396">repeated for every step, until the model answers without tool calls</text>
+<path class="sfr-life" d="M80,84 L80,872"/>
+<path class="sfr-life" d="M200,84 L200,872"/>
+<path class="sfr-life" d="M320,84 L320,872"/>
+<path class="sfr-life" d="M440,84 L440,872"/>
+<path class="sfr-life" d="M560,84 L560,872"/>
+<path class="sfr-life" d="M680,84 L680,872"/>
+<path class="sfr-life" d="M800,84 L800,872"/>
+<path class="sfr-life" d="M920,84 L920,872"/>
+<rect class="sfr-dim" x="25" y="20" width="110" height="64" rx="10"/>
+<text class="sfr-title" x="80" y="46" text-anchor="middle">Team</text>
+<text class="sfr-line" x="80" y="68" text-anchor="middle">operators</text>
+<rect class="sfr-box sfr-vibed" x="145" y="20" width="110" height="64" rx="10"/>
+<text class="sfr-title" x="200" y="46" text-anchor="middle">vibeD</text>
+<text class="sfr-line" x="200" y="68" text-anchor="middle">sandboxes</text>
+<rect class="sfr-box sfr-hived" x="265" y="20" width="110" height="64" rx="10"/>
+<text class="sfr-title" x="320" y="46" text-anchor="middle">Keeper</text>
+<text class="sfr-line" x="320" y="68" text-anchor="middle">hiveD</text>
+<rect class="sfr-box sfr-hived" x="385" y="20" width="110" height="64" rx="10"/>
+<text class="sfr-title" x="440" y="46" text-anchor="middle">Cell</text>
+<text class="sfr-line" x="440" y="68" text-anchor="middle">the Drone</text>
+<rect class="sfr-box sfr-mindd" x="505" y="20" width="110" height="64" rx="10"/>
+<text class="sfr-title" x="560" y="46" text-anchor="middle">mindD</text>
+<text class="sfr-line" x="560" y="68" text-anchor="middle">memory</text>
+<rect class="sfr-box sfr-steward" x="625" y="20" width="110" height="64" rx="10"/>
+<text class="sfr-title" x="680" y="46" text-anchor="middle">StewarD</text>
+<text class="sfr-line" x="680" y="68" text-anchor="middle">user profile</text>
+<rect class="sfr-box sfr-routed" x="745" y="20" width="110" height="64" rx="10"/>
+<text class="sfr-title" x="800" y="46" text-anchor="middle">routeD</text>
+<text class="sfr-line" x="800" y="68" text-anchor="middle">model choice</text>
+<rect class="sfr-dim" x="865" y="20" width="110" height="64" rx="10"/>
+<text class="sfr-title" x="920" y="46" text-anchor="middle">Models</text>
+<text class="sfr-line" x="920" y="68" text-anchor="middle">LLM gateway</text>
+<path class="sfr-edge" d="M94,140 L314,140"/>
+<path class="sfr-head" d="M320,140 L311,135.5 L311,144.5 Z"/>
+<circle class="sfr-num" cx="80" cy="140" r="9"/>
+<text class="sfr-numtext" x="80" y="144" text-anchor="middle">1</text>
+<text class="sfr-label" x="200.0" y="112" text-anchor="middle">hived apply, hived run</text>
+<text class="sfr-label" x="200.0" y="126" text-anchor="middle">with an operator token</text>
+<path class="sfr-edge" d="M334,196 L434,196"/>
+<path class="sfr-head" d="M440,196 L431,191.5 L431,200.5 Z"/>
+<circle class="sfr-num" cx="320" cy="196" r="9"/>
+<text class="sfr-numtext" x="320" y="200" text-anchor="middle">2</text>
+<text class="sfr-label" x="380.0" y="182" text-anchor="middle">start a Cell: local Docker</text>
+<path class="sfr-dashed" d="M320,240 L206,240"/>
+<path class="sfr-head" d="M200,240 L209,235.5 L209,244.5 Z"/>
+<text class="sfr-label" x="260.0" y="226" text-anchor="middle">or a vibeD sandbox (planned)</text>
+<path class="sfr-edge" d="M426,296 L326,296"/>
+<path class="sfr-head" d="M320,296 L329,291.5 L329,300.5 Z"/>
+<circle class="sfr-num" cx="440" cy="296" r="9"/>
+<text class="sfr-numtext" x="440" y="300" text-anchor="middle">3</text>
+<text class="sfr-label" x="380.0" y="268" text-anchor="middle">Bootstrap: manifest,</text>
+<text class="sfr-label" x="380.0" y="282" text-anchor="middle">run token, mindD token</text>
+<path class="sfr-dashed" d="M454,352 L674,352"/>
+<path class="sfr-head" d="M680,352 L671,347.5 L671,356.5 Z"/>
+<circle class="sfr-num" cx="440" cy="352" r="9"/>
+<text class="sfr-numtext" x="440" y="356" text-anchor="middle">4</text>
+<text class="sfr-label" x="560.0" y="324" text-anchor="middle">profile with the run token</text>
+<text class="sfr-label" x="560.0" y="338" text-anchor="middle">(onBehalfOf: hiveD#63)</text>
+<path class="sfr-edge" d="M426,440 L326,440"/>
+<path class="sfr-head" d="M320,440 L329,435.5 L329,444.5 Z"/>
+<circle class="sfr-num" cx="440" cy="440" r="9"/>
+<text class="sfr-numtext" x="440" y="444" text-anchor="middle">5</text>
+<text class="sfr-label" x="380.0" y="426" text-anchor="middle">model call (Model Gateway)</text>
+<path class="sfr-edge" d="M334,492 L914,492"/>
+<path class="sfr-head" d="M920,492 L911,487.5 L911,496.5 Z"/>
+<circle class="sfr-num" cx="320" cy="492" r="9"/>
+<text class="sfr-numtext" x="320" y="496" text-anchor="middle">6</text>
+<text class="sfr-label" x="620" y="464" text-anchor="middle">the Keeper calls the provider;</text>
+<text class="sfr-label" x="620" y="478" text-anchor="middle">its key never enters a Cell</text>
+<path class="sfr-dotted" d="M320,536 L794,536"/>
+<path class="sfr-head" d="M800,536 L791,531.5 L791,540.5 Z"/>
+<text class="sfr-label" x="560" y="522" text-anchor="middle">or through routeD</text>
+<path class="sfr-edge" d="M800,536 L914,536"/>
+<path class="sfr-head" d="M920,536 L911,531.5 L911,540.5 Z"/>
+<text class="sfr-label" x="860.0" y="522" text-anchor="middle">routes</text>
+<path class="sfr-edge" d="M426,592 L326,592"/>
+<path class="sfr-head" d="M320,592 L329,587.5 L329,596.5 Z"/>
+<circle class="sfr-num" cx="440" cy="592" r="9"/>
+<text class="sfr-numtext" x="440" y="596" text-anchor="middle">7</text>
+<text class="sfr-label" x="380.0" y="564" text-anchor="middle">tool call (Tool Broker): allowlist,</text>
+<text class="sfr-label" x="380.0" y="578" text-anchor="middle">Policy, approval gates</text>
+<path class="sfr-edge" d="M94,642 L314,642"/>
+<path class="sfr-head" d="M320,642 L311,637.5 L311,646.5 Z"/>
+<circle class="sfr-num" cx="80" cy="642" r="9"/>
+<text class="sfr-numtext" x="80" y="646" text-anchor="middle">8</text>
+<text class="sfr-label" x="200.0" y="628" text-anchor="middle">hived approve, if a gate holds it</text>
+<path class="sfr-dotted" d="M306,690 L206,690"/>
+<path class="sfr-head" d="M200,690 L209,685.5 L209,694.5 Z"/>
+<circle class="sfr-num" cx="320" cy="690" r="9"/>
+<text class="sfr-numtext" x="320" y="694" text-anchor="middle">9</text>
+<text class="sfr-label" x="260.0" y="676" text-anchor="middle">deploy_artifact (MCP)</text>
+<path class="sfr-edge" d="M454,724 L554,724"/>
+<path class="sfr-head" d="M560,724 L551,719.5 L551,728.5 Z"/>
+<circle class="sfr-num" cx="440" cy="724" r="9"/>
+<text class="sfr-numtext" x="440" y="728" text-anchor="middle">10</text>
+<text class="sfr-label" x="500.0" y="710" text-anchor="middle">checkpoint, transcript</text>
+<path class="sfr-edge" d="M426,790 L326,790"/>
+<path class="sfr-head" d="M320,790 L329,785.5 L329,794.5 Z"/>
+<circle class="sfr-num" cx="440" cy="790" r="9"/>
+<text class="sfr-numtext" x="440" y="794" text-anchor="middle">11</text>
+<text class="sfr-label" x="380.0" y="776" text-anchor="middle">Finish: the result</text>
+<path class="sfr-edge" d="M306,846 L86,846"/>
+<path class="sfr-head" d="M80,846 L89,841.5 L89,850.5 Z"/>
+<circle class="sfr-num" cx="320" cy="846" r="9"/>
+<text class="sfr-numtext" x="320" y="850" text-anchor="middle">12</text>
+<text class="sfr-label" x="200.0" y="832" text-anchor="middle">hived watch, events, logs</text>
+<text class="sfr-caption" x="500" y="900" text-anchor="middle">Cells run on local Docker or Podman today; the vibeD Executor is designed in hiveD ADR-0003.</text>
+<path class="sfr-edge" d="M40,936 L80,936"/>
+<text class="sfr-legend" x="88" y="940">works on main</text>
+<path class="sfr-dashed" d="M220,936 L260,936"/>
+<text class="sfr-legend" x="268" y="940">designed, contract in an ADR, not built yet</text>
+<path class="sfr-dotted" d="M570,936 L610,936"/>
+<text class="sfr-legend" x="618" y="940">composable over standard APIs, not wired yet</text>
+</svg>
