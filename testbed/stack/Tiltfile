@@ -45,7 +45,7 @@ STEWARD_PORT = 8805
 
 ALL_POOLS = ['static', 'node-24', 'python-313']
 PREBUILT_TAGS = {
-    'routed': 'v0.1.6',
+    'routed': 'v0.1.8',
     'mindd': 'v0.3.0',
     'hived': 'v0.3.0',
 }

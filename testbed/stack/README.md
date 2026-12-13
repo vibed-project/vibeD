@@ -71,7 +71,7 @@ tilt up -f testbed/stack/Tiltfile vibed routed               # only some service
 ```
 
 `--prebuilt` takes a comma list or the flag once per project and pins routeD
-v0.1.6, mindD v0.3.0 and hiveD v0.3.0. vibeD always builds from this
+v0.1.8, mindD v0.3.0 and hiveD v0.3.0. vibeD always builds from this
 checkout, and so does StewarD, which has no released image yet.
 
 ## Demo

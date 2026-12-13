@@ -76,7 +76,7 @@ testbed/stack/stack.sh up -- --parallel 3                    # image builds at o
 tilt up -f testbed/stack/Tiltfile vibed routed               # only some services (deps come along)
 ```
 
-`--prebuilt` pins routeD v0.1.6, mindD v0.3.0 and hiveD v0.3.0. vibeD always builds from your checkout, and so does StewarD, which has no released image yet. On a running Tilt, `tilt args -- --prebuilt mindd` switches without a restart.
+`--prebuilt` pins routeD v0.1.8, mindD v0.3.0 and hiveD v0.3.0. vibeD always builds from your checkout, and so does StewarD, which has no released image yet. On a running Tilt, `tilt args -- --prebuilt mindd` switches without a restart.
 
 ## Demo
 
