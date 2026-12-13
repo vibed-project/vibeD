@@ -91,10 +91,13 @@ jobs:
         include:
           - name: seaweedfs
             port: 8333
+            # docker cp instead of a bind mount: on the runner a bind-mounted
+            # file showed up as an empty directory in the container.
             run: >-
-              docker run -d --name s3 -p 8333:8333
-              -v ${{ github.workspace }}/.github/s3compat/seaweedfs.json:/etc/s3.json:ro
+              docker create --name s3 -p 8333:8333
               docker.io/chrislusf/seaweedfs:4.57 server -s3 -s3.config=/etc/s3.json
+              && docker cp .github/s3compat/seaweedfs.json s3:/etc/s3.json
+              && docker start s3
           - name: versitygw
             port: 7070
             run: >-
