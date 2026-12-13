@@ -232,8 +232,14 @@ func apiKeyUserID(name string) string {
 	if name == "" {
 		return ""
 	}
-	return "apikey-" + name
+	return apiKeyUserIDPrefix + name
 }
+
+// apiKeyUserIDPrefix is reserved for static API-key identities. Only
+// apiKeyVerifier may produce a user ID with it; a provider that takes the ID
+// from outside (a proxy header, an IdP subject) must refuse it, or the caller
+// would pick up a stored API-key user's record and role.
+const apiKeyUserIDPrefix = "apikey-"
 
 // apiKeyVerifier returns a TokenVerifier that validates tokens against configured API keys.
 // Key secrets are resolved once at construction (see resolveAPIKeys), so the
@@ -447,6 +453,16 @@ func oauthPassthroughVerifier(keys []resolvedAPIKey, trustedCIDRs []*net.IPNet, 
 		userID := "oauth-user"
 		if fwd := req.Header.Get("X-Forwarded-User"); fwd != "" {
 			if remoteIPTrusted(req.RemoteAddr, trustedCIDRs) {
+				// The apikey- namespace belongs to static API keys. A forwarded
+				// identity in it would resolve to a stored API-key user (left
+				// from an earlier apikey-mode run on the same store) and take
+				// that record's role, so refuse it — as OIDC refuses a subject
+				// that collides with a non-OIDC account.
+				if strings.HasPrefix(fwd, apiKeyUserIDPrefix) {
+					logger.Warn("OAuth passthrough rejected: forwarded user is in the reserved API-key namespace",
+						"user", fwd, "path", req.URL.Path)
+					return nil, mcpauth.ErrInvalidToken
+				}
 				userID = fwd
 			} else {
 				logger.Warn("OAuth passthrough: ignoring X-Forwarded-User from an untrusted source",

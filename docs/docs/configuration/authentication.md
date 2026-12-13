@@ -55,7 +55,7 @@ auth:
 - Keys also support `file:/path/to/token` to read tokens from files
 - Each key has a human-readable `name`; the owning user identity (UserID) is `apikey-<name>`, and a user record is auto-provisioned under that ID on first authentication
 - Optional `scopes` restrict what the key can do (empty = unrestricted)
-- A key's `role` (default `user`) applies only to requests that authenticate with that key. It is never granted by matching the user ID alone, so an OIDC subject or a proxy-forwarded user whose ID happens to be `apikey-<name>` does not inherit it. (In `oauth` mode the configured keys are proxy secrets, and their `role` is not applied to forwarded users.)
+- A key's `role` (default `user`) applies only to requests that authenticate with that key. It is never granted by matching the user ID alone, so an OIDC subject or a proxy-forwarded user whose ID happens to be `apikey-<name>` does not inherit it. (In `oauth` mode the configured keys are proxy secrets, their `role` is not applied to forwarded users, and a forwarded user ID starting with `apikey-` is rejected; see [OAuth Proxy Mode](#oauth-proxy-mode).)
 - Constant-time comparison prevents timing attacks
 - **Suspension is enforced:** setting a key's user record `status: suspended` revokes access (401). The change propagates within at most [`auth.identityCacheTTL`](config-reference.md#auth) (default 30s) on a warm cache, or immediately when the TTL is `0`. A role change is reflected on the same bound.
 
@@ -113,6 +113,8 @@ The external proxy (e.g., OAuth2 Proxy, Pomerium, or an API gateway) should:
 1. Validate the OAuth token against your identity provider
 2. Forward the request to vibeD with the original `Authorization: Bearer` header
 3. Set the `X-Forwarded-User` header with the authenticated user's identity
+
+The `apikey-` prefix is reserved for static API keys. vibeD rejects a request with `401` when the forwarded user ID starts with `apikey-`, so a forwarded identity can never resolve to a user record that an earlier `apikey`-mode run provisioned on the same store, or take that record's role. OIDC mode behaves the same way: a token whose subject matches an existing non-OIDC account (such as `apikey-<name>`) is rejected. Make sure your proxy does not forward user IDs in that namespace.
 
 ### Custom Modes (Extensible Registry)
 

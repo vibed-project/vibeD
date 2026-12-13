@@ -150,3 +150,44 @@ func TestClientStatus(t *testing.T) {
 		t.Error("Status(broken): want an error on 500, not a verdict")
 	}
 }
+
+// roundTripFunc lets a test answer every replica's requests in process.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// RemoveFrom unloads an app only from a current replica it no longer shards
+// to; its own shard (the live worker) and hosts that are no longer replicas
+// are never called.
+func TestClientRemoveFromOnlyTouchesFormerReplica(t *testing.T) {
+	var calls []string
+	c := &Client{
+		Replicas:    3,
+		ControlPort: 9200,
+		ReplicaHost: func(idx int) string { return fmt.Sprintf("r%d", idx) },
+		HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls = append(calls, r.Method+" "+r.URL.Host+r.URL.Path)
+			return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Request: r}, nil
+		})},
+	}
+	own := c.shard("myapp")
+	former := (own + 1) % c.Replicas
+
+	ctx := context.Background()
+	for _, host := range []string{c.ReplicaHost(own), "r7"} {
+		if err := c.RemoveFrom(ctx, "myapp", host); err != nil {
+			t.Fatalf("RemoveFrom(%s): %v", host, err)
+		}
+	}
+	if len(calls) != 0 {
+		t.Fatalf("RemoveFrom must not call the app's own shard or a non-replica, got %v", calls)
+	}
+
+	if err := c.RemoveFrom(ctx, "myapp", c.ReplicaHost(former)); err != nil {
+		t.Fatalf("RemoveFrom(former): %v", err)
+	}
+	want := fmt.Sprintf("DELETE r%d:9200/apps/myapp", former)
+	if len(calls) != 1 || calls[0] != want {
+		t.Errorf("calls = %v, want [%s]", calls, want)
+	}
+}

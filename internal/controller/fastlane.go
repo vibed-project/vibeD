@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"net"
 
 	"github.com/vibed-project/vibeD/internal/workerd"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
@@ -35,8 +36,20 @@ func (w WorkerdFastLane) Loaded(ctx context.Context, app *vibedv1.VibedApp) (str
 	return target.Addr(), true, nil
 }
 
+// RemoveStale unloads the app's worker from the loader replica at target
+// (a former route target), unless that replica is the one the app shards to
+// now. See workerd.Client.RemoveFrom.
+func (w WorkerdFastLane) RemoveStale(ctx context.Context, app *vibedv1.VibedApp, target string) error {
+	host, _, err := net.SplitHostPort(target)
+	if err != nil {
+		return nil // not a host:port the loader client produced; nothing to remove
+	}
+	return w.Client.RemoveFrom(ctx, app.Name, host)
+}
+
 // compile-time checks.
 var (
 	_ FastLaneDeployer = WorkerdFastLane{}
 	_ FastLaneChecker  = WorkerdFastLane{}
+	_ FastLaneEvictor  = WorkerdFastLane{}
 )
