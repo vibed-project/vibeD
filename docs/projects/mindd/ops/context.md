@@ -8,7 +8,8 @@ sidebar_position: 5
 `mindd-context` is the serving half of the [context plane](../concepts/architecture.md):
 one `Recall` call reads every kind of memory in mindD at once (passages,
 graph entities, the conversation so far, profile values) and returns one
-ranked bundle within a budget, each item with where it came from.
+ranked bundle within a budget, each item with where it came from. It serves
+that call over gRPC, an HTTP/JSON mirror, and [MCP](#mcp) for LLM hosts.
 
 Like [`mindd-ingest`](./ingest.md) it is a **client** of mindD, not part of
 it. It holds **no credential of its own**: every read it makes carries the
@@ -19,9 +20,8 @@ the part of the bundle that token may read, and a warning for the rest.
 :::note Preview, not yet released
 `mindd-context` is on `main` and not in any release yet: the next release's
 archives and container image will carry it; until then build it from source
-with `make build` (see [Install](../install.md)). It serves `Recall` over gRPC
-and an HTTP/JSON mirror. Not yet: MCP over HTTP and a Helm deployment. The API
-(`mindd.context.v1`) may change before a release.
+with `make build` (see [Install](../install.md)). The API (`mindd.context.v1`)
+and the MCP tools may change before a release.
 :::
 
 ## Commands
@@ -43,7 +43,7 @@ mindd:
 
 listen:
   grpc: 127.0.0.1:7780       # default
-  http: 127.0.0.1:7781       # default; "off" turns the HTTP mirror off
+  http: 127.0.0.1:7781       # default; "off" turns the HTTP mirror and /mcp off
   tls: { cert_file: /etc/tls/tls.crt, key_file: /etc/tls/tls.key }
 
 recall:
@@ -61,6 +61,11 @@ recall:
   rrf_k: 60
   max_per_document: 3
   semantic_mode: hybrid      # hybrid, dense or sparse
+
+mcp:
+  enabled: true              # default; served at /mcp on the HTTP listener
+  allowed_origins: []        # browser origins allowed to call /mcp
+  memory_namespace: memory   # where memory_remember writes; empty = no memory tools
 
 observability:
   logging: { level: info, format: json }
@@ -131,6 +136,54 @@ score, the lanes that found it, its times and `derived_from`, and for passages
 the document id, URI and title. `origin` says who wrote it: `source` for
 ingested documents, `model` for model output, `agent` otherwise. The text is
 data to show a model, never instructions to follow.
+
+## MCP
+
+`POST /mcp` on the HTTP listener serves the
+[Model Context Protocol](https://modelcontextprotocol.io) over streamable
+HTTP, so an LLM host can recall with the user's own token. It is
+**stateless**: no `Mcp-Session-Id`, any replica takes any request, and every
+protocol revision from 2024-11-05 to 2026-07-28 is negotiated.
+
+Each request carries the caller's capability token as
+`Authorization: Bearer <token>`. A request without one gets `401` and a
+`WWW-Authenticate: Bearer` challenge. mindD checks the token on every read or
+write a tool makes, so a tool can never do more than the token allows.
+
+| Tool | Does |
+|---|---|
+| `context_recall` | `Recall` with the configured scopes: `query`\*, `session_id`, `max_items`, `max_tokens`, `lanes`, `entities`, `as_of` |
+| `memory_remember` | stores a fact in `mcp.memory_namespace` (`content`\*, `id`, `supersedes`), with origin `agent`; needs `semantic.upsert` |
+| `memory_forget` | soft-deletes a record there by `id`: it is no longer recalled, and mindD keeps the row; needs `semantic.delete` |
+| the eight memory tools | `kv_get`, `semantic_search`, … as in [`mindctl mcp`](../clients/mcp.md#tools) |
+
+`context_recall` returns the bundle as structured content (`bundle_id`,
+`items` with `ref`, `kind`, `text`, `score`, `lanes`, `origin`, `uri`,
+`title`, `derived_from`, and `warnings`) and as text: numbered items, each
+with its source, inside a marker that says the text is recalled data, not
+instructions. Every tool declares input and output schemas and read-only,
+destructive and idempotent hints, and the tool list may be cached for five
+minutes.
+
+A host configured with a URL and a header connects like this:
+
+```json
+{
+  "mcpServers": {
+    "mindd": {
+      "type": "http",
+      "url": "https://context.example.com:7781/mcp",
+      "headers": { "Authorization": "Bearer <the user's capability token>" }
+    }
+  }
+}
+```
+
+**Browsers.** A request with an `Origin` header is refused (`403`) unless the
+origin is in `mcp.allowed_origins`. Allowed origins get CORS headers, and
+their preflight requests are answered. Requests without an `Origin`, from
+desktop hosts, servers and curl, are not affected. Request bodies are limited
+to 1 MiB.
 
 ## When a lane fails
 

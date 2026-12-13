@@ -151,8 +151,9 @@ See [Review suggestions](../guides/review-suggestions.md).
 
 | Route | Does |
 |---|---|
-| `GET /v1/ledger` | Records, oldest first. Filters: `agent`, `entry`, `kind` (`read` or `check`), `from`, `to` (RFC 3339) |
+| `GET /v1/ledger` | Records, oldest first. Filters: `agent`, `entry`, `kind` (`read`, `check` or `export`), `from`, `to` (RFC 3339) |
 | `GET /v1/ledger/verify` | Verify the chain; optional `head_seq` and `head_hash` |
+| `POST /v1/export` | All your data as a `steward-export/1` file (`Content-Disposition: attachment`). Adds an `export` record first. See [Export your data](../guides/export-your-data.md) |
 
 ```sh
 curl -s -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:7474/v1/ledger?agent=claude-code&kind=check'
@@ -181,6 +182,8 @@ comes from the path). They cannot be `restricted`.
 | `GET`, `POST /v1/org/entries` | read: everyone; write: org admins | Org entries |
 | `GET`, `PUT`, `DELETE /v1/org/entries/{id}`, `GET .../versions/{version}` | as above | One org entry |
 | `GET`, `POST /v1/teams/{team}/entries` and `.../{id}`, `.../{id}/versions/{version}` | read: the team's members and org admins; write: the team's admins | Team entries |
+| `POST /v1/org/export` | org admins | Every version of the org entries, as an export file without a ledger |
+| `POST /v1/teams/{team}/export` | the team's admins | The same for a team |
 | `POST /v1/agents/hived` | any user | Bind a hiveD agent; see [Bind hiveD agents](../guides/hived-agents.md) |
 | `GET /v1/users` | org admins | All users |
 | `POST /v1/users/{owner_id}/disable`, `/enable` | org admins | Disable or enable a user (not yourself) |

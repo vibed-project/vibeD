@@ -9,11 +9,10 @@ hiveD is pre-1.0 and pre-alpha. The API surface under `proto/hived/v1alpha1`
 may still change between minor versions, and all ADRs are Draft.
 
 Work is organized into milestones. M0 (foundations) is complete and shipped as
-v0.1.0. M1 (first colony) is complete on `main`: a Run executes end to end and
-survives losing its Cell. v0.2.0 shipped the M1 work packages that had landed
-by then; the rest is not released yet, see
-[On `main`, not released yet](#m1-on-main-not-released-yet). M2, the Policy
-engine and the vibeD Executor, is [next](#m2-next).
+v0.1.0. M1 (first colony) is complete: a Run executes end to end and survives
+losing its Cell. v0.2.0 shipped the first M1 work packages and
+[v0.3.0 the rest](#m1-shipped-in-v030). M2, the Policy engine and the vibeD
+Executor, is [in progress](#m2-in-progress).
 
 ## M0: shipped in v0.1.0
 
@@ -75,7 +74,7 @@ upgrading from v0.1.0.
 - **Tool Broker.** Drones list and call the MCP tools their AgentVersion
   allows, through the Keeper, which contacts only servers listed in
   `HIVED_TOOL_ENDPOINTS`. A call is never sent twice. `spawn_run`, `wait_run`
-  and `AGENT` Tools are not served in v0.2.0; they are on `main`.
+  and `AGENT` Tools are not served in v0.2.0; they are in v0.3.0.
 - **mindD access for Drones.** A client generated from mindD's vendored `kv`
   and `episodic` API, per-Colony tokens handed out at `Bootstrap`, and a
   pinned mindD service in the compose `mind` profile. Runs of one Colony are
@@ -92,19 +91,18 @@ upgrading from v0.1.0.
 - **A Run's spec is frozen** once it is created, except `spec.cancel`, which
   cannot be cleared once set.
 
-## M1: on `main`, not released yet
+## M1: shipped in v0.3.0
 
-These merged after v0.2.0 was tagged and will ship in the next release. See
-the `[Unreleased]` section of `CHANGELOG.md`. To use them now, build from
-`main` or use the images built from it.
+See the `[0.3.0]` section of `CHANGELOG.md`, including what to change when
+upgrading from v0.2.0.
 
 - **The Drone, `hived-drone`** (ADR-0008). The runtime inside a Cell: it runs
   the default agent loop against the Model Gateway and the Tool Broker, saves
   a checkpoint to mindD after every model reply, and resumes from it in a
   replacement Cell without asking the model again or running a tool twice. It
   stops a Run at `limits.maxSteps` (100 if unset). Its image is
-  `ghcr.io/vibed-project/hived-drone`, and the Linux release archives will
-  carry the binary. See [The Drone](./architecture.md#the-drone).
+  `ghcr.io/vibed-project/hived-drone`, and the Linux release archives carry
+  the binary. See [The Drone](./architecture.md#the-drone).
 - **A compose overlay that runs Cells.** `deploy/compose/cells.yaml` turns the
   Scheduler on with the Drone, the `fake` model and mindD, so an agent runs
   end to end on one machine. See [Running Cells](./quickstart.md#running-cells).
@@ -117,7 +115,7 @@ the `[Unreleased]` section of `CHANGELOG.md`. To use them now, build from
   first. The Scheduler keeps the stopped Cell of a lost attempt until the Run
   is finished, and `HIVED_CELL_RETENTION` keeps them longer. See the
   [CLI reference](./cli.md#hived-logs).
-- **Signed releases.** Images and `checksums.txt` are signed with Sigstore
+- **Signed releases.** The Keeper and Drone images and `checksums.txt` are signed with Sigstore
   cosign, keyless. See [Install the CLI](./quickstart.md#install-the-cli).
 - **`examples/hello-agent`.** The smallest complete Agent: a Run that calls a
   real MCP tool, on the `fake` model or on Ollama, with its MCP server and
@@ -134,14 +132,19 @@ the `[Unreleased]` section of `CHANGELOG.md`. To use them now, build from
 
 ## M1: done
 
-Every work package in M1's scope is on `main`; those that landed after v0.2.0
-are not released yet.
+Every work package in M1's scope shipped, the last of them in v0.3.0.
 
 **Definition of done for M1:** kill the Cell mid-run and the Run resumes from
 its last checkpoint in a new Cell. Met: the acceptance test
 (`make test-acceptance`) checks it in CI.
 
-## M2: next
+## M2: in progress
+
+Shipped in v0.3.0: the `Policy` resource
+([ADR-0009](https://github.com/vibed-project/hiveD/blob/main/docs/adr/ADR-0009-policy-language.md)).
+`hived apply`, `get` and `watch` handle it, and the Keeper validates it, but
+nothing enforces it yet. `Colony.spec.modelAllowlist` is deprecated in its
+favour.
 
 | Planned | What it will do |
 |---|---|
@@ -166,7 +169,7 @@ seems to require one of them should be flagged rather than built.
 | The run inspector UI | |
 | OpenAPI publication | |
 
-## Known limitations on `main`
+## Known limitations in v0.3.0
 
 **The Drone appends no Events.** The Drone-emitted types of ADR-0005, such as
 `RunStarted` and `ModelCalled`, are not written yet, so `hived events` shows
@@ -179,8 +182,10 @@ parent that ends, leaves its children running until they finish or time out.
 and `HIVED_CELL_RETENTION` has passed, its output is gone. `RunService.Logs`
 refuses `since` for now.
 
-**Policy is stored, not evaluated** until M2. `Tool.spec.riskClass` is
-recorded and not enforced, and `hived approve` exits non-zero by design.
+**Policy is stored, not evaluated** until later in M2. A `Policy` can be
+applied and is validated, but changes nothing a Run can do.
+`Tool.spec.riskClass` is recorded and not enforced, and `hived approve` exits
+non-zero by design.
 
 **A timed-out Run usually ends `FAILED`** ("ran past its time limit"), not
 `TIMED_OUT`: the Drone and the Keeper both enforce the limit, and the Drone
@@ -197,14 +202,13 @@ long as the Cell, and Docker's default address pools hold about 30. See
 `deploy/compose/README.md`.
 
 The limitations of v0.2.0 below apply too, except where this page says they
-are fixed on `main`.
+are fixed in v0.3.0.
 
 ## Known limitations in v0.2.0
 
 **No agent runs end to end in v0.2.0.** The Drone is not part of it, so a
 Cell has nothing to run the agent with, and without an executor configured a
-Run stays `PENDING`. On `main` the Drone exists; see
-[above](#m1-on-main-not-released-yet).
+Run stays `PENDING`. Fixed in v0.3.0; see [above](#m1-shipped-in-v030).
 `hived approve` exits non-zero by design, and so does `hived logs` in v0.2.0.
 
 **`Watch` ignores `labelSelector`** (`List` honours it), holds a pool

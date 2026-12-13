@@ -14,15 +14,16 @@ prints a summary; every command takes `-h` for its flags.
 | [`mcp`](#mcp) | Runs MCP over stdio for one client, or relays to a shared StewarD |
 | [`ui`](#ui) | Prints the link that logs you in to the web UI |
 | [`agents`](#agents) | Lists, approves, adds and revokes agents |
-| [`ledger verify`](#ledger-verify) | Recomputes the ledger hash chain |
+| [`ledger verify`](#ledger-verify) | Recomputes the ledger hash chain, in the database or in an export file |
+| [`export`](#export) | Writes all your data as one JSON file |
 | `version` | Prints version, commit and build date |
 
 **Exit status:** 0 on success, 1 on an error (and when
 `ledger verify` finds a broken chain), 2 on a usage error such as an
 unknown flag.
 
-**`--db PATH`** is accepted by `serve`, `mcp`, `ui`, `agents` and
-`ledger verify` and names the local database file. The default is
+**`--db PATH`** is accepted by `serve`, `mcp`, `ui`, `agents`,
+`ledger verify` and `export` and names the local database file. The default is
 `$XDG_DATA_HOME/steward/steward.db`, otherwise
 `~/Library/Application Support/steward/steward.db` on macOS and
 `~/.local/share/steward/steward.db` elsewhere. The admin token is the
@@ -119,16 +120,37 @@ Examples of each are in the [Quickstart](../quickstart.md#4-approve-the-agent),
 ## ledger verify
 
 ```
-stewardd ledger verify  [--db PATH] [--head-seq N --head-hash HEX] [--json]
+stewardd ledger verify  [--db PATH | --file EXPORT] [--head-seq N --head-hash HEX] [--json]
 ```
 
 | Flag | Meaning |
 |---|---|
+| `--file` | Verify every chain in an export file instead of the database, offline. Not with `--db`. |
 | `--head-seq`, `--head-hash` | A head you recorded earlier. Verification fails if that record is missing or has another hash. Give both; the hash is 64 hex characters. |
 | `--json` | Print `{"ok", "count", "head": {"seq", "hash"}}`, or `broken_seq` and `reason` when broken. |
 
-Exit status 1 if the chain is broken. Reads the local database only. See
-[Verify the ledger](../guides/verify-ledger.md).
+Exit status 1 if a chain is broken. Reads the local database or an
+export file, never a server. With `--file`, `--json` prints `{"ok",
+"owner_id", "space", "chains": [...]}` with one result per chain, and
+the recorded head applies to the file's own ledger. See
+[Verify the ledger](../guides/verify-ledger.md) and
+[Export your data](../guides/export-your-data.md#check-an-export-offline).
+
+## export
+
+```
+stewardd export  [--db PATH] [--out FILE]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--out` | Write to this file, created with mode 0600; it must not exist. Default: stdout. |
+
+Writes the `steward-export/1` document of the local database: every
+entry version, keys (without hashes), grants, requests, suggestions and
+the ledger. Appends an `export` record to the ledger first, so the file
+ends with it. With `--out`, prints a summary on stderr. See
+[Export your data](../guides/export-your-data.md).
 
 ## version
 

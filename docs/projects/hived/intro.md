@@ -12,6 +12,10 @@ governs and observes AI agents, running them inside isolated sandboxes
 
 > vibeD builds the cells, mindD keeps the memory, hiveD runs the colony.
 
+The [architecture diagram](./architecture.md#system-context) shows the Keeper,
+a Cell with its Drone, and how they connect to vibeD, mindD, routeD and
+StewarD.
+
 ## Why it exists
 
 Agent frameworks (CrewAI, LangGraph, ADK, the OpenAI and Anthropic SDKs)
@@ -54,13 +58,13 @@ not synonyms.
 
 ## Status today
 
-**v0.2.0 is released.** It is the second tagged release and it is
-pre-alpha. Be clear about what that means.
+**v0.3.0 is released.** It is the third tagged release, it completes M1, and
+it is pre-alpha. Be clear about what that means.
 
 What works:
 
 - The Keeper's resource API: `Apply`, `Get`, `List` and `Watch` for Colony,
-  Agent, AgentVersion, Run and Tool, plus an append-only Event log.
+  Agent, AgentVersion, Run, Tool and Policy, plus an append-only Event log.
 - A Postgres-backed resource store with optimistic concurrency, pagination,
   and a List-then-Watch cursor handoff.
 - Authentication with PASETO tokens and default-deny authorization (see the
@@ -70,33 +74,29 @@ What works:
 - With an [executor configured](./quickstart.md#running-cells), a Scheduler
   that creates Cells with `local-docker` and tracks their Runs, mindD tokens
   for them, the Model Gateway and the Tool Broker.
-- The `hived` CLI: `apply`, `get`, `watch`, `events`, `run`, `version`.
-- A docker-compose dev stack (Keeper plus Postgres) and released binaries
-  and a container image.
-
-On `main`, not released yet:
-
 - The Drone, `hived-drone`, which runs the agent loop inside a Cell and
   resumes a Run from its last checkpoint in a new Cell. With the compose
   overlay `deploy/compose/cells.yaml` an agent runs end to end.
 - Child Runs: the Tool Broker serves `spawn_run`, `wait_run` and `AGENT`
   Tools.
-- `hived logs <run> --follow`, across every attempt's Cell.
+- The `hived` CLI: `apply`, `get`, `watch`, `events`, `run`, `logs` (with
+  `--follow`, across every attempt's Cell) and `version`.
 - `examples/hello-agent`, the smallest complete Agent, and M1's acceptance
   test, which kills Cells mid-run and checks that the Run resumes.
-- Releases signed with Sigstore cosign.
+- A docker-compose dev stack, released binaries, and Keeper and Drone
+  container images, signed with Sigstore cosign.
 
 What does not work yet:
 
-- **No agent runs end to end in v0.2.0.** The Drone that works inside a Cell
-  is not part of it; it is on `main`.
+- Policy is not evaluated. A `Policy` can be applied and is validated, but
+  nothing enforces it yet. `Tool.spec.riskClass` is recorded and not
+  enforced.
+- `hived approve` exits non-zero on purpose: approvals come later in M2.
+- Cells run only with `local-docker`. The vibeD Executor is M2 and needs a
+  feature vibeD does not have yet.
 - v0.1.0 had no authentication and `List` returned every Colony's resources
   when no colony was given. Do not expose a v0.1.0 Keeper to untrusted
   callers.
-- Policy is stored but never evaluated. `Tool.spec.riskClass` is recorded and
-  not enforced.
-- `hived approve` exits non-zero on purpose. So does `hived logs` in v0.2.0;
-  on `main` it works with a Keeper that runs Cells.
 
 The full list is in [Roadmap and known limitations](./roadmap.md).
 
@@ -104,7 +104,7 @@ The full list is in [Roadmap and known limitations](./roadmap.md).
 
 - [Quickstart](./quickstart.md): install, start a Keeper, apply your first
   Colony and Agent.
-- [Architecture](./architecture.md): the Keeper/Drone split, the invariants,
+- [Architecture](./architecture.md): the diagram, the Keeper/Drone split, the invariants,
   and how the store works.
 - [Resource reference](./resources.md): every kind and every spec field.
 - [CLI reference](./cli.md): every command and flag.

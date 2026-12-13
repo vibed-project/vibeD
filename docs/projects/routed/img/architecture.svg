@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1075" role="img" aria-labelledby="routed-arch-title routed-arch-desc">
+<title id="routed-arch-title">routeD architecture</title>
+<desc id="routed-arch-desc">Callers send OpenAI-compatible requests either through the routed inline forwarder, which rewrites the model and streams the response from the LLM gateway, or straight to the gateway, which asks routed over Envoy ext_proc or POST /v1/decide. All three ingress paths share one pipeline: classifiers (heuristics, optional ONNX models, an HTTP classifier) produce findings, and the pure decision engine applies policy precedence, data classes and hard constraints before the cost model, against the current snapshot. Model artifacts come from a registry by digest, with optional cosign verification. Every decision emits an OpenTelemetry span and metrics and, when enabled, journal and feedback JSONL that the offline trainer turns into a learned router model. The routed-operator watches the four CRDs in the Kubernetes API, validates them in an admission webhook, compiles them into one content-hashed snapshot and streams it to routers over gRPC with optional mTLS, with a ConfigMap fallback. routedctl runs the same compiler and engine offline. Embeddings and the semantic cache are placeholder crates and not built.</desc>
+<style>
+rect.b { fill: var(--ifm-background-surface-color, #ffffff); stroke: var(--stack-routed, #1a8a67); stroke-width: 2; }
+rect.d { fill: var(--ifm-color-emphasis-100, #f5f6f7); stroke: var(--ifm-color-emphasis-300, #dadde1); stroke-width: 1.5; }
+rect.ph { fill: none; stroke: var(--ifm-color-emphasis-600, #606770); stroke-width: 1.5; stroke-dasharray: 7 5; }
+rect.ctr { fill: var(--stack-routed-wash, rgba(26,138,103,0.06)); stroke: var(--stack-routed, #1a8a67); stroke-width: 2; }
+text { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); }
+.t { font-size: 17px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+.acc { fill: var(--stack-routed, #1a8a67); }
+.mute { fill: var(--ifm-color-emphasis-700, #606770); }
+.l { font-size: 12.5px; fill: var(--ifm-color-emphasis-800, #444950); }
+.c { font-size: 12px; font-style: italic; fill: var(--ifm-color-emphasis-700, #606770); }
+.e { fill: none; stroke: var(--ifm-color-emphasis-700, #606770); stroke-width: 1.8; }
+.ah { fill: var(--ifm-color-emphasis-700, #606770); }
+.el { font-size: 11.5px; font-weight: 600; fill: var(--ifm-color-emphasis-800, #444950); paint-order: stroke; stroke: var(--ifm-background-color, #ffffff); stroke-width: 4px; stroke-linejoin: round; }
+.lg { font-size: 12px; fill: var(--ifm-color-emphasis-800, #444950); }
+</style>
+<defs><marker id="routed-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect class="d" x="20" y="20" width="180" height="92" rx="10"/>
+<text class="t" x="34" y="52">Callers</text>
+<text class="l" x="34" y="80">agents, apps, SDKs</text>
+<text class="l" x="34" y="98">OpenAI-compatible</text>
+<rect class="d" x="520" y="20" width="195" height="92" rx="10"/>
+<text class="t" x="534" y="52">Model registry</text>
+<text class="l" x="534" y="80">OCI or HTTPS, private ok</text>
+<text class="l" x="534" y="98">cosign signatures</text>
+<rect class="d" x="750" y="20" width="235" height="92" rx="10"/>
+<text class="t" x="764" y="52">Kubernetes API</text>
+<text class="l" x="764" y="80">ModelTier, DataClass,</text>
+<text class="l" x="764" y="98">RoutingPolicy, RouterProfile</text>
+<rect class="d" x="20" y="335" width="180" height="288" rx="10"/>
+<text class="t" x="34" y="367">LLM gateway</text>
+<text class="l" x="34" y="395">LiteLLM, Kong,</text>
+<text class="l" x="34" y="413">Envoy AI Gateway,</text>
+<text class="l" x="34" y="431">agentgateway</text>
+<text class="l" x="34" y="449"></text>
+<text class="l" x="34" y="467">enforces the decision,</text>
+<text class="l" x="34" y="485">holds provider keys,</text>
+<text class="l" x="34" y="503">retries, quotas</text>
+<rect class="d" x="20" y="655" width="180" height="92" rx="10"/>
+<text class="t" x="34" y="687">Models</text>
+<text class="l" x="34" y="715">hosted providers or</text>
+<text class="l" x="34" y="733">vLLM, Ollama</text>
+<rect class="d" x="20" y="765" width="180" height="92" rx="10"/>
+<text class="t" x="34" y="797">Observability</text>
+<text class="l" x="34" y="825">OTel collector,</text>
+<text class="l" x="34" y="843">Prometheus</text>
+<rect class="b" x="20" y="880" width="180" height="146" rx="10"/>
+<text class="t" x="34" y="912">Trainer</text>
+<text class="l" x="34" y="940">routed-train (Python)</text>
+<text class="l" x="34" y="958">fits on the JSONL,</text>
+<text class="l" x="34" y="976">exports ONNX and</text>
+<text class="l" x="34" y="994">calibration, loaded via</text>
+<text class="l" x="34" y="1012">learnedRouter.uri</text>
+<rect class="ctr" x="255" y="130" width="475" height="815" rx="14"/>
+<text class="t acc" x="270" y="158">routed</text>
+<rect class="b" x="270" y="175" width="200" height="128" rx="10"/>
+<text class="t" x="284" y="207">Inline forwarder</text>
+<text class="l" x="284" y="235">--mode inline, :8080</text>
+<text class="l" x="284" y="253">rewrites model, params</text>
+<text class="l" x="284" y="271">streams SSE untouched</text>
+<text class="l" x="284" y="289">strips inbound X-Routed-*</text>
+<rect class="b" x="270" y="335" width="200" height="128" rx="10"/>
+<text class="t" x="284" y="367">ext_proc server</text>
+<text class="l" x="284" y="395">--mode extproc, :9002</text>
+<text class="l" x="284" y="413">Envoy ext_proc v3</text>
+<text class="l" x="284" y="431">mutates the request</text>
+<text class="l" x="284" y="449">response bypasses it</text>
+<rect class="b" x="270" y="495" width="200" height="128" rx="10"/>
+<text class="t" x="284" y="527">Decision API</text>
+<text class="l" x="284" y="555">POST /v1/decide</text>
+<text class="l" x="284" y="573">POST /v1/feedback</text>
+<text class="l" x="284" y="591">Authenticator seam</text>
+<text class="l" x="284" y="609">(default allows all)</text>
+<rect class="b" x="270" y="655" width="200" height="128" rx="10"/>
+<text class="t" x="284" y="687">Telemetry</text>
+<text class="l" x="284" y="715">routed.decision OTel span</text>
+<text class="l" x="284" y="733">Prometheus /metrics</text>
+<text class="l" x="284" y="751">JSON logs</text>
+<text class="l" x="284" y="769">never the prompt text</text>
+<rect class="b" x="270" y="815" width="200" height="110" rx="10"/>
+<text class="t" x="284" y="847">Feedback sink</text>
+<text class="l" x="284" y="875">decision journal JSONL</text>
+<text class="l" x="284" y="893">feedback JSONL</text>
+<text class="l" x="284" y="911">--feedback-dir, bounded</text>
+<rect class="b" x="520" y="175" width="195" height="128" rx="10"/>
+<text class="t" x="534" y="207">Artifact resolver</text>
+<text class="l" x="534" y="235">https, file, oci:// pulls</text>
+<text class="l" x="534" y="253">pinned by sha256 digest</text>
+<text class="l" x="534" y="271">cosign key verification</text>
+<text class="l" x="534" y="289">registry credentials file</text>
+<rect class="b" x="520" y="335" width="195" height="128" rx="10"/>
+<text class="t" x="534" y="367">Classifiers</text>
+<text class="l" x="534" y="395">heuristics: PII, injection</text>
+<text class="l" x="534" y="413">ONNX multi-head (opt.)</text>
+<text class="l" x="534" y="431">type: http service</text>
+<text class="l" x="534" y="449">ONNX learned router (opt.)</text>
+<rect class="b" x="520" y="495" width="195" height="164" rx="10"/>
+<text class="t" x="534" y="527">Decision engine</text>
+<text class="l" x="534" y="555">policy precedence, aliases</text>
+<text class="l" x="534" y="573">every data class enforced</text>
+<text class="l" x="534" y="591">hard constraints first:</text>
+<text class="l" x="534" y="609">jurisdiction, risk, caps</text>
+<text class="l" x="534" y="627">then cost model, quality</text>
+<text class="l" x="534" y="645">deterministic, explained</text>
+<rect class="b" x="520" y="691" width="195" height="92" rx="10"/>
+<text class="t" x="534" y="723">Snapshot</text>
+<text class="l" x="534" y="751">atomic pointer, hot swap</text>
+<text class="l" x="534" y="769">content-hashed</text>
+<rect class="ph" x="520" y="815" width="195" height="110" rx="10"/>
+<text class="t mute" x="534" y="847">Not built yet</text>
+<text class="l" x="534" y="875">embeddings (routed-embed)</text>
+<text class="l" x="534" y="893">semantic cache</text>
+<text class="l" x="534" y="911">(routed-cache)</text>
+<rect class="ctr" x="750" y="170" width="235" height="570" rx="14"/>
+<text class="t acc" x="765" y="198">routed-operator</text>
+<rect class="b" x="765" y="215" width="205" height="110" rx="10"/>
+<text class="t" x="779" y="247">Admission webhook</text>
+<text class="l" x="779" y="275">POST /validate, dry-run</text>
+<text class="l" x="779" y="293">compile, errors per object</text>
+<text class="l" x="779" y="311">fail-open by default</text>
+<rect class="b" x="765" y="350" width="205" height="110" rx="10"/>
+<text class="t" x="779" y="382">Reconciler</text>
+<text class="l" x="779" y="410">watches the four CRDs</text>
+<text class="l" x="779" y="428">status, compiledHash</text>
+<text class="l" x="779" y="446">Lease: leader writes</text>
+<rect class="b" x="765" y="485" width="205" height="92" rx="10"/>
+<text class="t" x="779" y="517">Policy compiler</text>
+<text class="l" x="779" y="545">routed_policy::compile</text>
+<text class="l" x="779" y="563">pure, deterministic</text>
+<rect class="b" x="765" y="610" width="205" height="110" rx="10"/>
+<text class="t" x="779" y="642">SnapshotService</text>
+<text class="l" x="779" y="670">gRPC Watch to routers</text>
+<text class="l" x="779" y="688">optional mTLS</text>
+<text class="l" x="779" y="706">ConfigMap fallback (file)</text>
+<rect class="b" x="750" y="770" width="235" height="128" rx="10"/>
+<text class="t" x="764" y="802">routedctl</text>
+<text class="l" x="764" y="830">validate, --emit-snapshot</text>
+<text class="l" x="764" y="848">explain, simulate (JSONL)</text>
+<text class="l" x="764" y="866">models pull</text>
+<text class="l" x="764" y="884">same compiler and engine</text>
+<text class="c" x="867" y="925" text-anchor="middle">offline, no cluster needed</text>
+<path class="e s" d="M200,66 L370,66 L370,173" marker-end="url(#routed-arrow)"/>
+<text class="el" x="285" y="58" text-anchor="middle">inline mode</text>
+<path class="e s" d="M110,112 L110,333" marker-end="url(#routed-arrow)"/>
+<text class="el" x="120" y="200" text-anchor="start">ext_proc or</text>
+<text class="el" x="120" y="214" text-anchor="start">decide mode</text>
+<path class="e s" d="M270,280 L160,280 L160,333" marker-end="url(#routed-arrow)"/>
+<text class="el" x="215" y="258" text-anchor="middle">forward,</text>
+<text class="el" x="215" y="272" text-anchor="middle">stream back</text>
+<path class="e s" d="M202,410 L268,410" marker-end="url(#routed-arrow)" marker-start="url(#routed-arrow)"/>
+<text class="el" x="235" y="388" text-anchor="middle">ext_proc</text>
+<text class="el" x="235" y="402" text-anchor="middle">gRPC</text>
+<path class="e s" d="M202,560 L268,560" marker-end="url(#routed-arrow)"/>
+<text class="el" x="235" y="538" text-anchor="middle">POST</text>
+<text class="el" x="235" y="552" text-anchor="middle">/v1/decide</text>
+<path class="e s" d="M110,623 L110,653" marker-end="url(#routed-arrow)"/>
+<text class="el" x="120" y="643" text-anchor="start">calls</text>
+<path class="e s" d="M470,239 L495,239 L495,559"/>
+<path class="e s" d="M470,399 L495,399"/>
+<path class="e s" d="M470,559 L518,559" marker-end="url(#routed-arrow)"/>
+<text class="el" x="495" y="476" text-anchor="middle" transform="rotate(-90 495 476)">decide</text>
+<path class="e s" d="M617,112 L617,173" marker-end="url(#routed-arrow)"/>
+<text class="el" x="627" y="152" text-anchor="start">pull by digest</text>
+<path class="e s" d="M617,303 L617,333" marker-end="url(#routed-arrow)"/>
+<text class="el" x="627" y="322" text-anchor="start">models</text>
+<path class="e s" d="M617,463 L617,493" marker-end="url(#routed-arrow)"/>
+<text class="el" x="627" y="482" text-anchor="start">findings</text>
+<path class="e s" d="M617,691 L617,661" marker-end="url(#routed-arrow)"/>
+<text class="el" x="627" y="680" text-anchor="start">reads</text>
+<path class="e s" d="M518,640 L495,640 L495,870 L472,870" marker-end="url(#routed-arrow)"/>
+<path class="e s" d="M495,719 L472,719" marker-end="url(#routed-arrow)"/>
+<text class="el" x="495" y="800" text-anchor="middle" transform="rotate(-90 495 800)">records</text>
+<path class="e s" d="M270,778 L202,778" marker-end="url(#routed-arrow)"/>
+<text class="el" x="235" y="770" text-anchor="middle">OTLP</text>
+<path class="e s" d="M270,900 L202,900" marker-end="url(#routed-arrow)"/>
+<text class="el" x="235" y="892" text-anchor="middle">JSONL</text>
+<path class="e s" d="M930,112 L930,213" marker-end="url(#routed-arrow)"/>
+<text class="el" x="922" y="150" text-anchor="end">admission review</text>
+<path class="e s" d="M978,112 L978,405 L972,405" marker-end="url(#routed-arrow)" marker-start="url(#routed-arrow)"/>
+<text class="el" x="990" y="260" text-anchor="middle" transform="rotate(90 990 260)">watch, write status</text>
+<path class="e s" d="M867,460 L867,483" marker-end="url(#routed-arrow)"/>
+<text class="el" x="877" y="477" text-anchor="start">compile</text>
+<path class="e s" d="M867,577 L867,608" marker-end="url(#routed-arrow)"/>
+<text class="el" x="877" y="597" text-anchor="start">Snapshot</text>
+<path class="e s" d="M763,712 L717,712" marker-end="url(#routed-arrow)"/>
+<text class="el" x="740" y="685" text-anchor="middle">gRPC,</text>
+<text class="el" x="740" y="699" text-anchor="middle">mTLS</text>
+<path class="e s" d="M20,1048 L60,1048"/>
+<text class="lg" x="68" y="1052">works today (optional parts included)</text>
+<rect class="ph" x="330" y="1039" width="40" height="18" rx="5"/>
+<text class="lg" x="378" y="1052">placeholder crate, not built</text>
+</svg>

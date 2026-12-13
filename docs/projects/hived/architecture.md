@@ -5,38 +5,49 @@ title: Architecture
 
 # Architecture
 
+import Architecture from './img/architecture.svg';
+
 ## System context
 
-```text
-                 +-------------------+          +------------------+
-   CLI / UI /    |                   |  gRPC    |   Executors      |
-   MCP / SDK --->|   hiveD Keeper    |--------->|  vibeD (default) |
-                 |  (control plane)  |          |  local-docker    |
-                 |                   |          |  (k8s job later) |
-                 +----+---------+----+          +--------+---------+
-                      |         |                        |
-             issues   |         | events/control         | provisions Cell
-     capability tokens|         | stream                 v
-                      |    +----+--------------------------------+
-                      |    |  Cell (sandbox)                     |
-                      |    |  hived-drone + agent code           |
-                      |    |    |-> model calls  -> hiveD Model Gateway
-                      |    |    |-> tool calls   -> hiveD Tool Broker -> MCP servers
-                      |    |    |-> memory ops   -> mindD (kv/episodic/semantic/artifact/lease)
-                      v    |    |-------------------------------------+
-                  mindD <--+
-```
+<div className="stack-diagram-scroll">
+  <Architecture
+    className="stack-diagram"
+    role="img"
+    aria-label="hiveD architecture: the hived CLI, the Keeper and its components, a Cell with its Drone, and the connections to vibeD, mindD, routeD, StewarD, MCP servers, Postgres and model providers"
+  />
+</div>
 
-Of that picture, v0.1.0 implemented only the Keeper box and its
-Postgres-backed resource API. The Drone and Tool Broker wire contracts are
-defined in `proto/hived/v1alpha1` so that building them does not require a
+An operator drives the Keeper with the `hived` CLI and an operator token:
+`apply` and `run` write resources through the API server, and `watch`,
+`events` and `logs --follow` stream back. When a Run is created and an
+[executor is configured](./quickstart.md#running-cells), the Scheduler asks the Executor for a Cell. Today that is `local-docker`, a
+container on Docker or Podman; a vibeD Executor is designed in ADR-0003 and
+not built, which is why that edge is dashed. The Executor puts a short-lived
+bootstrap token into the Cell. The Drone trades it at `DroneService` for the
+Run's manifest, its run token and a scoped mindD token, then runs the agent
+loop: model calls go to the Model Gateway, tool calls to the Tool Broker, and
+both carry the run token. Only the Keeper holds the provider key and contacts
+MCP servers. The Drone keeps its checkpoint and transcript in mindD, so a new
+Cell can resume a Run. The Scheduler and the Tool Broker append Events to the
+Run's log, and the Keeper keeps resources, Events, tool call records and token
+usage in Postgres.
+
+Dotted edges are not wired in hiveD but work over standard APIs: the Model
+Gateway's provider can be any OpenAI-compatible endpoint, so routeD can sit in
+front of an LLM gateway, and StewarD accepts hiveD run tokens for agents a
+user has bound to their profile, though nothing in a Cell sends one to it yet.
+Policy and approvals are the M2 work (ADR-0009) and are not built.
+
+The diagram shows `main`. v0.1.0 implemented only the API server and the
+Postgres-backed resource store, and accepted any token. The Drone and Tool
+Broker wire contracts are defined in `proto/hived/v1alpha1` so that building them does not require a
 breaking API change. The Model Gateway has no proto contract: it is plain
 OpenAI-compatible HTTP.
 
 v0.2.0 adds the `Executor` interface, the `local-docker` Executor, a
 Scheduler, `DroneService`, the [Model Gateway](#model-gateway) and the
 [Tool Broker](#tool-broker).
-On `main` the [Drone](#the-drone) is built too. See
+v0.3.0 adds the [Drone](#the-drone), so an agent runs end to end. See
 [How a Run is scheduled](#how-a-run-is-scheduled).
 
 ## The Keeper / Drone split
@@ -48,7 +59,7 @@ hiveD is two binaries with one hard line between them.
 | Where it runs | Control plane, alongside Postgres | Inside every Cell |
 | Owns | Resources, scheduling, identity, policy, budgets, audit | The agent loop, checkpoints, tool and model calls |
 | Never does | Executes agent logic | Makes a policy decision |
-| Status | Implemented, with the Scheduler since v0.2.0 | On `main` after v0.2.0, not released yet |
+| Status | Implemented, with the Scheduler since v0.2.0 | Implemented since v0.3.0 |
 
 The reason for the split is that agent code is untrusted. It is arbitrary
 user code, often driven by model output, running in a sandbox. If the
@@ -135,8 +146,8 @@ then fails. If the Executor cannot report on a Cell, that alone loses nothing.
 
 **No two Cells.** The new attempt is recorded first, which locks the old
 Cell's tokens out. Its Cell is created only once the Executor has confirmed
-that every earlier Cell has stopped. v0.2.0 removes a lost Cell at once. On
-`main` it is stopped and kept, with its logs for `hived logs`, until the Run
+that every earlier Cell has stopped. v0.2.0 removes a lost Cell at once. Since
+v0.3.0 it is stopped and kept, with its logs for `hived logs`, until the Run
 is finished, and for `HIVED_CELL_RETENTION` after that.
 
 **One winner.** Every status write is conditional on the version it was
@@ -215,7 +226,7 @@ not sent again. A server that answers with a tool error is a normal answer.
 Records hold tool arguments and results and are deleted after
 `HIVED_TOOL_CALL_RETENTION`.
 
-**Child Runs.** On `main` after v0.2.0, the Keeper serves `spawn_run`, `wait_run` and `AGENT` Tools
+**Child Runs.** Since v0.3.0, the Keeper serves `spawn_run`, `wait_run` and `AGENT` Tools
 itself. An `AGENT` Tool starts a child Run of its Agent; `spawn_run` does the
 same for any Agent an `AGENT` Tool of the AgentVersion names. A child is named
 from (Run, step, call id), so repeating the call never starts a second one. A
@@ -228,7 +239,7 @@ Tools in the AgentVersion; see [Tool](./resources.md#tool).
 
 ## The Drone
 
-On `main` after v0.2.0. `hived-drone` is the runtime inside a Cell (ADR-0008).
+New in v0.3.0. `hived-drone` is the runtime inside a Cell (ADR-0008).
 It reads its Run from the Keeper with the bootstrap token, then loops: ask the
 model through the Model Gateway, run the tool calls through the Tool Broker,
 add the results to the transcript, ask again. A reply with no tool calls is the Run's output, and
@@ -336,7 +347,7 @@ at `/.well-known/hived-keys.json` are on the API port without
 authentication; `/metrics` is on a separate port so scraping never shares a
 listener with application traffic.
 
-## Relationship to vibeD and mindD
+## Relationship to vibeD, mindD, routeD and StewarD
 
 hiveD, vibeD and mindD are three repositories with hard API contracts, not one
 system in three directories.
@@ -358,7 +369,19 @@ system in three directories.
   sibling Runs' memory within the same colony. The `run/<runID>/` key prefix
   is a naming convention, not a security boundary, until that changes.
 
-**hiveD never imports either module directly.** Integration goes through an
+Two more projects of the stack fit around hiveD without code in this
+repository:
+
+- **routeD** decides which model serves a request and hands it to an LLM
+  gateway. The Model Gateway calls any OpenAI-compatible endpoint
+  (`HIVED_MODEL_BASE_URL`), so it can point at a gateway with routeD in front.
+  Nothing in hiveD is specific to routeD.
+- **StewarD** keeps a user's profile for agents. A shared StewarD can trust a
+  hive's public key and accept its run tokens for agents a user has bound
+  (StewarD ADR-0015). hiveD does not send the run token anywhere but the
+  Keeper yet, so an agent cannot use this today.
+
+**hiveD never imports a sibling module directly.** Integration goes through an
 interface that hiveD defines plus a generated or hand-written client, so
 hiveD's security posture does not implicitly depend on a sibling repository's
 internals. `scripts/check-import-boundary.sh` enforces this in CI. This also
@@ -376,23 +399,33 @@ built.
 ```text
 cmd/keeper/            hived-keeper binary: serve | migrate | key | token | version
 cmd/hived/             hived CLI (Cobra)
+cmd/drone/             hived-drone binary, the runtime inside a Cell
 internal/store/        Postgres resource store: apply/get/list/watch, migrations
 internal/api/          Keeper API handlers (connect-go), one file per kind
 internal/identity/     PASETO issuance and verification
+internal/scheduler/    drives Runs: Cells, attempts, cancel, timeouts
+internal/executor/     Executor interface, contract tests, fake and local-docker
+internal/runs/         Run status reads and version-conditional writes
+internal/events/       the Events the Keeper appends
+internal/gateway/      Model Gateway: request checks, budget, providers
 internal/broker/       Tool Broker: allowlist, call records, MCP client
+internal/drone/        the Drone: agent loop, checkpoint and resume
+internal/memory/       mindD client, a Run's memory layout and token grant
 internal/config/       env-driven Keeper config
 internal/obs/          slog + Prometheus wiring
 internal/version/      ldflags-injected build info
 proto/hived/v1alpha1/  resource + service definitions, source of truth
 gen/                   generated Go code from proto/, never hand-edited
+third_party/mindd/     mindD's kv and episodic protos, vendored unmodified
 scripts/               import boundary check, containerized toolchain wrappers
 deploy/compose/        local dev docker-compose stack
+examples/hello-agent/  the smallest complete Agent
 docs/adr/              architecture decision records
 ```
 
 ## Architecture decision records
 
-Eight ADRs exist, all in Draft status, which means the contracts they describe
+Nine ADRs exist, all in Draft status, which means the contracts they describe
 may still change.
 
 | # | Title |
@@ -405,3 +438,4 @@ may still change.
 | 0006 | Model Gateway |
 | 0007 | Tool Broker |
 | 0008 | Drone loop, checkpoint and resume |
+| 0009 | Policy language v1 (contract only, M2) |

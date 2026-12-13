@@ -64,6 +64,22 @@ A check record has `"kind": "check"`, names the expectation's
 }
 ```
 
+When you export your data, that is recorded too, as your own record
+rather than an agent's. Its `agent_id` is `@owner`, which no agent can
+have, it has `"kind": "export"` and names no entries, and its `client`
+is `rest` (web UI or API) or `cli`:
+
+```json
+{
+  "seq": 3,
+  "agent_id": "@owner",
+  "client": "cli",
+  "purpose": "export",
+  "entries": [],
+  "kind": "export"
+}
+```
+
 Records **never** contain entry text or an agent's result.
 
 ## The hash chain

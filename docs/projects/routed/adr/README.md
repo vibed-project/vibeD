@@ -43,3 +43,4 @@ implementation details do not get an ADR.
 | [0022](0022-cosign-artifact-verification.md) | Cosign signature verification for model artifacts | Accepted |
 | [0023](0023-oci-registry-credentials.md) | Registry credentials for oci:// artifacts | Accepted |
 | [0024](0024-every-applicable-data-class-is-enforced.md) | Every applicable data class is enforced | Accepted |
+| [0025](0025-feedback-journal-rotation.md) | Feedback journal rotation | Accepted |

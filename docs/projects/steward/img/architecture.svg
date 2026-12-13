@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1120" role="img" aria-labelledby="steward-arch-title steward-arch-desc">
+<title id="steward-arch-title">StewarD architecture</title>
+<desc id="steward-arch-desc">One stewardd binary serves a web UI, a REST API under /v1 and an MCP server over stdio or HTTP. People edit entries, approve agents, set grants, decide suggestions and see who read what. Agents call resolve, request_access, propose_update and check_outcome. Identity checks client keys, and in shared mode OIDC sessions, roles from groups and hiveD run tokens. Resolve decides on key and grant, merges user, team and org entries and appends a hash-chained ledger event in one transaction. Data lives in SQLite in local mode or Postgres in shared mode. stewardd ledger verify recomputes the chain. A container image and Helm chart deploy shared mode.</desc>
+<style>
+text { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); }
+.own { fill: var(--ifm-background-surface-color, #ffffff); stroke: var(--stack-steward, #2f5d50); stroke-width: 2; }
+.dim { fill: var(--ifm-color-emphasis-100, #f5f6f7); stroke: var(--ifm-color-emphasis-300, #dadde1); stroke-width: 1.5; }
+.wash { fill: var(--stack-steward-wash, rgba(47, 93, 80, 0.06)); stroke: var(--stack-steward, #2f5d50); stroke-width: 2; }
+.title { font-size: 17px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
+.accent { font-size: 17px; font-weight: 700; fill: var(--stack-steward, #2f5d50); }
+.line { font-size: 12.5px; fill: var(--ifm-color-emphasis-800, #444950); }
+.caption { font-size: 12px; font-style: italic; fill: var(--ifm-color-emphasis-700, #606770); }
+.edge { fill: none; stroke: var(--ifm-color-emphasis-700, #606770); stroke-width: 1.8; }
+.dashed { stroke-dasharray: 7 5; }
+.head { fill: var(--ifm-color-emphasis-700, #606770); }
+.elabel { font-size: 11.5px; font-weight: 600; fill: var(--ifm-color-emphasis-800, #444950); paint-order: stroke; stroke: var(--ifm-background-color, #ffffff); stroke-width: 4px; stroke-linejoin: round; }
+</style>
+<rect class="dim" x="40" y="20" width="210" height="96" rx="10"/>
+<text class="title" x="54" y="50">People</text>
+<text class="line" x="54" y="74">you; in shared mode, members,</text>
+<text class="line" x="54" y="92">team admins, org admins</text>
+<rect class="dim" x="290" y="20" width="330" height="96" rx="10"/>
+<text class="title" x="304" y="50">AI agents (MCP clients)</text>
+<text class="line" x="304" y="74">Claude Code, Codex, Cursor,</text>
+<text class="line" x="304" y="92">Claude Desktop, any MCP client</text>
+<rect class="dim" x="650" y="20" width="140" height="96" rx="10"/>
+<text class="title" x="664" y="50">hiveD</text>
+<text class="line" x="664" y="74">Keeper signs a run</text>
+<text class="line" x="664" y="92">token for each Run</text>
+<rect class="dim" x="810" y="20" width="155" height="96" rx="10"/>
+<text class="title" x="824" y="50">OIDC provider</text>
+<text class="line" x="824" y="74">sign-in in shared</text>
+<text class="line" x="824" y="92">mode, groups claim</text>
+<rect class="own" x="290" y="138" width="190" height="58" rx="10"/>
+<text class="title" x="304" y="168">mcp --remote</text>
+<text class="line" x="304" y="186">stdio to HTTP relay, no DB</text>
+<rect class="wash" x="30" y="222" width="940" height="640" rx="14"/>
+<text class="accent" x="86" y="252">stewardd</text>
+<text class="line" x="172" y="252">one Go binary: serve, mcp, ui, agents, ledger verify</text>
+<rect class="own" x="50" y="272" width="200" height="160" rx="10"/>
+<text class="title" x="64" y="302">Web UI</text>
+<text class="line" x="64" y="326">embedded, built from web/</text>
+<text class="line" x="64" y="344">Profile, Org, Team entries</text>
+<text class="line" x="64" y="362">Agents: keys, grants,</text>
+<text class="line" x="78" y="380">hiveD bindings</text>
+<text class="line" x="64" y="398">Suggestions inbox</text>
+<text class="line" x="64" y="416">Who read what, Users</text>
+<rect class="own" x="270" y="272" width="200" height="160" rx="10"/>
+<text class="title" x="284" y="302">HTTP API</text>
+<text class="line" x="284" y="326">REST under /v1</text>
+<text class="line" x="284" y="344">local: admin token,</text>
+<text class="line" x="298" y="362">loopback guard</text>
+<text class="line" x="284" y="380">shared: OIDC session,</text>
+<text class="line" x="298" y="398">role checks,</text>
+<text class="line" x="298" y="416">public-URL guard</text>
+<rect class="own" x="490" y="272" width="230" height="160" rx="10"/>
+<text class="title" x="504" y="302">MCP server</text>
+<text class="line" x="504" y="326">stdio (mcp --agent) or</text>
+<text class="line" x="504" y="344">streamable HTTP at /mcp</text>
+<text class="line" x="504" y="362">tools: resolve, request_access,</text>
+<text class="line" x="518" y="380">propose_update, check_outcome</text>
+<text class="line" x="504" y="398">resource:</text>
+<text class="line" x="518" y="416">steward://profile/resolved</text>
+<rect class="own" x="740" y="272" width="210" height="160" rx="10"/>
+<text class="title" x="754" y="302">Identity</text>
+<text class="line" x="754" y="326">client keys: pending,</text>
+<text class="line" x="768" y="344">approved or revoked</text>
+<text class="line" x="754" y="362">local: key files</text>
+<text class="line" x="754" y="380">shared: OIDC sessions,</text>
+<text class="line" x="768" y="398">roles from groups,</text>
+<text class="line" x="768" y="416">run tokens to bindings</text>
+<rect class="own" x="50" y="502" width="200" height="126" rx="10"/>
+<text class="title" x="64" y="532">Consent</text>
+<text class="line" x="64" y="556">approve or revoke keys</text>
+<text class="line" x="64" y="574">save immutable grants</text>
+<text class="line" x="64" y="592">answer access requests</text>
+<text class="line" x="64" y="610">per-agent summaries</text>
+<rect class="own" x="270" y="502" width="200" height="126" rx="10"/>
+<text class="title" x="284" y="532">Profile</text>
+<text class="line" x="284" y="556">entry edits and versions</text>
+<text class="line" x="284" y="574">suggestions: approve,</text>
+<text class="line" x="298" y="592">approve with edit,</text>
+<text class="line" x="298" y="610">stale and rebase</text>
+<rect class="own" x="490" y="502" width="230" height="126" rx="10"/>
+<text class="title" x="504" y="532">Resolve</text>
+<text class="line" x="504" y="556">key and grant decision</text>
+<text class="line" x="504" y="574">merge user, team, org entries,</text>
+<text class="line" x="518" y="592">boundaries first</text>
+<text class="line" x="504" y="610">ledger append, one transaction</text>
+<rect class="own" x="740" y="502" width="210" height="126" rx="10"/>
+<text class="title" x="754" y="532">Contracts</text>
+<text class="line" x="754" y="556">templates: checklist,</text>
+<text class="line" x="768" y="574">forbidden_actions,</text>
+<text class="line" x="768" y="592">numeric_limit; custom</text>
+<text class="line" x="768" y="610">JSON Schema; checks</text>
+<rect class="own" x="45" y="678" width="910" height="166" rx="10"/>
+<text class="title" x="60" y="706">Store</text>
+<text class="line" x="116" y="706">one interface, two drivers; every row has an owner: local, user, org or team</text>
+<rect class="own" x="60" y="720" width="190" height="112" rx="10"/>
+<text class="title" x="74" y="750">Keys and grants</text>
+<text class="line" x="74" y="774">key hashes (SHA-256),</text>
+<text class="line" x="74" y="792">grants, access requests,</text>
+<text class="line" x="74" y="810">hiveD bindings</text>
+<rect class="own" x="265" y="720" width="205" height="112" rx="10"/>
+<text class="title" x="279" y="750">Entries</text>
+<text class="line" x="279" y="774">5 categories, 5 scopes,</text>
+<text class="line" x="279" y="792">versioned, typed values,</text>
+<text class="line" x="279" y="810">strictest boundary wins</text>
+<rect class="own" x="485" y="720" width="170" height="112" rx="10"/>
+<text class="title" x="499" y="750">Suggestions</text>
+<text class="line" x="499" y="774">pending or stale,</text>
+<text class="line" x="499" y="792">approved, rejected,</text>
+<text class="line" x="499" y="810">with provenance</text>
+<rect class="own" x="670" y="720" width="270" height="112" rx="10"/>
+<text class="title" x="684" y="750">Ledger</text>
+<text class="line" x="684" y="774">per-owner, append-only hash chain:</text>
+<text class="line" x="684" y="792">every read, refusal and check,</text>
+<text class="line" x="684" y="810">hash = SHA-256(prev_hash, event)</text>
+<rect class="dim" x="50" y="912" width="200" height="96" rx="10"/>
+<text class="title" x="64" y="942">SQLite</text>
+<text class="line" x="64" y="966">one file, readable</text>
+<text class="line" x="64" y="984">only by you</text>
+<rect class="dim" x="270" y="912" width="200" height="96" rx="10"/>
+<text class="title" x="284" y="942">PostgreSQL</text>
+<text class="line" x="284" y="966">URL from a secret</text>
+<text class="line" x="284" y="984">(env or file)</text>
+<rect class="own" x="490" y="912" width="230" height="150" rx="10"/>
+<text class="title" x="504" y="942">ledger verify</text>
+<text class="line" x="504" y="966">stewardd ledger verify</text>
+<text class="line" x="504" y="984">recomputes a local chain,</text>
+<text class="line" x="504" y="1002">exit status 1 if broken;</text>
+<text class="line" x="504" y="1020">shared: GET /v1/ledger/verify</text>
+<rect class="own" x="740" y="912" width="210" height="150" rx="10"/>
+<text class="title" x="754" y="942">Deployment</text>
+<text class="line" x="754" y="966">container image:</text>
+<text class="line" x="768" y="984">distroless, non-root</text>
+<text class="line" x="754" y="1002">Helm chart: one org per</text>
+<text class="line" x="768" y="1020">release, Ingress,</text>
+<text class="line" x="768" y="1038">NetworkPolicy</text>
+<path class="edge solid" d="M70,116 L70,267"/>
+<polygon class="head" points="65.0,265 75.0,265 70,272"/>
+<text class="elabel" x="78" y="196" text-anchor="start">browser</text>
+<path class="edge solid" d="M385,116 L385,133"/>
+<polygon class="head" points="380.0,131 390.0,131 385,138"/>
+<path class="edge solid" d="M480,167 L540,167 L540,267"/>
+<polygon class="head" points="535.0,265 545.0,265 540,272"/>
+<text class="elabel" x="532" y="212" text-anchor="end">HTTP + key</text>
+<path class="edge solid" d="M610,116 L610,267"/>
+<polygon class="head" points="605.0,265 615.0,265 610,272"/>
+<text class="elabel" x="618" y="152" text-anchor="start">stdio, or HTTP</text>
+<text class="elabel" x="618" y="166" text-anchor="start">+ issued key</text>
+<path class="edge dashed" d="M760,116 L760,267"/>
+<polygon class="head" points="755.0,265 765.0,265 760,272"/>
+<text class="elabel" x="768" y="152" text-anchor="start">run token</text>
+<text class="elabel" x="768" y="166" text-anchor="start">(PASETO v4)</text>
+<path class="edge solid" d="M890,272 L890,121"/>
+<polygon class="head" points="885.0,123 895.0,123 890,116"/>
+<text class="elabel" x="882" y="196" text-anchor="end">code + PKCE,</text>
+<text class="elabel" x="882" y="210" text-anchor="end">groups to roles</text>
+<path class="edge solid" d="M250,342 L265,342"/>
+<polygon class="head" points="263,337.0 263,347.0 270,342"/>
+<path class="edge solid" d="M720,342 L735,342"/>
+<polygon class="head" points="733,337.0 733,347.0 740,342"/>
+<path class="edge solid" d="M285,432 L285,467 L150,467 L150,497"/>
+<polygon class="head" points="145.0,495 155.0,495 150,502"/>
+<text class="elabel" x="218" y="461" text-anchor="middle">keys, grants</text>
+<path class="edge solid" d="M320,432 L320,497"/>
+<polygon class="head" points="315.0,495 325.0,495 320,502"/>
+<text class="elabel" x="312" y="489" text-anchor="end">edits</text>
+<path class="edge solid" d="M505,432 L505,467 L440,467 L440,497"/>
+<polygon class="head" points="435.0,495 445.0,495 440,502"/>
+<text class="elabel" x="432" y="489" text-anchor="end">propose_update</text>
+<path class="edge solid" d="M580,432 L580,497"/>
+<polygon class="head" points="575.0,495 585.0,495 580,502"/>
+<text class="elabel" x="588" y="469" text-anchor="start">resolve,</text>
+<text class="elabel" x="588" y="483" text-anchor="start">request_access</text>
+<path class="edge solid" d="M700,432 L700,467 L845,467 L845,497"/>
+<polygon class="head" points="840.0,495 850.0,495 845,502"/>
+<text class="elabel" x="772" y="461" text-anchor="middle">check_outcome</text>
+<path class="edge solid" d="M150,628 L150,673"/>
+<polygon class="head" points="145.0,671 155.0,671 150,678"/>
+<path class="edge solid" d="M370,628 L370,673"/>
+<polygon class="head" points="365.0,671 375.0,671 370,678"/>
+<path class="edge solid" d="M605,628 L605,673"/>
+<polygon class="head" points="600.0,671 610.0,671 605,678"/>
+<text class="elabel" x="613" y="658" text-anchor="start">read, append event</text>
+<path class="edge solid" d="M845,628 L845,673"/>
+<polygon class="head" points="840.0,671 850.0,671 845,678"/>
+<text class="elabel" x="853" y="658" text-anchor="start">check record</text>
+<path class="edge solid" d="M150,844 L150,907"/>
+<polygon class="head" points="145.0,905 155.0,905 150,912"/>
+<text class="elabel" x="158" y="882" text-anchor="start">local mode</text>
+<path class="edge solid" d="M370,844 L370,907"/>
+<polygon class="head" points="365.0,905 375.0,905 370,912"/>
+<text class="elabel" x="378" y="882" text-anchor="start">shared mode</text>
+<path class="edge solid" d="M700,912 L700,837"/>
+<polygon class="head" points="695.0,839 705.0,839 700,832"/>
+<text class="elabel" x="692" y="882" text-anchor="end">reads</text>
+<path class="edge solid" d="M845,912 L845,867"/>
+<polygon class="head" points="840.0,869 850.0,869 845,862"/>
+<text class="elabel" x="853" y="892" text-anchor="start">runs shared mode</text>
+<path class="edge" d="M300,1090 L350,1090"/>
+<text class="line" x="360" y="1094">works today</text>
+<path class="edge dashed" d="M480,1090 L530,1090"/>
+<text class="line" x="540" y="1094">designed, not wired on the hiveD side yet</text>
+</svg>

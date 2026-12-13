@@ -50,13 +50,13 @@ spec:
         name: gpt-5-mini
   approvals:
     - riskClass: destructive
-      timeout: 1h
+      timeout: 3600s
     - tool: payments
       serverTools: [refund]
   limits:
     maxSteps: 50
     maxTokens: 200000
-    timeout: 30m
+    timeout: 1800s
     maxChildren: 4
 ```
 
@@ -65,8 +65,9 @@ spec:
   matcher with both `tool` and `riskClass` is refused at apply.
 - **Model matchers** name a `provider` and optionally a model `name`, both
   exact.
-- **Approval rules** use tool matchers and add a `timeout` (default `1h`, at
-  most `24h`).
+- **Approval rules** use tool matchers and add a `timeout` (default one hour,
+  at most 24 hours). Durations use the protobuf JSON form, as in every
+  manifest: `3600s`, not `1h`.
 - **Limits** are ceilings on the AgentVersion's `limits` and on how many child
   Runs a Run may start.
 
@@ -161,7 +162,8 @@ the Run's phase becomes `WAITING_FOR_APPROVAL`.
 Egress rules (they need an Executor that enforces them, ADR-0003), memory data
 classes, cost caps, per-Session budgets, conditions on a call's arguments, time
 windows, and a general rule language. `ColonySpec.model_allowlist`, which
-nothing ever enforced, is superseded by `models` rules and will be deprecated.
+nothing ever enforced, is superseded by `models` rules and is deprecated
+since v0.3.0.
 `ColonySpec.executor_allowlist` stays until there is a second Executor to
 choose from.
 

@@ -87,7 +87,11 @@ api 'http://127.0.0.1:7474/v1/ledger/verify?head_seq=7&head_hash=097864ce55769ae
 
 (`api` is the helper from [Manage agent access](manage-access.md).)
 `GET /v1/ledger` lists the records, filtered with `agent`, `entry`,
-`kind` (`read` or `check`), `from` and `to`.
+`kind` (`read`, `check` or `export`), `from` and `to`.
+
+To check a copy of your ledger somewhere else, export it and run
+`stewardd ledger verify --file`; see
+[Export your data](export-your-data.md#check-an-export-offline).
 
 ## In shared mode
 

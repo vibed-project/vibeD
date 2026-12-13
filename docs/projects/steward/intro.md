@@ -4,6 +4,8 @@ sidebar_position: 1
 title: Introduction
 ---
 
+import Architecture from './img/architecture.svg';
+
 # StewarD
 
 ![StewarD logo](img/steward.png)
@@ -75,16 +77,32 @@ machine in about ten minutes.
 
 ## How it works
 
-```
- you ── web UI / CLI ──┐
-                       ▼
-                 ┌───────────┐   resolve, check_outcome,   ┌──────────────┐
-                 │ StewarD   │◀── propose_update, ... ─────│ Claude Code, │
-                 │ entries   │    over MCP (stdio/HTTP)    │ Codex, any   │
-                 │ grants    │────── what you granted ────▶│ MCP client   │
-                 │ ledger    │                             └──────────────┘
-                 └───────────┘
-```
+<div style={{overflowX: 'auto'}}>
+  <Architecture
+    className="stack-diagram"
+    style={{display: 'block', width: '100%', minWidth: '720px', maxWidth: '1000px', height: 'auto', margin: '1rem auto'}}
+  />
+</div>
+
+StewarD is one Go binary, `stewardd`. People use its web UI, which
+talks to the REST API under `/v1`: they edit entries, approve agents and
+set their grants, decide suggestions in the inbox and see who read what.
+Agents connect to the MCP server, either over stdio (`stewardd mcp`) or
+over HTTP at `/mcp` with a key; `stewardd mcp --remote` relays a stdio
+client to a shared StewarD. Every call is checked by identity first: a
+client key in local mode, and in shared mode also OIDC sign-in with
+roles from your provider's groups. `resolve` decides on the key and the
+grant, merges your entries (with your team's and your org's in shared
+mode) and appends the access event to the ledger in one transaction.
+`check_outcome` checks a result against a typed expectation and is
+recorded too. Everything is stored per owner, in a SQLite file in local
+mode or in PostgreSQL in shared mode. `stewardd ledger verify`
+recomputes the hash chain of a local database, and
+`GET /v1/ledger/verify` does the same in shared mode. For shared mode there is a container image
+and a Helm chart. hiveD agents are meant to read a user's profile with
+the run token hiveD signs for each Run: StewarD verifies these tokens
+today, but hiveD does not hand them to its agents for StewarD yet, so
+that edge is dashed.
 
 - **Entries** are statements you author, in five categories (style,
   preference, expectation, boundary, context) and a scope (all your

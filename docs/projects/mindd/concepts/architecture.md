@@ -3,6 +3,8 @@ title: Architecture
 sidebar_position: 1
 ---
 
+import Architecture from './img/architecture.svg';
+
 # Architecture
 
 mindD runs as a co-process to one or more agents, typically in the
@@ -11,24 +13,33 @@ dev. Agents make local calls over Unix domain socket or loopback gRPC; the
 sidecar fans out to configured backends and enforces policy on the way
 through.
 
-## Request flow
+## The whole picture
 
-```
-┌──────────┐ gRPC ┌───────────────────────────────────────────────────────────┐
-│  Agent   │─────▶│ recovery → observability → auth → policy → block service  │
-│ (client) │      │            (slog+OTel)    (token  (YAML rules,             │
-└──────────┘      │                            check) hot-reloadable)          │
-                  │                                              │              │
-                  │                                              ▼              │
-                  │                              ┌──────────────────────────┐   │
-                  │                              │ kv / episodic / semantic │   │
-                  │                              │ artifact / lease / graph │   │
-                  │                              │       ↓ registry          │   │
-                  │                              │       ↓ driver            │   │
-                  │                              │   backend (mem│pg│s3│…)   │   │
-                  │                              └──────────────────────────┘   │
-                  └───────────────────────────────────────────────────────────┘
-```
+<div className="stack-diagram-scroll">
+  <Architecture
+    className="stack-diagram"
+    role="img"
+    aria-labelledby="mindd-arch-title mindd-arch-desc"
+  />
+</div>
+
+Read it from the top. Clients reach the sidecar in four ways: an agent or app
+through the Go, Python or TypeScript SDK over gRPC; any HTTP client through the
+HTTP/JSON gateway, which forwards to gRPC and leaves out `graph` and `admin`;
+an LLM host through `mindctl mcp`, which turns eight MCP tools into gRPC calls
+under one token; and a hiveD Run, whose Keeper mints a token per Run (the
+Colony is the tenant, namespaces and ops are listed exactly) and whose Drone
+keeps the Run's checkpoint in `kv` and its transcript in `episodic`. The
+context plane is two more clients of the same API: `mindd-ingest` reads
+documents with its own scoped token and `mindd-context` serves `Recall` with
+the caller's token. Every call then passes the interceptor chain and a block
+service, whose registry hands it to the namespace's driver: PostgreSQL for
+five blocks (pgvector for `semantic`, which also calls an embedding model),
+a filesystem or an S3-compatible store for `artifact`. Records point at their
+sources with `derived_from`. Solid lines work on `main`; the context plane is
+not in a release yet, and MCP over HTTP is planned but not built.
+
+## Request flow
 
 The interceptor chain is intentional:
 
