@@ -13,7 +13,10 @@ Update an existing deployed artifact with new source files. vibeD stores the new
 | `artifact_id` | string | Yes | ID of the artifact to update |
 | `files` | object | Yes | Updated file map (full replacement of source files) |
 | `env_vars` | object | No | Updated environment variables |
-| `secret_refs` | object | No | Updated secret references in format `secret-name:key` |
+
+`secret_refs` was listed here in earlier versions but was ignored by the
+server. It is no longer accepted: a call that sends it is rejected with an
+error naming the field.
 
 ## Example
 

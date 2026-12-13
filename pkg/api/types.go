@@ -24,6 +24,9 @@ const (
 	StatusRunning   ArtifactStatus = "running"
 	StatusFailed    ArtifactStatus = "failed"
 	StatusDeleted   ArtifactStatus = "deleted"
+	// StatusSuspended means the app's compute was released (spec.suspended):
+	// it does not serve at its URL until it is resumed or redeployed.
+	StatusSuspended ArtifactStatus = "suspended"
 )
 
 // DeployMode is retained as a persisted artifact attribute. With the legacy

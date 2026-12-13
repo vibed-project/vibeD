@@ -174,8 +174,7 @@ func TestMCPDeployStaticSite(t *testing.T) {
 		URL        string `json:"url"`
 	}
 	callTool(t, cs, "deploy_artifact", map[string]any{
-		"name":     name,
-		"language": "static",
+		"name": name,
 		"files": map[string]string{
 			"index.html": `<!doctype html><title>e2e</title><h1>vibed-mcp-e2e-static</h1>`,
 			"style.css":  `body{font-family:system-ui}`,
@@ -237,9 +236,7 @@ if __name__ == "__main__":
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{
 		Name: "deploy_artifact",
 		Arguments: map[string]any{
-			"name":     name,
-			"language": "python",
-			"port":     8080,
+			"name": name,
 			"files": map[string]string{
 				"main.py":          pyMain,
 				"requirements.txt": "",
