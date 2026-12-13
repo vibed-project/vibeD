@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -140,6 +141,17 @@ type FastLaneChecker interface {
 	Loaded(ctx context.Context, app *vibedv1.VibedApp) (target string, loaded bool, err error)
 }
 
+// FastLaneEvictor is optionally implemented by a FastLaneDeployer whose
+// workers can be left behind on a runtime instance the app no longer lives
+// on: the workerd loader shards apps by hash(app id) % replicas, so changing
+// the replica count moves an app to another replica while the old one keeps
+// serving (and, after a loader restart, restoring) its copy. RemoveStale
+// unloads the app from the instance behind a former route target; it must be
+// a no-op when that instance is where the app lives now.
+type FastLaneEvictor interface {
+	RemoveStale(ctx context.Context, app *vibedv1.VibedApp, target string) error
+}
+
 // DefaultFastLaneResync is how often a Ready fast-lane app is checked
 // against its loader when Reconciler.FastLaneResync is unset.
 const DefaultFastLaneResync = 60 * time.Second
@@ -210,6 +222,19 @@ type Reconciler struct {
 	// transitions (a ready→stopped pair bounds a billable runtime interval).
 	// nil disables lifecycle metering.
 	Meter meter.Sink
+
+	// staleWorkers holds, per fast-lane app (types.NamespacedName), the
+	// staleWorker a redeploy left on its former route target, until
+	// FastLaneEvictor removes it (see evictStaleWorker). In memory only: a
+	// controller restart in the grace window leaves that one copy running.
+	staleWorkers sync.Map
+}
+
+// staleWorker is a former fast-lane route target still holding the app's
+// worker, and the earliest time it may be removed.
+type staleWorker struct {
+	target    string
+	notBefore time.Time
 }
 
 // maxConcurrentReconciles is the controller's worker count. Injection runs
@@ -815,6 +840,9 @@ func (r *Reconciler) finalizeFastLane(ctx context.Context, app *vibedv1.VibedApp
 		if err := r.FastLane.Remove(ctx, app); err != nil {
 			return reconcile.Result{}, fmt.Errorf("unload fast-lane worker for deleted app: %w", err)
 		}
+		if err := r.evictStaleWorker(ctx, app, true); err != nil {
+			return reconcile.Result{}, err
+		}
 	}
 	controllerutil.RemoveFinalizer(app, FastLaneFinalizer)
 	if err := r.Update(ctx, app); err != nil {
@@ -888,6 +916,7 @@ func (r *Reconciler) reconcileFastLane(ctx context.Context, app *vibedv1.VibedAp
 	// RouteTarget carries the routable upstream. For the fast lane it's the
 	// workerd replica's host:port (the loader's assigned socket); there's no
 	// Sandbox pod, so PodIP stays empty.
+	prevTarget := app.Status.RouteTarget
 	app.Status.RouteTarget = target
 	app.Status.URL = url
 	app.Status.Phase = vibedv1.PhaseReady
@@ -895,7 +924,50 @@ func (r *Reconciler) reconcileFastLane(ctx context.Context, app *vibedv1.VibedAp
 	app.Status.LastDeployedAt = &now
 	app.Status.ObservedGeneration = app.Generation
 	setCondition(app, ConditionReady, metav1.ConditionTrue, ReasonRunning, "worker deployed")
-	return r.fastLaneSteady(ctx, app, before)
+	res, err := r.fastLaneSteady(ctx, app, before)
+	if err == nil && prevTarget != "" && prevTarget != target {
+		r.noteStaleWorker(app, prevTarget)
+	}
+	return res, err
+}
+
+// noteStaleWorker remembers that app's worker may still be loaded at its
+// former route target. It is not removed here: the router moves traffic only
+// once it observes the new status.routeTarget, so the old worker keeps serving
+// until then. evictStaleWorker removes it on a later resync pass, at least one
+// FastLaneResync from now.
+func (r *Reconciler) noteStaleWorker(app *vibedv1.VibedApp, target string) {
+	if _, ok := r.FastLane.(FastLaneEvictor); !ok {
+		return
+	}
+	key := types.NamespacedName{Namespace: app.Namespace, Name: app.Name}
+	r.staleWorkers.Store(key, staleWorker{target: target, notBefore: time.Now().Add(r.FastLaneResync)})
+}
+
+// evictStaleWorker removes the worker a redeploy left on app's former route
+// target once its grace has passed. force skips the grace (the app is being
+// deleted, so nothing routes to it any more). A failed removal is kept for the
+// next pass and returned.
+func (r *Reconciler) evictStaleWorker(ctx context.Context, app *vibedv1.VibedApp, force bool) error {
+	evictor, ok := r.FastLane.(FastLaneEvictor)
+	if !ok {
+		return nil
+	}
+	key := types.NamespacedName{Namespace: app.Namespace, Name: app.Name}
+	v, ok := r.staleWorkers.Load(key)
+	if !ok {
+		return nil
+	}
+	stale := v.(staleWorker)
+	if !force && time.Now().Before(stale.notBefore) {
+		return nil
+	}
+	if err := evictor.RemoveStale(ctx, app, stale.target); err != nil {
+		return fmt.Errorf("remove fast-lane worker from former target %s: %w", stale.target, err)
+	}
+	r.staleWorkers.CompareAndDelete(key, v)
+	log.FromContext(ctx).Info("removed fast-lane worker from former target", "target", stale.target)
+	return nil
 }
 
 // fastLaneWorkerGone checks a Ready fast-lane app against its loader. The
@@ -922,6 +994,12 @@ func (r *Reconciler) fastLaneWorkerGone(ctx context.Context, app *vibedv1.VibedA
 	case target != app.Status.RouteTarget:
 		log.FromContext(ctx).Info("fast-lane worker moved; redeploying to refresh route target", "was", app.Status.RouteTarget, "now", target)
 		return true, reconcile.Result{}, nil
+	default:
+		// The worker is loaded where status.routeTarget points, so a copy a
+		// redeploy left on a former target can go.
+		if eerr := r.evictStaleWorker(ctx, app, false); eerr != nil {
+			log.FromContext(ctx).Error(eerr, "retrying at next resync")
+		}
 	}
 	res, err = r.fastLaneSteady(ctx, app, before)
 	return false, res, err

@@ -246,3 +246,83 @@ func TestFastLaneReadyAppCheckErrorRetriesLater(t *testing.T) {
 		t.Errorf("RequeueAfter = %v, want %v", res.RequeueAfter, DefaultFastLaneResync)
 	}
 }
+
+// evictingFastLane is a checkingFastLane that also implements
+// FastLaneEvictor, like the real workerd-backed deployer.
+type evictingFastLane struct {
+	checkingFastLane
+	evicted []string
+}
+
+func (f *evictingFastLane) RemoveStale(_ context.Context, _ *vibedv1.VibedApp, target string) error {
+	f.evicted = append(f.evicted, target)
+	return nil
+}
+
+// After the replica count changes, the app's new shard doesn't have it and the
+// resync redeploys it there. The copy on the former replica must go, but only
+// on a later pass, once the worker is confirmed loaded at the new target.
+func TestFastLaneMovedWorkerRemovedFromFormerTarget(t *testing.T) {
+	const oldTarget, newTarget = "w-0:9100", "w-2:9100"
+	app := readyWorkerdApp("resharded", oldTarget)
+	fl := &evictingFastLane{checkingFastLane: checkingFastLane{fakeFastLane: fakeFastLane{target: newTarget}, loaded: false}}
+	r := newReconciler(t, app, func(r *Reconciler) { r.FastLane = fl; r.FastLaneResync = time.Nanosecond })
+
+	got, _ := runOnce(t, r, app)
+	if fl.deploys != 1 || got.Status.RouteTarget != newTarget {
+		t.Fatalf("deploys=%d RouteTarget=%q, want 1 and %q", fl.deploys, got.Status.RouteTarget, newTarget)
+	}
+	if len(fl.evicted) != 0 {
+		t.Fatalf("former target removed in the redeploying pass (router may not have switched yet): %v", fl.evicted)
+	}
+
+	// Next resync: the new replica serves the app.
+	fl.loaded, fl.loadedTarget = true, newTarget
+	got, _ = runOnce(t, r, app)
+	if len(fl.evicted) != 1 || fl.evicted[0] != oldTarget {
+		t.Fatalf("evicted = %v, want [%s]", fl.evicted, oldTarget)
+	}
+	if fl.deploys != 1 || fl.removes != 0 || got.Status.Phase != vibedv1.PhaseReady || got.Status.RouteTarget != newTarget {
+		t.Errorf("app must stay served on its new target: deploys=%d removes=%d phase=%s RouteTarget=%q",
+			fl.deploys, fl.removes, got.Status.Phase, got.Status.RouteTarget)
+	}
+
+	runOnce(t, r, app)
+	if len(fl.evicted) != 1 {
+		t.Errorf("former target removed again: %v", fl.evicted)
+	}
+}
+
+// Within the grace (one resync interval) the former copy stays, so traffic
+// the router still sends there is served.
+func TestFastLaneMovedWorkerKeptDuringGrace(t *testing.T) {
+	app := readyWorkerdApp("resharded", "w-0:9100")
+	fl := &evictingFastLane{checkingFastLane: checkingFastLane{fakeFastLane: fakeFastLane{target: "w-2:9100"}, loaded: false}}
+	r := newReconciler(t, app, func(r *Reconciler) { r.FastLane = fl })
+
+	runOnce(t, r, app)
+	fl.loaded, fl.loadedTarget = true, "w-2:9100"
+	runOnce(t, r, app)
+	if len(fl.evicted) != 0 {
+		t.Errorf("former target removed before the grace passed: %v", fl.evicted)
+	}
+}
+
+// Deleting an app also unloads a copy still pending on its former target.
+func TestFastLaneDeleteRemovesFormerTarget(t *testing.T) {
+	app := readyWorkerdApp("resharded", "w-0:9100")
+	fl := &evictingFastLane{checkingFastLane: checkingFastLane{fakeFastLane: fakeFastLane{target: "w-2:9100"}, loaded: false}}
+	r := newReconciler(t, app, func(r *Reconciler) { r.FastLane = fl })
+
+	got, _ := runOnce(t, r, app)
+	ctx := context.Background()
+	if err := r.Delete(ctx, got); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: app.Name, Namespace: app.Namespace}}); err != nil {
+		t.Fatalf("reconcile on delete: %v", err)
+	}
+	if fl.removes != 1 || len(fl.evicted) != 1 || fl.evicted[0] != "w-0:9100" {
+		t.Errorf("removes=%d evicted=%v, want 1 and [w-0:9100]", fl.removes, fl.evicted)
+	}
+}
