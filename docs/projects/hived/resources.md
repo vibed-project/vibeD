@@ -41,7 +41,7 @@ Setting them in a manifest does not do anything useful.
 
 ### Names
 
-Unreleased, on `main` since v0.1.0. Colony names and `metadata.name` must be
+Since v0.2.0, Colony names and `metadata.name` must be
 DNS-1123 subdomains: lowercase alphanumerics, `-` and `.`, starting and ending
 with an alphanumeric, at most 253 characters. Anything else is rejected with
 `InvalidArgument`. Resources created under v0.1.0 with names outside this rule
@@ -60,7 +60,8 @@ A shared status building block used by most kinds.
 | `lastTransitionTime` | timestamp |
 | `observedGeneration` | int64 |
 
-Nothing writes conditions in v0.1.0. There are no controllers yet.
+Nothing wrote conditions in v0.1.0. Since v0.2.0 the Keeper records
+conditions on the Runs it schedules; other kinds have none.
 
 ## Colony
 
@@ -132,7 +133,7 @@ change an agent, create a new version.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `agent` | string | Name of the owning Agent. Must name an existing Agent in the same Colony (unreleased, on `main` since v0.1.0). |
+| `agent` | string | Name of the owning Agent. Must name an existing Agent in the same Colony (since v0.2.0). |
 | `version` | string | Version label, for example `v1`. |
 | `instructions` | string | The system prompt. |
 | `model` | ModelSpec | |
@@ -157,7 +158,7 @@ change an agent, create a new version.
 |---|---|---|
 | `name` | string | The Tool resource's name. |
 | `version` | string | |
-| `config` | map | Per-tool options. |
+| `config` | map | Per-tool options. For an MCP Tool, `tools` lists the tools of that server the AgentVersion allows, separated by commas. Nothing is allowed without it. The model sees them as `<name>__<tool>`. |
 
 `spec.memory` (MemorySpec):
 
@@ -179,8 +180,8 @@ change an agent, create a new version.
 | Field | Type | Meaning |
 |---|---|---|
 | `maxSteps` | int64 | |
-| `maxTokens` | int64 | |
-| `maxCost` | string | Decimal string. |
+| `maxTokens` | int64 | Total model tokens for a Run, over all attempts. Enforced by the [Model Gateway](./architecture.md#model-gateway) since v0.2.0. `0` means no limit. |
+| `maxCost` | string | Decimal string. Refused since v0.2.0: there is no price table to enforce it with. |
 | `timeout` | duration | Run wall clock, for example `300s`. |
 
 `spec.io` (IOSpec):
@@ -192,29 +193,39 @@ change an agent, create a new version.
 
 `status`: `conditions`.
 
-None of `model`, `tools`, `memory`, `runtime`, `limits` or `io` is acted on in
-v0.1.0. They are stored faithfully so that the Scheduler, Drone and Tool
-Broker can read them without a schema change.
+None of `model`, `tools`, `memory`, `runtime`, `limits` or `io` was acted on
+in v0.1.0. They are stored faithfully so that the Scheduler, Drone and Tool
+Broker can read them without a schema change. Since v0.2.0 the Scheduler uses
+`runtime` and `limits.timeout`, the Model Gateway uses `model` and
+`limits.maxTokens`, and the Tool Broker uses `tools`.
 
 ## Run
 
 Colony-scoped. One running instance of an Agent, a "Worker" in prose.
 
-`RunService.Apply` always persists a Run in `RUN_PHASE_PENDING` at `attempt`
-0. The Scheduler owns every later transition and is the only writer of
-`status`. Since there is no Scheduler, a Run stays `PENDING`.
+`RunService.Apply` always persists a new Run in `RUN_PHASE_PENDING` at
+`attempt` 0. Since v0.2.0, `spec.cancel` is the only
+spec field that can change after that: applying any other spec change is
+rejected with `FailedPrecondition`, so create a new Run instead. Labels and
+annotations can still change, and re-applying never resets the status.
+Cancellation is permanent: once `cancel` is set, applying a manifest without
+`cancel: true` is rejected with `FailedPrecondition`, so re-applying an older
+file cannot withdraw it by accident. The Scheduler owns every later transition and is the only writer of
+`status`; the Drone reports through `DroneService`. Without an executor
+configured, and always in v0.1.0, a Run stays `PENDING`. See
+[How a Run is scheduled](./architecture.md#how-a-run-is-scheduled).
 
 `spec`:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `agentRef` | string | Agent to run. Must name an existing Agent in the same Colony (unreleased, on `main` since v0.1.0). |
-| `version` | string | AgentVersion to pin. Not checked against existing AgentVersions. |
+| `agentRef` | string | Agent to run. Must name an existing Agent in the same Colony (since v0.2.0). |
+| `version` | string | AgentVersion to pin, by its `spec.version` or resource name. Checked when the Run is scheduled, not when it is applied. |
 | `input` | struct | Arbitrary JSON object passed to the Run. |
 | `sessionRef` | string | Session grouping. Session is not a resource yet. |
 | `parentRunRef` | string | Set when a Run was spawned by another Run. |
 | `executorHint` | string | Maps to an Executor lane per ADR-0003. Consumed by nothing today. |
-| `cancel` | bool | Desired state, Kubernetes style: setting it asks the Scheduler to stop the Run and move it to `RUN_PHASE_CANCELLED`. Clearing it has no effect once the Run is terminal. |
+| `cancel` | bool | Desired state, Kubernetes style: setting it asks the Scheduler to stop the Run and move it to `RUN_PHASE_CANCELLED`. It has no effect on a terminal Run. Once set it cannot be cleared (since v0.2.0). |
 
 `status`:
 
@@ -223,7 +234,7 @@ Colony-scoped. One running instance of an Agent, a "Worker" in prose.
 | `phase` | RunPhase | See below. |
 | `cellRef` | string | The Cell this attempt runs in. |
 | `executor` | string | Which Executor provisioned it. |
-| `identity` | string | Opaque reference to the Run's issued token. Never populated today; `internal/identity` is a stub. See ADR-0002. |
+| `identity` | string | Opaque reference to the Run's issued token. Not populated. See ADR-0002. |
 | `startedAt` / `finishedAt` | timestamp | |
 | `steps` | int64 | |
 | `tokens` | TokenUsage | `input`, `output`, `total`. |
@@ -235,13 +246,15 @@ Colony-scoped. One running instance of an Agent, a "Worker" in prose.
 | `attempt` | int32 | Counts Cell incarnations. 0 until the first Cell is provisioned, incremented each time the Scheduler re-provisions after a lost Cell. Drone reports carry the attempt they belong to, so a stale Cell cannot overwrite its successor's status. |
 | `observedGeneration` | int64 | |
 | `lastHeartbeatAt` | timestamp | |
+| `agentVersionRef` | string | Resource name of the AgentVersion every attempt executes (since v0.2.0). |
+| `bootstrappedAttempt` | int32 | Latest attempt whose Drone bootstrapped (since v0.2.0). |
 
 `RunPhase`:
 
 | Value | Meaning |
 |---|---|
 | `RUN_PHASE_UNSPECIFIED` | Zero value. |
-| `RUN_PHASE_PENDING` | Created, not yet picked up. Every Run in v0.1.0. |
+| `RUN_PHASE_PENDING` | Created, not yet picked up. Every Run in v0.1.0, and every Run without an executor configured. |
 | `RUN_PHASE_SCHEDULING` | The provisioning window: Cell requested, Drone not yet bootstrapped. |
 | `RUN_PHASE_RUNNING` | |
 | `RUN_PHASE_PAUSED` | |
@@ -257,8 +270,9 @@ references Tools by name in `spec.tools`.
 
 The design point: the Tool Broker resolves those references and is the only
 component that ever contacts `spec.endpoint`. The Drone never sees a Tool's
-endpoint or credentials. The Broker is not implemented, so today a Tool is a
-record and nothing more.
+endpoint or credentials. Since v0.2.0 the Broker serves `TOOL_TYPE_MCP`
+Tools. `TOOL_TYPE_BUILTIN` and `TOOL_TYPE_AGENT` Tools are
+stored, and not served yet.
 
 `spec`:
 
@@ -266,9 +280,9 @@ record and nothing more.
 |---|---|---|
 | `type` | ToolType | See below. |
 | `description` | string | |
-| `endpoint` | string | MCP server URL, for `TOOL_TYPE_MCP`. |
+| `endpoint` | string | MCP server URL, for `TOOL_TYPE_MCP`. The Keeper contacts it only if it is inside a URL in `HIVED_TOOL_ENDPOINTS`. |
 | `builtin` | string | Names the broker-internal implementation, for `TOOL_TYPE_BUILTIN`. |
-| `agentRef` | string | Agent to spawn, for `TOOL_TYPE_AGENT`. For that type it must name an existing Agent in the same Colony (unreleased, on `main` since v0.1.0). |
+| `agentRef` | string | Agent to spawn, for `TOOL_TYPE_AGENT`. For that type it must name an existing Agent in the same Colony (since v0.2.0). |
 | `riskClass` | string | `read`, `write`, `destructive` or `external-money`. Feeds policy. Stored, **not enforced**: policy evaluation is a later milestone. |
 
 `ToolType`:
@@ -298,8 +312,7 @@ spec:
 ## Event
 
 Append-only and per Run. No `metadata`, no spec/status split, no update, no
-delete. On `main` (unreleased, since v0.1.0), `Append` requires the Run to
-exist.
+delete. Since v0.2.0, `Append` requires the Run to exist.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -315,10 +328,11 @@ exist.
 
 ADR-0005 fixes a closed vocabulary of UpperCamelCase names and splits it by
 emitter. **Nothing emits any of these in v0.1.0**, because neither emitter
-exists. The vocabulary is fixed in advance so that `hived events`, a future
+exists there. Since v0.2.0 the Keeper emits its types when it has an executor
+configured; the Drone does not exist yet. The vocabulary is fixed in advance so that `hived events`, a future
 run inspector and any SIEM export can key off `type` without churn.
 
-Keeper-emitted, where the Scheduler is the only writer:
+Keeper-emitted, written by the Scheduler and the Tool Broker:
 
 | Type | When |
 |---|---|
@@ -327,6 +341,7 @@ Keeper-emitted, where the Scheduler is the only writer:
 | `CellLost` | Cell exited or vanished without `Finish`, or heartbeats stopped |
 | `RunTimedOut` | `limits.timeout` elapsed |
 | `RunCancelled` | `spec.cancel` honoured |
+| `ToolCalled` | A Tool Broker call returned, was repeated or was denied. The Broker writes it, not the Drone. |
 
 Drone-emitted, authenticated with the Run token:
 
@@ -335,7 +350,6 @@ Drone-emitted, authenticated with the Run token:
 | `RunStarted` | First step of attempt 1 |
 | `RunResumed` | First step of attempt > 1, after loading the checkpoint |
 | `ModelCalled` | A Model Gateway call returned |
-| `ToolCalled` | A Tool Broker call returned |
 | `RunCheckpointed` | Checkpoint written |
 | `RunFinished` | `Finish` accepted |
 
@@ -351,7 +365,7 @@ absent; they arrive with the Policy engine.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `colony` | string | Scopes the list. Ignored for `Colony`, which is hive-scoped. For every other kind see [Colony scoping](#colony-scoping-and-errors): on `main` it is never "all colonies". |
+| `colony` | string | Scopes the list. Ignored for `Colony`, which is hive-scoped. For every other kind see [Colony scoping](#colony-scoping-and-errors): since v0.2.0 it is never "all colonies". |
 | `labelSelector` | map | Exact-match label filter. Honoured by `List`, **ignored by `Watch`**. |
 | `pageSize` | int32 | Clamped to a maximum of 1000. |
 | `pageToken` | string | Opaque keyset cursor. A malformed token is reported as `InvalidArgument`. |
@@ -385,9 +399,9 @@ sequence. See [Architecture](./architecture.md#how-the-store-works).
 
 ## Colony scoping and errors
 
-Unreleased, on `main` since v0.1.0. In v0.1.0, a `List` or `Watch` with an
+New in v0.2.0. In v0.1.0, a `List` or `Watch` with an
 empty `colony` returned every Colony's resources, and writes did not check
-their references. On `main` every Agent, AgentVersion, Run, Tool and Event
+their references. Since v0.2.0 every Agent, AgentVersion, Run, Tool and Event
 read and write resolves its colony through one check
 (`internal/api/scope.go`) based on the caller's principal:
 
@@ -395,8 +409,8 @@ read and write resolves its colony through one check
   and gets `PermissionDenied` for any other. Colony `Get` and `Apply` are
   limited to its own Colony, and Colony `List` and `Watch` return only that
   Colony.
-- An unscoped principal, which is what the current stub authentication
-  returns for every request, must name a colony explicitly. An empty colony is
+- An unscoped principal (a hive-wide operator, or every request under
+  insecure dev auth) must name a colony explicitly. An empty colony is
   `InvalidArgument`.
 - A request with no principal is `Unauthenticated`.
 
@@ -406,8 +420,8 @@ The error codes a client can key off:
 |---|---|
 | `InvalidArgument` | Empty colony from an unscoped principal; a name that is not a DNS-1123 subdomain; a missing object; a malformed page token. |
 | `PermissionDenied` | A colony-bound principal named a different Colony. |
-| `FailedPrecondition` | A write references something that does not exist: the Colony (for Agent, AgentVersion, Run and Tool), the Agent (`AgentVersion.spec.agent`, `Run.spec.agentRef`, `Tool.spec.agentRef` for `TOOL_TYPE_AGENT`), or the Run (Event `Append`). Also returned when a different spec is applied to an existing AgentVersion. |
-| `Aborted` | `ifResourceVersion` did not match the stored `resourceVersion`. |
+| `FailedPrecondition` | A write references something that does not exist: the Colony (for Agent, AgentVersion, Run and Tool), the Agent (`AgentVersion.spec.agent`, `Run.spec.agentRef`, `Tool.spec.agentRef` for `TOOL_TYPE_AGENT`), or the Run (Event `Append`). Also returned when a different spec is applied to an existing AgentVersion, or when an apply changes anything but `spec.cancel` on an existing Run, or clears `spec.cancel`. |
+| `Aborted` | `ifResourceVersion` did not match the stored `resourceVersion`, including `0` for a resource that already exists. Also returned if a Run keeps changing while an apply without `ifResourceVersion` is retried. |
 | `NotFound` | `Get` of an object that does not exist. |
 | `Unauthenticated` | No principal on the request. |
 

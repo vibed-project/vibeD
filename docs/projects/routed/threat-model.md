@@ -92,7 +92,10 @@ use, cache hits re-verify, mismatches never enter the cache (ADR-0016).
 against the manifest (ADR-0019), and with `ROUTED_ARTIFACT_COSIGN_PUB`
 set, every `oci://` artifact must additionally carry a valid cosign
 signature by the configured key, checked before any bytes are fetched
-(ADR-0022; fail closed). A configured model that fails to load
+(ADR-0022; fail closed). Private registries authenticate with a Docker
+config file (`ROUTED_REGISTRY_AUTH_FILE`, ADR-0023): credentials only travel
+over HTTPS, are never forwarded on redirects or logged, and grant access
+without adding trust. A configured model that fails to load
 stops startup rather than degrading silently. Structurally, models can
 only tighten decisions: classifier risk is floored by the heuristics, and
 learned-router predictions only refine `predictedQuality` inside the
@@ -139,6 +142,6 @@ for volumetric attacks.
 
 ## Known gaps (tracked, post-v0.1.0)
 
-- Webhook `failurePolicy: Fail` guidance for installations that want hard
-  admission gating (default stays Ignore, ADR-0015).
-- Credentialed (private) OCI registries for model artifacts.
+None open. The webhook `failurePolicy: Fail` guidance is in
+`docs/operations.md`, and private OCI registries are supported (ADR-0023).
+New gaps are added here when they are found.

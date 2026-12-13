@@ -37,7 +37,7 @@ with the OpenAI error envelope.
 |--------|--------|
 | `X-Routed-Tenant` | Tenant identity for policy matching |
 | `X-Routed-Agent` | Agent identity for policy matching |
-| `X-Routed-Data-Class` | Explicit data class; merged with inferred class, most restrictive wins |
+| `X-Routed-Data-Class` | Explicit data class; added to the inferred classes, every class is enforced and the most restrictive is reported |
 | `X-Routed-Policy` | Policy override; honoured only for a policy that matches the request scope and has `spec.overridable: true` |
 | `X-Routed-Dry-Run: true` | Return the decision without rewriting |
 

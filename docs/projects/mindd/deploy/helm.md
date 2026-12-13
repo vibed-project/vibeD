@@ -56,7 +56,7 @@ multi-arch image. Override only if you mirror it:
 helm install mindd deploy/helm/mindd \
   --set config.auth.paseto.public_key_hex=<hex> \
   --set image.repository=registry.internal/mindd \
-  --set image.tag=v0.1.0
+  --set image.tag=v0.3.0
 ```
 
 ## What gets rendered
