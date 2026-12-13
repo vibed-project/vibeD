@@ -6,6 +6,16 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+- Helm: optional Gateway API routes (`gateway.enabled`, off by default).
+  An `HTTPRoute` sends the vibeD UI, API and MCP endpoint to the vibeD
+  Service; with `gateway.apps.enabled` the app hosts `*.<controller.domain>`
+  go to Caddy (a `TLSRoute` passthrough when Caddy terminates DNS-01 TLS,
+  otherwise an `HTTPRoute` to Caddy :80). `gateway.create` can create a
+  Gateway for small installs. Works with any conformant implementation; the
+  docs recommend Envoy Gateway and replace the ingress-nginx examples, since
+  that controller was retired in March 2026. The `Ingress` is unchanged and
+  can run next to the routes during a migration.
+
 - With the `s3` source backend, an app's source reference no longer expires.
   vibeD used to store the pre-signed GET URL (valid for `presignTTL`,
   default 15 min) as `spec.source.tarballRef` and in the version history,

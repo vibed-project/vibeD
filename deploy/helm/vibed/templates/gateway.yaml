@@ -1,0 +1,113 @@
+{{- /*
+Gateway API routes (gateway.networking.k8s.io/v1), the successor to Ingress.
+Off by default; works with any conformant implementation.
+
+- HTTPRoute <fullname>: the vibeD Service (API, web UI, MCP), the same
+  traffic the Ingress carries.
+- gateway.apps.enabled: the per-app wildcard hosts *.<controller.domain> to
+  Caddy. When Caddy terminates TLS itself (caddy.tls.dns01.enabled) this is a
+  TLSRoute to Caddy :443, so the listener must be TLS Passthrough and Caddy
+  keeps its DNS-01 wildcard cert. Otherwise it is an HTTPRoute to Caddy :80
+  and the Gateway terminates TLS.
+- gateway.create.enabled: a Gateway for simple installs. Normally the
+  platform team owns the Gateway and you only set parentRefs.
+*/ -}}
+{{- if .Values.gateway.enabled }}
+{{- $gw := .Values.gateway }}
+{{- $fullName := include "vibed.fullname" . }}
+{{- if and (not $gw.parentRefs) (not $gw.create.enabled) }}
+{{- fail "gateway.enabled is true but gateway.parentRefs is empty: list the Gateway(s) the routes attach to (e.g. gateway.parentRefs[0].name=eg, gateway.parentRefs[0].namespace=envoy-gateway-system), or set gateway.create.enabled=true with gateway.create.gatewayClassName to let the chart create one." }}
+{{- end }}
+{{- if and $gw.create.enabled (not $gw.create.gatewayClassName) }}
+{{- fail "gateway.create.enabled is true but gateway.create.gatewayClassName is empty: name the GatewayClass of your Gateway API implementation (e.g. eg for Envoy Gateway)." }}
+{{- end }}
+{{- if and $gw.apps.enabled (not .Values.caddy.enabled) }}
+{{- fail "gateway.apps.enabled routes the app hosts to Caddy, but caddy.enabled is false." }}
+{{- end }}
+{{- $parentRefs := $gw.parentRefs }}
+{{- if not $parentRefs }}
+{{- $parentRefs = list (dict "name" $fullName) }}
+{{- end }}
+{{- $appParentRefs := $gw.apps.parentRefs | default $parentRefs }}
+{{- if $gw.create.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ $fullName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+  {{- with $gw.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  gatewayClassName: {{ $gw.create.gatewayClassName }}
+  listeners:
+    {{- toYaml $gw.create.listeners | nindent 4 }}
+{{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+  {{- with $gw.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml $parentRefs | nindent 4 }}
+  {{- with $gw.hostnames }}
+  hostnames:
+    {{- range . }}
+    - {{ . | quote }}
+    {{- end }}
+  {{- end }}
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      backendRefs:
+        - name: {{ $fullName }}
+          port: {{ .Values.service.port }}
+      {{- with $gw.timeouts }}
+      timeouts:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if $gw.apps.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+{{- if .Values.caddy.tls.dns01.enabled }}
+kind: TLSRoute
+{{- else }}
+kind: HTTPRoute
+{{- end }}
+metadata:
+  name: {{ $fullName }}-apps
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vibed.labels" . | nindent 4 }}
+    app.kubernetes.io/component: caddy
+  {{- with $gw.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml $appParentRefs | nindent 4 }}
+  hostnames:
+    - {{ printf "*.%s" .Values.controller.domain | quote }}
+  rules:
+    - backendRefs:
+        - name: {{ $fullName }}-caddy
+          port: {{ if .Values.caddy.tls.dns01.enabled }}443{{ else }}80{{ end }}
+      {{- if and $gw.timeouts (not .Values.caddy.tls.dns01.enabled) }}
+      timeouts:
+        {{- toYaml $gw.timeouts | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}
