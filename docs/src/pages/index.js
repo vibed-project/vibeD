@@ -15,7 +15,7 @@ const PROJECTS = [
     role: 'Sandboxes',
     accent: 'var(--stack-vibed)',
     logo: '/img/vibed-logo.webp',
-    status: 'v0.7.0',
+    status: 'v0.8.0',
     docs: '/docs/',
     repo: 'vibeD',
     body: 'An AI agent deploys a small web app over MCP and gets a URL back in seconds. Each app runs in a hardware-isolated sandbox on your own Kubernetes cluster.',

@@ -2,8 +2,8 @@ apiVersion: v2
 name: vibed
 description: Workload orchestrator for GenAI-generated artifacts
 type: application
-version: 0.7.0
-appVersion: "0.7.0"
+version: 0.8.0
+appVersion: "0.8.0"
 keywords:
   - mcp
   - genai
