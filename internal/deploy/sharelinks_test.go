@@ -95,6 +95,11 @@ func TestShareLinks(t *testing.T) {
 		t.Fatalf("unexpected link: %+v", link)
 	}
 
+	// A negative lifetime must not be read as "never expires".
+	if _, err := svc.CreateShareLink(context.Background(), "alice@example.com", "shareapp", "", -time.Hour); err == nil {
+		t.Fatal("expected error for negative lifetime")
+	}
+
 	// A non-owner cannot create a link (ownership-checked, no existence leak).
 	if _, err := svc.CreateShareLink(context.Background(), "bob@example.com", "shareapp", "", 0); err == nil {
 		t.Fatal("expected error for non-owner create")
@@ -166,5 +171,26 @@ func TestDeleteRevokesShareLinks(t *testing.T) {
 	// Alice's old link must not resolve to Mallory's app.
 	if app, err := svc.ResolveShareLink(context.Background(), link.Token, ""); err == nil {
 		t.Fatalf("stale share link still resolves, to app owned by %q", app.Spec.Owner)
+	}
+}
+
+func TestParseShareLinkExpiry(t *testing.T) {
+	for in, want := range map[string]time.Duration{
+		"":      0,
+		"24h":   24 * time.Hour,
+		"90m":   90 * time.Minute,
+		"7d":    7 * 24 * time.Hour,
+		"1.5d":  36 * time.Hour,
+		"1h30m": 90 * time.Minute,
+	} {
+		got, err := ParseShareLinkExpiry(in)
+		if err != nil || got != want {
+			t.Errorf("ParseShareLinkExpiry(%q) = %v, %v; want %v, nil", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"soon", "d", "7", "7x", "-1h", "-7d", "0", "0s", "0d", "9999999999d", "300000d"} {
+		if got, err := ParseShareLinkExpiry(in); err == nil {
+			t.Errorf("ParseShareLinkExpiry(%q) = %v, nil; want error", in, got)
+		}
 	}
 }

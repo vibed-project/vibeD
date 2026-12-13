@@ -159,3 +159,5 @@ The proxy speaks HTTP/HTTPS (CONNECT) only, and the NetworkPolicy blocks everyth
 ## Observing denials
 
 `vibed-egress-authz` logs each denied connection (`egress denied src=… host=…`), and Squid's access log records allow/deny per request. These feed the deploy/egress **audit trail** (a later governance milestone).
+
+To debug the Squid engine's authz helper, set `egressControl.debug: true`: the helper then logs every raw request line Squid sends it, and how it parsed it, to the `squid` container's stderr. That is the source pod IP and destination host of every sandbox connection, so it is off by default; turn it off again once you're done.

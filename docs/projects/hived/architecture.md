@@ -27,12 +27,17 @@ title: Architecture
                   mindD <--+
 ```
 
-Of that picture, v0.1.0 implements the Keeper box and its Postgres-backed
-resource API. The Cell, the Drone, the Executors, the Model Gateway and the
-Tool Broker are not built. The Drone and Tool Broker wire contracts are
+Of that picture, v0.1.0 implemented only the Keeper box and its
+Postgres-backed resource API. The Drone and Tool Broker wire contracts are
 defined in `proto/hived/v1alpha1` so that building them does not require a
-breaking API change. The Model Gateway has no proto contract; it is planned
-as OpenAI-compatible in and out.
+breaking API change. The Model Gateway has no proto contract: it is plain
+OpenAI-compatible HTTP.
+
+v0.2.0 adds the `Executor` interface, the `local-docker` Executor, a
+Scheduler, `DroneService`, the [Model Gateway](#model-gateway) and the
+[Tool Broker](#tool-broker).
+On `main` the [Drone](#the-drone) is built too. See
+[How a Run is scheduled](#how-a-run-is-scheduled).
 
 ## The Keeper / Drone split
 
@@ -43,7 +48,7 @@ hiveD is two binaries with one hard line between them.
 | Where it runs | Control plane, alongside Postgres | Inside every Cell |
 | Owns | Resources, scheduling, identity, policy, budgets, audit | The agent loop, checkpoints, tool and model calls |
 | Never does | Executes agent logic | Makes a policy decision |
-| Status | Implemented | Not built yet |
+| Status | Implemented, with the Scheduler since v0.2.0 | On `main` after v0.2.0, not released yet |
 
 The reason for the split is that agent code is untrusted. It is arbitrary
 user code, often driven by model output, running in a sandbox. If the
@@ -98,14 +103,152 @@ Colony (hive-scoped)
 | Agent | Colony | Mutable |
 | AgentVersion | Colony | Spec immutable |
 | Tool | Colony | Mutable |
-| Run | Colony | Spec mutable (`cancel`); status written by the Scheduler |
+| Run | Colony | Only `spec.cancel` mutable, and it cannot be cleared (since v0.2.0); status written by the Scheduler |
 | Event | Colony + Run | Append-only |
 
-Relationships are by name. In v0.1.0 they are **not** validated: writes do
-not check that the referenced Colony or Agent exists, so a typo creates an
-orphaned resource. On `main` (unreleased, since v0.1.0) they are: a missing
+Relationships are by name. In v0.1.0 they were **not** validated: writes did
+not check that the referenced Colony or Agent exists, so a typo created an
+orphaned resource. Since v0.2.0 they are: a missing
 Colony, Agent or Run is rejected with `FailedPrecondition`. Field-level
 detail is in the [resource reference](./resources.md).
+
+## How a Run is scheduled
+
+This is new in v0.2.0, and only happens when the Keeper
+has an [executor configured](./quickstart.md#running-cells).
+
+| Phase | What moves it on |
+|---|---|
+| `PENDING` | The Scheduler picks the AgentVersion, records attempt 1 and creates its Cell. |
+| `SCHEDULING` | The Drone calls `Bootstrap`. |
+| `RUNNING` | The Drone sends `Heartbeat` and then `Finish`, which ends the Run as `SUCCEEDED` or `FAILED`. |
+
+**Picking the AgentVersion.** `spec.version` on the Run matches a version's
+`spec.version`, or its resource name. Without it, the Scheduler takes the
+Agent's `status.current`, or the Agent's only version. It does not choose
+between several. The choice is recorded in `status.agentVersionRef`.
+
+**Lost Cells.** An attempt is lost when its Cell exits or disappears without
+`Finish`, when the Drone has not bootstrapped within 2 minutes, or when it
+sends no heartbeat for 1 minute. The Run gets a new attempt, up to 3, and
+then fails. If the Executor cannot report on a Cell, that alone loses nothing.
+
+**No two Cells.** The new attempt is recorded first, which locks the old
+Cell's tokens out. Its Cell is created only once the Executor has confirmed
+that every earlier Cell has stopped. v0.2.0 removes a lost Cell at once. On
+`main` it is stopped and kept, with its logs for `hived logs`, until the Run
+is finished, and for `HIVED_CELL_RETENTION` after that.
+
+**One winner.** Every status write is conditional on the version it was
+computed from. If a Drone finishes just as the Scheduler decides its Cell is
+lost, exactly one of the two is recorded.
+
+**Cancel and time limits.** A Run with no Drone yet is cancelled at once. A
+running Drone gets `CONTROL_SIGNAL_CANCEL` and 30 seconds to exit; a result
+it reports first stands. `limits.timeout` counts wall clock time from the
+first `Bootstrap`, across all attempts.
+
+**Restarts.** The Scheduler keeps nothing a restart needs. Cells keep running
+while the Keeper is down, and the heartbeat and bootstrap timeouts start over
+when it returns. A Drone must retry calls that fail while the Keeper is away.
+
+**One replica.** Run one Keeper per hive. Each pass reads every Run, which is
+adequate for development and not for large histories.
+
+## Model Gateway
+
+New in v0.2.0. A Drone calls its model at
+`POST <modelGatewayUrl>/chat/completions`, with its Run token, as it would call
+OpenAI's API. Responses are not streamed. The provider's key stays in the
+Keeper (ADR-0006).
+
+**What is allowed.** Only the AgentVersion's `model.name`, only while the
+token's attempt is running, and only listed request fields: messages, function
+tools, tool choice, sampling settings, output limits, `stop`,
+`response_format` and `reasoning_effort`. `model.params` override the Drone's
+values. Images must be inline `data:` URLs. Replies sent back as history may
+keep provider extras such as `reasoning`; those are removed.
+
+**Budget.** `limits.maxTokens` counts every call of the Run. One call runs at a
+time, and each reply is capped at what is left, so a Run can pass its budget
+only by the input of its last call. A Drone's own token counts are ignored.
+
+| Status | Code | Meaning |
+|---|---|---|
+| 403 | `run_token_budget_exhausted` | The budget is spent. Retrying cannot help. |
+| 403 | `model_not_allowed` | Not the AgentVersion's model. |
+| 403 | `attempt_not_current` or `run_cancelled` | This Drone should stop. |
+| 429 | `call_in_progress` | The Run already has a call running. |
+| 429 | from the provider | Rate limited by the provider; `Retry-After` is passed on. |
+| 400 | `invalid_request` | A field or value that is not allowed; the message names it. |
+| 502 | `provider_unavailable` | The provider failed. The Keeper's log says why. |
+
+## Tool Broker
+
+New in v0.2.0. A Drone lists and calls its tools through
+`ToolBrokerService` on the Keeper, with its Run token, at
+`RunManifest.toolBrokerUrl`. Only the Keeper contacts a tool server (ADR-0007).
+
+**What is allowed.** A Run may call the tools its AgentVersion declares and no
+others. A `ToolRef` names an MCP Tool, and `config.tools` lists the tools of
+that server to allow, separated by commas. The model sees `<tool>__<name>`.
+The Keeper contacts only servers inside a URL in `HIVED_TOOL_ENDPOINTS`, so an
+operator cannot point a Tool at an address the Keeper can reach but should not.
+
+**A call is sent at most once.** The Broker records a call before it sends it.
+A repeat of a finished call gets the recorded answer. If the connection breaks
+after the call was sent, or the Keeper stops, or the time runs out, the call
+may have run, and the Broker says so: the outcome is unknown, and the call is
+not sent again. A server that answers with a tool error is a normal answer.
+
+| Result | Meaning |
+|---|---|
+| `isError` with `error: outcome_unknown` | Sent, no answer. It may have run. It will not be sent again. |
+| `isError` with `error: tool_unreachable` | Never sent: the server could not be reached. |
+| `isError` with `error: tool_rejected` | The server answered the call with a protocol error. |
+| `isError` with `error: input_required` | The tool asked for input, which is not supported. |
+| `replayed: true` | Served from the record, not sent. |
+| `PermissionDenied` | The tool is not declared by the AgentVersion. |
+| `Unavailable` | The same call is still running, or a tool server could not be listed. Ask again. |
+| `FailedPrecondition` | Not the Run's current attempt, the Run is cancelled, or the server is not allowed. |
+
+Records hold tool arguments and results and are deleted after
+`HIVED_TOOL_CALL_RETENTION`.
+
+**Child Runs.** On `main` after v0.2.0, the Keeper serves `spawn_run`, `wait_run` and `AGENT` Tools
+itself. An `AGENT` Tool starts a child Run of its Agent; `spawn_run` does the
+same for any Agent an `AGENT` Tool of the AgentVersion names. A child is named
+from (Run, step, call id), so repeating the call never starts a second one. A
+Run may start 8 children, and a child may start none. `wait_run` returns the
+child's phase and, when it has ended, its result; it answers within 20 seconds
+and is repeated until `done` is true. A Run may wait only on its own children.
+A child is not stopped when its parent is. Children carry `parentRunRef` and
+the label `hived.io/parent-run`. To offer them, declare `BUILTIN` and `AGENT`
+Tools in the AgentVersion; see [Tool](./resources.md#tool).
+
+## The Drone
+
+On `main` after v0.2.0. `hived-drone` is the runtime inside a Cell (ADR-0008).
+It reads its Run from the Keeper with the bootstrap token, then loops: ask the
+model through the Model Gateway, run the tool calls through the Tool Broker,
+add the results to the transcript, ask again. A reply with no tool calls is the Run's output, and
+the Drone reports it with `Finish`.
+
+It keeps no state of its own. The whole transcript is one checkpoint in mindD,
+saved after every model reply and every round of tool results, and every message
+is also appended to the Run's episodic memory. The reply is saved before its
+tools run, so a Cell that dies during a tool is replaced by one that finds the
+calls with no answer and repeats them with the same ids; the Broker answers a
+call it already ran from its record. A Cell that was replaced but is still
+running cannot overwrite the checkpoint, and stops.
+
+The Drone repeats a `wait_run` call while the child is not done, so the model
+does not spend steps on polling. It retries every Keeper call while the Keeper
+is away. On cancel, or when it finds it has been replaced, it exits without
+`Finish`. It stops a Run that reaches `limits.max_steps` (100 if unset) or
+`limits.timeout`. It makes no policy decisions.
+
+The image is `ghcr.io/vibed-project/hived-drone`, built from `Dockerfile.drone`.
 
 ## How the store works
 
@@ -126,7 +269,13 @@ the optimistic-concurrency token.
 
 **Optimistic concurrency.** `Apply` takes an optional `ifResourceVersion`. If
 it is set and does not match the stored value, the write is rejected with
-`CodeAborted`.
+`CodeAborted`. Since v0.2.0, `0` means the resource
+must not exist yet, and any other value never creates it; an identical
+re-apply of an existing AgentVersion succeeds whatever the value. Status writes
+inside the Keeper have no unconditional form: each names the version it was
+computed from, so a writer working from old data is refused instead of
+overwriting a newer status. `Apply` sets status only when it creates a
+resource.
 
 **No-op applies stay no-ops.** Only a real change to spec, labels or
 annotations advances `resourceVersion`. Re-applying an identical manifest does
@@ -174,17 +323,18 @@ HTTP/JSON from the same handlers. `proto/hived/v1alpha1` is the source of
 truth and `gen/` is generated and checked in; CI fails on drift, and nothing
 under `gen/` is ever hand-edited.
 
-One server interceptor covers every service: it authenticates, recovers panics
-as `CodeInternal`, logs, and records the `hived_keeper_rpc_total` metric.
-Authentication in v0.1.0 is `identity.StubVerifier`, which accepts any token
-and returns a fixed dev principal with no Colony. On `main` (unreleased, since
-v0.1.0) every colony-scoped handler resolves its colony through one check,
-`internal/api/scope.go`, which reads `Principal.Colony`: a colony-bound
-principal is confined to its Colony, and an unscoped one, such as the stub,
-must name a colony explicitly. Once real tokens carry a colony claim
-(ADR-0002), tenant isolation is enforced without further handler changes. `/healthz` and `/readyz` are on the API
-port; `/metrics` is on a separate port so scraping never shares a listener
-with application traffic.
+One server interceptor covers every service: it authenticates, authorizes,
+recovers panics as `CodeInternal`, logs, and records the
+`hived_keeper_rpc_total` metric. v0.1.0 accepted any token. Since v0.2.0
+the Keeper verifies PASETO tokens, and every RPC
+needs an explicit authorization rule (`internal/api/authz.go`), which also
+confines Cell tokens to their own Run (ADR-0002). Colony scoping is a second,
+separate check in `internal/api/scope.go`: a colony-bound principal is
+confined to its Colony, and an unscoped one, such as a hive-wide operator,
+must name a colony explicitly. `/healthz`, `/readyz` and the public key set
+at `/.well-known/hived-keys.json` are on the API port without
+authentication; `/metrics` is on a separate port so scraping never shares a
+listener with application traffic.
 
 ## Relationship to vibeD and mindD
 
@@ -215,17 +365,21 @@ internals. `scripts/check-import-boundary.sh` enforces this in CI. This also
 means hiveD's dependency surface toward vibeD and mindD is something hiveD
 controls, rather than whatever those repos happen to expose.
 
-Neither integration ships in v0.1.0. The compose file's mindD service is a
-profile-gated placeholder, and no Executor exists at all.
+Neither integration shipped in v0.1.0, which also contained no Executor.
+Since v0.2.0, the Keeper can give Drones access to mindD through a client generated
+from mindD's vendored API. mindD separates Colonies when configured to, but
+**not the Runs within a Colony** (ADR-0004). The vibeD integration is not
+built.
 
 ## Repository layout
 
 ```text
-cmd/keeper/            hived-keeper binary: serve | migrate | version
+cmd/keeper/            hived-keeper binary: serve | migrate | key | token | version
 cmd/hived/             hived CLI (Cobra)
 internal/store/        Postgres resource store: apply/get/list/watch, migrations
 internal/api/          Keeper API handlers (connect-go), one file per kind
-internal/identity/     token issuance, stub only today
+internal/identity/     PASETO issuance and verification
+internal/broker/       Tool Broker: allowlist, call records, MCP client
 internal/config/       env-driven Keeper config
 internal/obs/          slog + Prometheus wiring
 internal/version/      ldflags-injected build info
@@ -238,7 +392,7 @@ docs/adr/              architecture decision records
 
 ## Architecture decision records
 
-Five ADRs exist, all in Draft status, which means the contracts they describe
+Eight ADRs exist, all in Draft status, which means the contracts they describe
 may still change.
 
 | # | Title |
@@ -248,3 +402,6 @@ may still change.
 | 0003 | vibeD executor contract |
 | 0004 | mindD memory usage |
 | 0005 | Event schema |
+| 0006 | Model Gateway |
+| 0007 | Tool Broker |
+| 0008 | Drone loop, checkpoint and resume |

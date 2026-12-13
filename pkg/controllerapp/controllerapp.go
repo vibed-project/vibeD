@@ -371,17 +371,31 @@ func Main() {
 				logger.Warn("watching warm-pool pods failed; validating on the timer only", "error", err)
 			}
 
-			runValidation(ctx, validator, logger)
+			// A pass that leaves a slot pending (agent still starting) is
+			// retried soon rather than at the next tick.
+			const pendingRetry = 10 * time.Second
+			retry := time.NewTimer(0)
+			if !retry.Stop() {
+				<-retry.C
+			}
+			pass := func() {
+				if runValidation(ctx, validator, logger) {
+					retry.Reset(pendingRetry)
+				}
+			}
+			pass()
 			t := time.NewTicker(2 * time.Minute)
 			defer t.Stop()
+			defer retry.Stop()
 			for {
 				select {
 				case <-ctx.Done():
 					return nil
 				case <-t.C:
 				case <-trigger:
+				case <-retry.C:
 				}
-				runValidation(ctx, validator, logger)
+				pass()
 			}
 		})); err != nil {
 			fatal(logger, "add image validator", err)
@@ -420,16 +434,18 @@ func upgradeInstalledCRDs(cfg *rest.Config, logger *slog.Logger) {
 	_, _ = crdupgrade.Upgrade(ctx, c, want, logger)
 }
 
-func runValidation(ctx context.Context, v *templatevalidate.Validator, logger *slog.Logger) {
+// It reports whether any slot is still pending, so the caller can retry soon.
+func runValidation(ctx context.Context, v *templatevalidate.Validator, logger *slog.Logger) (anyPending bool) {
 	results, err := v.ValidateAll(ctx)
 	if err != nil {
 		logger.Warn("template image validation failed", "error", err)
-		return
+		return false
 	}
 	for _, r := range results {
 		switch {
 		case r.Valid:
 		case r.Pending:
+			anyPending = true
 			logger.Info("template image validation pending", "template", r.Template, "image", r.Image, "reason", r.Reason)
 		default:
 			logger.Warn("template image invalid", "template", r.Template, "image", r.Image, "reason", r.Reason)
@@ -439,6 +455,7 @@ func runValidation(ctx context.Context, v *templatevalidate.Validator, logger *s
 	if err := v.Persist(ctx, results); err != nil {
 		logger.Warn("persisting template validation results failed", "error", err)
 	}
+	return anyPending
 }
 
 func fatal(logger *slog.Logger, what string, err error) {

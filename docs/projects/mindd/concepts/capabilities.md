@@ -47,8 +47,10 @@ mindctl token issue \
 - `--ns` accepts comma-separated **glob** patterns. A trailing `*` matches any
   suffix: `kv/tool-*` covers `kv/tool-cache`, `kv/tool-results`, and so on.
   `*` alone matches every namespace.
-- `--ops` accepts either the dotted form (`kv.put`) or a verb-only form
-  (`put`). `*` allows all ops.
+- `--ops` accepts the dotted form (`kv.put`), a block wildcard (`kv.*`, every
+  op in that block) or a verb-only form (`put`). `*` allows all ops. Quote
+  wildcards so the shell does not expand them. These forms apply to tokens;
+  [policy rules](./policy.md) do not accept block wildcards.
 
 Note that the default `--ops get,put,delete,scan` is verb-only, and that
 `mindctl` itself has no `kv delete` or `kv scan` command. The default exists for
@@ -61,9 +63,22 @@ with `--ops inspect` for the lease block **also** satisfies `admin.inspect`.
 introspection of every namespace the server serves.
 
 Mint fully-qualified ops (`lease.inspect`, not `inspect`) until this is
-tightened. Tracked as a known limitation for v0.1.0; see
+tightened. Tracked as a known limitation for v0.3.0; see
 [Security](../security.md).
 :::
+
+## Ops that need a qualified grant
+
+A verb-only grant never matches the ops below, so a token minted with
+`get,scan` before they existed does not gain them. Grant the dotted form, the
+block wildcard or `*`.
+
+| Op | Guards |
+|---|---|
+| `semantic.get` | `Semantic/Get` and `MultiGet`: reading records by id |
+| `semantic.scan` | `Semantic/Scan`: enumerating a namespace |
+
+Ops added in later releases follow the same rule.
 
 ## Op names
 
@@ -71,11 +86,14 @@ tightened. Tracked as a known limitation for v0.1.0; see
 |---|---|
 | `kv` | `kv.get`, `kv.put`, `kv.delete`, `kv.scan` |
 | `episodic` | `episodic.append`, `episodic.range`, `episodic.tail`, `episodic.expire` |
-| `semantic` | `semantic.upsert`, `semantic.search`, `semantic.delete`, `semantic.expire` |
+| `semantic` | `semantic.upsert`, `semantic.search`, `semantic.delete`, `semantic.expire`, `semantic.get`, `semantic.scan` |
 | `artifact` | `artifact.put`, `artifact.get`, `artifact.stat`, `artifact.delete`, `artifact.list` |
 | `lease` | `lease.acquire`, `lease.renew`, `lease.release`, `lease.inspect`, `lease.list` |
 | `graph` | `graph.upsert`, `graph.get`, `graph.query`, `graph.delete` |
 | `admin` | `admin.inspect` (cross-namespace; not tied to any `--ns` pattern) |
+
+`ListDerived` uses an existing op in each block: `semantic.search` for
+`Semantic/ListDerived` and `graph.query` for `Graph/ListDerived`.
 
 ## Authority chain
 

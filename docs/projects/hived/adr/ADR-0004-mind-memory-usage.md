@@ -1,10 +1,9 @@
 # ADR-0004: mindD memory usage
 
 ## Status
-Draft. Decision (a) below applies starting M1 regardless of whether the
-proposal in Decision (b) is accepted. No mindD Go client code and no real
-mindD integration ships in M0. `deploy/compose` includes mindD only as a
-profile-gated placeholder service, not a live integration.
+Draft. Decision (a) below applies from M1 regardless of whether the proposal in
+Decision (b) is accepted. M1 implements it as described in "M1 implementation".
+The context section records what was true when this ADR was written.
 
 ## Context
 
@@ -106,6 +105,38 @@ prefix, with Range/List/Search clipped rather than rejected. Hierarchy
 falls out of plain prefixes, which is exactly what the `run/<runID>/`
 convention in (a) needs to become a real boundary. Update this ADR's
 Status when mindD's maintainers respond.
+
+## M1 implementation
+
+- **Client.** The `kv` and `episodic` protobuf files of mindD `v0.3.0` (and
+  `common`, which `episodic` imports) are vendored unmodified in
+  `third_party/mindd`. Go code is generated from them under hiveD's module, and `internal/memory` calls it with connect-go in gRPC
+  mode, so hiveD needs neither mindD's module nor grpc-go. Later mindD code
+  has a public Go client, `pkg/client`. It is part of mindD's module, which
+  the import boundary excludes, and it brings grpc-go, so hiveD does not use
+  it.
+- **Version.** The compose file pins the mindD `v0.3.0` image by digest, and
+  `make test-mind` and CI run that image.
+- **Namespaces.** One `kv` and one `episodic` namespace for all Runs, by
+  default `hived-state` and `hived-transcripts`, declared in mindD's
+  configuration. `semantic`, `artifact` and `lease` are not used in M1.
+- **Token.** Tenant is the Colony and agent is the Agent. Namespaces are the
+  two exact names. Operations are exactly `kv.get`, `kv.put`,
+  `episodic.append` and `episodic.range`: no delete, scan, tail or expire, and
+  no wildcard or bare verb, which mindD would read more broadly.
+  `DroneService.Bootstrap` returns it and `Heartbeat` refreshes it together
+  with the Run token, with the same one hour lifetime.
+- **Keys.** The manifest gives the prefix `run/<uid>/` and the session ID
+  `run/<uid>`. Every `kv` key **and every episodic `dedup_key`** must start
+  with the prefix: mindD scopes both to the namespace, so two Runs of a Colony
+  using the same dedup key would get each other's event back.
+- **Configuration.** `HIVED_MIND_ENDPOINT`, `HIVED_MIND_SIGNING_KEY_FILE` and
+  `HIVED_MIND_CONTAINER`, all or none, only with an executor. The Keeper
+  refuses a mind key that is also one it trusts. It does not call mindD
+  itself.
+- **Replaced attempts.** mindD cannot tell that an attempt was replaced. A
+  Cell that survived replacement could write until its token expired, so the
+  Scheduler never creates the next Cell before the old one is gone.
 
 ## Consequences
 

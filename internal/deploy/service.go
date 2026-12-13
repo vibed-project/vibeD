@@ -47,6 +47,12 @@ const MaxTarballBytes = 50 * 1024 * 1024
 
 var dnsName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
+// maxAppNameLen is the DNS label limit. The app name is also the
+// vibed.dev/app label value on the app's SandboxClaim and Service (and the
+// key the GC joins claims to live apps on), and label values share the same
+// 63-char cap, so a longer name could never be claimed as-is.
+const maxAppNameLen = 63
+
 // Service coordinates a deploy. Safe for concurrent use.
 type Service struct {
 	Client     client.Client
@@ -189,8 +195,8 @@ func (s *Service) Deploy(ctx context.Context, req Request) (*Result, error) {
 	s.defaults()
 	start := time.Now() // request start, observed by the DeployDuration defer below
 
-	if !dnsName.MatchString(req.Name) {
-		return nil, fmt.Errorf("invalid app name %q: must be a DNS label (lowercase alphanumeric and -)", req.Name)
+	if len(req.Name) > maxAppNameLen || !dnsName.MatchString(req.Name) {
+		return nil, fmt.Errorf("invalid app name %q: must be a DNS label (lowercase alphanumeric and -, at most %d chars)", req.Name, maxAppNameLen)
 	}
 	if req.Owner == "" {
 		return nil, fmt.Errorf("owner is required")
@@ -680,12 +686,23 @@ func readCapped(r io.Reader, max int64) ([]byte, error) {
 	return buf, nil
 }
 
+// SourceTooLargeError reports a source tarball over the size limit. It is a
+// distinct type so transports can map it to "payload too large" (HTTP 413)
+// instead of a generic deploy failure.
+type SourceTooLargeError struct {
+	Limit int64 // bytes
+}
+
+func (e *SourceTooLargeError) Error() string {
+	return fmt.Sprintf("source exceeds %d MB limit", e.Limit/(1024*1024))
+}
+
 // checkSize is the post-read size contract shared by readCapped (buffered
 // path) and streamSource (streaming path), so both fail with byte-identical
 // errors.
 func checkSize(n, max int64) error {
 	if n > max {
-		return fmt.Errorf("source exceeds %d MB limit", max/(1024*1024))
+		return &SourceTooLargeError{Limit: max}
 	}
 	if n == 0 {
 		return fmt.Errorf("source is empty")

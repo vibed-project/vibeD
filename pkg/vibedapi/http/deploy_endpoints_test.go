@@ -674,3 +674,55 @@ func TestSuspendUnknownApp404(t *testing.T) {
 		t.Fatalf("suspend unknown app = %d, want 404", rec.Code)
 	}
 }
+
+// TestDeployOversizedSourceReturns413 covers a source part just over the 50 MB
+// tarball cap but inside the body cap's framing slack: it gets past the
+// MaxBytesReader, is rejected by the deploy service, and must still surface as
+// 413 payload_too_large (not 400 deploy_failed) on deploy and redeploy.
+func TestDeployOversizedSourceReturns413(t *testing.T) {
+	h, c := newDeployRouter(t, "alice@example.com")
+	seed := &vibedv1.VibedApp{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "existing",
+			Namespace: "vibed-apps",
+			Labels:    map[string]string{vibedv1.LabelOwner: vibedv1.SanitizeLabel("alice@example.com")},
+		},
+		Spec: vibedv1.VibedAppSpec{Owner: "alice@example.com"},
+	}
+	if err := c.Create(context.Background(), seed); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	oversized := func() (*bytes.Buffer, string) {
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		meta, _ := json.Marshal(DeployMetadata{Name: "big"})
+		_ = mw.WriteField("metadata", string(meta))
+		fw, err := mw.CreateFormFile("source", "source.tar.gz")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The size cap applies to the raw part, before decompression.
+		if _, err := fw.Write(make([]byte, deploy.MaxTarballBytes+512<<10)); err != nil {
+			t.Fatal(err)
+		}
+		_ = mw.Close()
+		return &body, mw.FormDataContentType()
+	}
+
+	for _, path := range []string{"/v1/deploy", "/v1/apps/existing/redeploy"} {
+		body, ct := oversized()
+		req := httptest.NewRequest(http.MethodPost, path, body)
+		req.Header.Set("Content-Type", ct)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("%s: status = %d, want 413; body=%s", path, rec.Code, rec.Body.String())
+		}
+		var e Error
+		_ = json.Unmarshal(rec.Body.Bytes(), &e)
+		if e.Code != "payload_too_large" {
+			t.Errorf("%s: code = %q, want payload_too_large", path, e.Code)
+		}
+	}
+}

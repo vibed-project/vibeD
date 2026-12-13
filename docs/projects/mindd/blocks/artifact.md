@@ -34,6 +34,12 @@ message carries `PutChunk` bytes. The service streams those bytes through
 a `TeeReader → sha256` so the response carries the **server-computed
 SHA-256** and **byte count** of the upload.
 
+`PutInit` may also carry `derived_from`, up to 16 [lineage](../concepts/lineage.md)
+references naming what the artifact was made from. They come back in `ArtifactMeta`
+on `Stat`, `Get` and `List`, and a later `Put` of the same id replaces them. The
+`s3` driver holds them in object metadata and refuses a list too large for it;
+see [Lineage](../concepts/lineage.md).
+
 `Get` is **server-streaming**: the first message carries `GetHeader`
 (metadata); every subsequent message carries `GetChunk` data. Range reads
 via `offset` / `length` work on every driver.
@@ -52,10 +58,13 @@ resume cursor (the last id from the previous page), and a `limit`.
 | `fs` | Local filesystem with `<base>/<ns>/<2-char-shard>/<id>` layout and atomic temp-file-then-rename writes. Metadata in a sibling `.json`. |
 | `s3` | Uses the minio-go client library. Works against any S3-compatible store (for example AWS S3, Cloudflare R2, SeaweedFS or Garage). Per-object metadata in `x-amz-meta-*` headers. |
 
-The service supports an optional `metaPatcher` interface so the FS and
-memory drivers persist the post-stream SHA-256 + size into their metadata
-record. S3 doesn't implement it today; a future slice can do a
-`CopyObject` self-copy with updated user-metadata to close that gap.
+The service computes the SHA-256 while the bytes stream through, so a driver
+learns it only after the upload. Every driver implements the optional
+`metaPatcher` hook that records it. On `s3` that is a `CopyObject` of the object
+onto itself with the metadata replaced, conditional on the object being the one
+just written. One copy handles objects up to 5 GiB; a larger object keeps an
+empty digest in `Stat` and `List`, though the `Put` response still carries it.
+Objects written by 0.2.0 or earlier also have no stored digest.
 
 ## Configuration
 

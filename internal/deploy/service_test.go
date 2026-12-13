@@ -299,6 +299,32 @@ func TestDeployRejectsBadName(t *testing.T) {
 	}
 }
 
+// TestDeployRejectsNameOverLabelLimit: the app name doubles as the
+// vibed.dev/app label value on the app's SandboxClaim, so a name the label
+// cannot carry (over 63 chars) is refused at the API, not left to wedge the
+// claim. 63 chars is still accepted by the name check.
+func TestDeployRejectsNameOverLabelLimit(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(newScheme(t)).WithStatusSubresource(&vibedv1.VibedApp{}).Build()
+	svc := newService(c, newFakeStore())
+	_, err := svc.Deploy(context.Background(), Request{
+		Name:    strings.Repeat("a", 64),
+		Owner:   "x",
+		Tarball: bytes.NewReader(gzTarball(t, map[string]string{"a": "b"})),
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid app name") {
+		t.Fatalf("64-char name: err = %v, want invalid app name", err)
+	}
+	markReady(c, strings.Repeat("a", 63), "vibed-apps", 20*time.Millisecond)
+	_, err = svc.Deploy(context.Background(), Request{
+		Name:    strings.Repeat("a", 63),
+		Owner:   "x",
+		Tarball: bytes.NewReader(gzTarball(t, map[string]string{"requirements.txt": "flask", "app.py": "x"})),
+	})
+	if err != nil {
+		t.Fatalf("63-char name: %v", err)
+	}
+}
+
 func TestDeployHonorsOverride(t *testing.T) {
 	s := newScheme(t)
 	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&vibedv1.VibedApp{}).Build()

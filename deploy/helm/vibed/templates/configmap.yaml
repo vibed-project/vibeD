@@ -131,7 +131,7 @@ data:
       sampleRate: {{ .Values.config.tracing.sampleRate | default 1.0 }}
     {{- with .Values.config.gc }}
     gc:
-      enabled: {{ .enabled | default true }}
+      enabled: {{ dig "enabled" true . }}
       interval: {{ .interval | default "5m" | quote }}
       maxAge: {{ .maxAge | default "1h" | quote }}
       dryRun: {{ .dryRun | default false }}
