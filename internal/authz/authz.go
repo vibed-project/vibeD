@@ -11,7 +11,7 @@
 // may allow access the inline check would deny (e.g. a teammate) or deny access
 // it would allow. It likewise decides the admin actions (ActionUserManage,
 // ActionAuditRead) via AuthorizeAdmin, which falls back to admin-only. The core installs no Authorizer, so behavior is unchanged
-// until an out-of-tree module (e.g. vibeD Enterprise's RBAC) registers one.
+// until an out-of-tree module (e.g. a role-based authorizer) registers one.
 package authz
 
 import (

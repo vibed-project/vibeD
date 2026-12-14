@@ -5,7 +5,7 @@
 // routes registered here are mounted on the main mux and therefore run behind
 // the authentication + role middleware — the caller's identity and role are in
 // the request context, so a handler can enforce its own RBAC. The core
-// registers none; an enterprise module uses this to expose, e.g., a
+// registers none; an out-of-tree module can use this to expose, e.g., a
 // role-management API. Multiple modules may register.
 package httproutes
 
