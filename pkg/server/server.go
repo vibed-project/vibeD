@@ -432,7 +432,7 @@ func runHTTPServer(ctx context.Context, cfg *config.Config, mcpServer *mcp.Serve
 	// /v1/* and the handler enforces the admin role.
 	mux.HandleFunc("GET /v1/audit", auditHandler(auditRec, authorizer, logger))
 
-	// Additional routes contributed by out-of-tree modules (e.g. an enterprise
+	// Additional routes contributed by out-of-tree modules (e.g. a
 	// role-management API). Mounted on the mux, so they run behind the auth+role
 	// middleware; each handler enforces its own RBAC. The core registers none.
 	if extraRoutes, rerr := httproutes.Build(httproutes.Deps{}); rerr != nil {

@@ -357,7 +357,7 @@ func (s *Service) Deploy(ctx context.Context, req Request) (*Result, error) {
 	// Consulted on new deploys and redeploys alike. Resource.Owner must be the
 	// EXISTING app's owner on a redeploy — passing the caller's own id would
 	// describe every request as self-owned and blind any ownership-aware
-	// authorizer (e.g. the enterprise RBAC one) to a takeover attempt.
+	// authorizer (e.g. a role-based one) to a takeover attempt.
 	resourceOwner := req.Owner
 	if !isNew {
 		resourceOwner = existing.Spec.Owner

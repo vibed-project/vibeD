@@ -217,7 +217,7 @@ type (
 )
 
 // RegisterHTTPRoutes adds a factory contributing authenticated HTTP routes
-// (e.g. an enterprise role-management API). Multiple modules may register; the
+// (e.g. a role-management API). Multiple modules may register; the
 // core registers none.
 func RegisterHTTPRoutes(f func(HTTPRouteDeps) ([]HTTPRoute, error)) { httproutes.Register(f) }
 
