@@ -21,6 +21,10 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   `--job-node-selector` and `--job-tolerations`; the authorizer seam gains
   `job.get`, `job.create`, `job.stop` and `job.delete`.
 - `GET /v1/capabilities`: which optional features this installation serves.
+- **Stack demo** (`demo/`): `./demo.sh up all` takes one agent run through
+  vibeD, routeD, mindD, hiveD and StewarD, from released images; `./demo.sh up
+  <project>` runs one project's chapter on its own. See
+  [Try the stack](https://vibed.run/docs/getting-started/try-the-stack).
 
 ## v0.8.0 — 2026-12-13
 

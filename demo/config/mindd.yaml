@@ -1,0 +1,20 @@
+# mindD for the demo: Postgres behind every namespace, one tenant per Colony.
+server:
+  grpc: { tcp: "0.0.0.0:7777" }
+  shutdown_timeout: 5s
+observability:
+  tracing: { exporter: none }
+  metrics: { exporter: none }
+  logging: { level: info, format: json }
+tenant_isolation: true
+auth:
+  verifier: paseto   # the public key comes from MINDD_AUTH__PASETO__PUBLIC_KEY_HEX
+policy: { default: allow }
+backends:
+  - name: pg
+    driver: postgres
+    options: { dsn_env: MINDD_PG_DSN, max_conns: 10, sweeper_interval: 5m }
+namespaces:
+  - { block: kv, name: scratchpad, backend: pg }            # the mindD chapter
+  - { block: kv, name: hived-state, backend: pg }           # hiveD's checkpoints
+  - { block: episodic, name: hived-transcripts, backend: pg } # hiveD's transcripts

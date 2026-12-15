@@ -1,0 +1,46 @@
+# hiveD on its own: an agent on the built-in "fake" model, which follows
+# fake-script.json, and a Policy that denies one tool and holds another.
+apiVersion: hived/v1alpha1
+kind: Colony
+metadata: { name: solo }
+spec: { displayName: hiveD on its own, policies: [careful] }
+---
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata: { name: feedback, colony: solo }
+spec:
+  type: TOOL_TYPE_MCP
+  description: customer feedback (list, delete, publish a report)
+  endpoint: http://feedback:9000/mcp
+  riskClass: write
+---
+apiVersion: hived/v1alpha1
+kind: Policy
+metadata: { name: careful, colony: solo }
+spec:
+  tools:
+    deny:
+      - tool: feedback
+        serverTools: [delete_feedback]
+  approvals:
+    - tool: feedback
+      serverTools: [publish_report]
+      timeout: 600s
+---
+apiVersion: hived/v1alpha1
+kind: Agent
+metadata: { name: reporter, colony: solo }
+spec: { description: summarizes customer feedback and publishes a report }
+---
+apiVersion: hived/v1alpha1
+kind: AgentVersion
+metadata: { name: reporter-v1, colony: solo }
+spec:
+  agent: reporter
+  version: v1
+  instructions: Read the customer feedback, then publish a report about it.
+  model: { provider: fake, name: reporter }
+  tools:
+    - name: feedback
+      config: { tools: "list_feedback, delete_feedback, publish_report" }
+  limits: { maxSteps: 8, timeout: 900s }

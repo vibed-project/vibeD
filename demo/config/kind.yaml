@@ -1,0 +1,10 @@
+# The demo's own kind cluster, only for vibeD. Both ports are above 1024, so
+# rootless Podman needs no extra setting.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: vibed-demo
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - { containerPort: 31080, hostPort: 8980, listenAddress: "127.0.0.1" }   # deployed apps
+      - { containerPort: 31808, hostPort: 8908, listenAddress: "127.0.0.1" }   # vibeD: dashboard, API, /mcp

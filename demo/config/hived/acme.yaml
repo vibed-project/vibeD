@@ -1,0 +1,74 @@
+# The connected story: report-writer asks routeD for a model, reads the user's
+# profile from StewarD, and publishes through vibeD once a person approved it.
+apiVersion: hived/v1alpha1
+kind: Colony
+metadata: { name: acme }
+spec: { displayName: Acme, policies: [publish-needs-approval] }
+---
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata: { name: steward, colony: acme }
+spec:
+  type: TOOL_TYPE_MCP
+  description: the user's profile (StewarD)
+  endpoint: http://steward:7475/mcp
+  riskClass: read
+---
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata: { name: feedback, colony: acme }
+spec:
+  type: TOOL_TYPE_MCP
+  description: this week's customer feedback
+  endpoint: http://feedback:9000/mcp
+  riskClass: read
+---
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata: { name: vibed, colony: acme }
+spec:
+  type: TOOL_TYPE_MCP
+  description: publishes web apps (vibeD)
+  endpoint: http://vibed-demo-control-plane:31808/mcp
+  riskClass: write
+---
+apiVersion: hived/v1alpha1
+kind: Policy
+metadata: { name: publish-needs-approval, colony: acme }
+spec:
+  tools:
+    deny:
+      - tool: feedback
+        serverTools: [delete_feedback]
+  approvals:
+    - tool: vibed
+      serverTools: [deploy_artifact]
+      timeout: 1800s
+---
+apiVersion: hived/v1alpha1
+kind: Agent
+metadata: { name: report-writer, colony: acme }
+spec: { description: turns customer feedback into a published report }
+---
+apiVersion: hived/v1alpha1
+kind: AgentVersion
+metadata: { name: report-writer-v1, colony: acme }
+spec:
+  agent: report-writer
+  version: v1
+  instructions: >-
+    You write Acme's weekly customer feedback report. First call
+    steward__resolve and follow the profile it returns; boundaries are hard
+    constraints. Then call feedback__list_feedback. Then publish one page,
+    index.html, with vibed__deploy_artifact under the name feedback-report:
+    the number of messages, the average rating and one row per topic, without
+    any customer's name, address or account. Finish with the page's URL.
+  model: { provider: routed, name: auto }
+  tools:
+    - name: steward
+      config: { tools: resolve }
+    - name: feedback
+      config: { tools: list_feedback }
+    - name: vibed
+      config: { tools: deploy_artifact }
+  limits: { maxSteps: 12, timeout: 2400s }
