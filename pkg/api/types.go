@@ -27,6 +27,10 @@ const (
 	// StatusSuspended means the app's compute was released (spec.suspended):
 	// it does not serve at its URL until it is resumed or redeployed.
 	StatusSuspended ArtifactStatus = "suspended"
+	// StatusUnavailable means the app is deployed but not serving right now,
+	// for example because its runtime is down. It recovers without a redeploy
+	// once the cause is gone.
+	StatusUnavailable ArtifactStatus = "unavailable"
 )
 
 // DeployMode is retained as a persisted artifact attribute. With the legacy

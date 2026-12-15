@@ -31,6 +31,10 @@ type bridgeState struct {
 	owner string
 	phase string
 	url   string
+	// unavailable is the reason a Ready app is not serving, and message its
+	// explanation; both empty while it serves.
+	unavailable string
+	message     string
 }
 
 // eventBridge watches VibedApp resources in the apps namespace and publishes
@@ -187,8 +191,12 @@ func (b *eventBridge) publishStatus(app *vibedv1.VibedApp) {
 		phase: string(app.Status.Phase),
 		url:   app.Status.URL,
 	}
+	if c := vibedv1.UnavailableCondition(app); c != nil {
+		cur.unavailable = c.Reason
+		cur.message = c.Message
+	}
 	if prev, seen := b.last[app.UID]; seen && prev == cur {
-		return // status write with same Phase/URL — not a genuine transition
+		return // same phase, URL and availability — not a genuine transition
 	}
 	b.last[app.UID] = cur
 	b.bus.Publish(events.Event{
@@ -199,7 +207,8 @@ func (b *eventBridge) publishStatus(app *vibedv1.VibedApp) {
 		// Status carries the display enum every other producer (and the
 		// OpenAPI contract) speaks; Phase carries the raw CR phase for
 		// clients that map it themselves.
-		Status:    string(vibedv1.StatusFromPhase(app.Status.Phase)),
+		Status:    string(vibedv1.StatusFromApp(app)),
+		Error:     cur.message,
 		Phase:     cur.phase,
 		URL:       cur.url,
 		Template:  app.Spec.Runtime.Template,

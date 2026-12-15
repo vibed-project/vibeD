@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -223,6 +224,11 @@ type Reconciler struct {
 	// nil disables lifecycle metering.
 	Meter meter.Sink
 
+	// Health, when set, keeps checking Ready apps whose backend can report
+	// health and maintains their Available condition (see health.go). nil
+	// turns the checks off.
+	Health *HealthMonitor
+
 	// staleWorkers holds, per fast-lane app (types.NamespacedName), the
 	// staleWorker a redeploy left on its former route target, until
 	// FastLaneEvictor removes it (see evictStaleWorker). In memory only: a
@@ -267,7 +273,15 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	claimGVKType := &unstructured.Unstructured{}
 	claimGVKType.SetGroupVersionKind(SandboxClaimGVK)
 
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr)
+	if r.Health != nil {
+		RegisterAppHealthMetrics()
+		if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error { return r.Health.run(ctx, r) })); err != nil {
+			return err
+		}
+		b = b.WatchesRawSource(source.Channel(r.Health.events, &handler.EnqueueRequestForObject{}))
+	}
+	return b.
 		// GenerationChangedPredicate drops the reconciles triggered by our own
 		// Status().Update writes (status is a subresource, so it does not bump
 		// metadata.generation): the SandboxClaim watch and RequeueAfter already
@@ -406,6 +420,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 	if err := r.Get(ctx, req.NamespacedName, &app); err != nil {
 		// Either deleted or transient API error — ignore-not-found and let
 		// controller-runtime retry the latter with backoff.
+		if apierrors.IsNotFound(err) {
+			r.Health.forget(req.NamespacedName)
+		}
 		return reconcile.Result{}, client.IgnoreNotFound(err)
 	}
 
@@ -417,6 +434,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		// Drop (and cancel) any in-flight inject; its result has no app to
 		// drive anymore.
 		r.injects.forget(app.UID)
+		r.Health.forget(req.NamespacedName)
 		if res, err := r.finalizeBackend(ctx, &app); err != nil || !res.IsZero() {
 			return res, err
 		}
@@ -970,6 +988,10 @@ func (r *Reconciler) evictStaleWorker(ctx context.Context, app *vibedv1.VibedApp
 	return nil
 }
 
+// fastLaneCheckTimeout bounds the loader check below, which runs on a
+// reconcile worker: an unreachable loader must not hold up other apps.
+const fastLaneCheckTimeout = 5 * time.Second
+
 // fastLaneWorkerGone checks a Ready fast-lane app against its loader. The
 // worker lives outside Kubernetes on a pod-local volume: when the loader's
 // pod is replaced (eviction, node drain, chart upgrade) it comes back empty
@@ -984,7 +1006,9 @@ func (r *Reconciler) fastLaneWorkerGone(ctx context.Context, app *vibedv1.VibedA
 		res, err = r.finish(ctx, app, before, false)
 		return false, res, err
 	}
-	target, loaded, cerr := checker.Loaded(ctx, app)
+	cctx, cancel := context.WithTimeout(ctx, fastLaneCheckTimeout)
+	target, loaded, cerr := checker.Loaded(cctx, app)
+	cancel()
 	switch {
 	case cerr != nil:
 		log.FromContext(ctx).Error(cerr, "fast-lane worker check failed; retrying at next resync")
@@ -1033,6 +1057,7 @@ func (r *Reconciler) finish(ctx context.Context, app *vibedv1.VibedApp, before *
 }
 
 func (r *Reconciler) patchStatusIfChanged(ctx context.Context, app *vibedv1.VibedApp, before *vibedv1.VibedAppStatus) error {
+	r.syncAvailability(app, before)
 	if statusEqual(before, &app.Status) {
 		return nil
 	}

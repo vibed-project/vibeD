@@ -376,6 +376,15 @@ controller:
   domain: vibed.example.com    # DNS suffix for app URLs
   urlScheme: https             # http in dev
   urlPort: ""                  # optional port appended to app URLs; empty in dev (kind bridges host:80 → Caddy)
+  appHealth:                   # keep checking Ready apps; report those not serving as "unavailable"
+    enabled: true
+    interval: 30s              # between checks of an available app
+    suspectInterval: 5s        # after a failed check, until the result is clear
+    unavailableInterval: 10s   # between checks of an unavailable app
+    failureThreshold: 3        # failures in a row before an app is unavailable
+    successThreshold: 2        # successes in a row before it is available again
+    timeout: 2s                # per check
+    concurrency: 16            # checks running at once
 
 router:
   enabled: true

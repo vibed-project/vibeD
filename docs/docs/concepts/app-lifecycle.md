@@ -41,7 +41,7 @@ status:
   routeTarget: vibed-app-6fcr8uffk2pd.vibed-apps.svc.cluster.local:8080
   lastDeployedAt: 2026-05-22T10:47:23Z
   snapshotRef: ""                   # S3 URL of latest Firecracker snapshot (planned)
-  conditions: [...]                 # Ready, SourceValid (metav1.Condition)
+  conditions: [...]                 # Ready, Available, SourceValid (metav1.Condition)
 ```
 
 The app's public URL is derived from a stable 12-character label hashed from `namespace/name`, so the same app always gets the same subdomain.
@@ -87,7 +87,7 @@ Pending → Claiming → Starting → Ready ⇄ Suspended
 | **Suspended** | Compute released. The `SandboxClaim` is deleted, `podIP`/`routeTarget` are cleared, and the pod is returned to the warm pool. |
 | **Failed** | Validation failed, or the app can't be claimed as specified. `conditions` carry the reason. Terminal until the spec changes (a redeploy), so on the way in the controller releases the app's compute like a suspend does: the `SandboxClaim` (or fast-lane worker) is deleted and `podIP`/`sandboxRef`/`routeTarget` are cleared, returning the pod to the warm pool. |
 
-The `/v1` HTTP API returns the raw phase. The MCP tools, the `status` field of the dashboard's `artifact.status_changed` events, and the dashboard show a simpler status derived from it: `Pending`/`Claiming` → `pending`, `Starting` → `deploying`, `Ready` → `running`, `Suspended` → `suspended`, `Failed` → `failed` (see [Status values](../mcp-tools/get-artifact-status.md#status-values)). A suspended app keeps its `url`, but nothing serves there until it is resumed.
+The `/v1` HTTP API returns the raw phase. The MCP tools, the `status` field of the dashboard's `artifact.status_changed` events, and the dashboard show a simpler status derived from it: `Pending`/`Claiming` → `pending`, `Starting` → `deploying`, `Ready` → `running` (or `unavailable`, see [Availability](#availability)), `Suspended` → `suspended`, `Failed` → `failed` (see [Status values](../mcp-tools/get-artifact-status.md#status-values)). A suspended app keeps its `url`, but nothing serves there until it is resumed.
 
 ## Status fields
 
@@ -104,12 +104,35 @@ The `/v1` HTTP API returns the raw phase. The MCP tools, the `status` field of t
 
 ### Conditions
 
-vibeD reports two condition types on `status.conditions`, using the standard `metav1.Condition` shape so consumers can match on `Type`/`Status`/`Reason`:
+vibeD reports three condition types on `status.conditions`, using the standard `metav1.Condition` shape so consumers can match on `Type`/`Status`/`Reason`:
 
 | Type | `True` means | Common reasons on `False` |
 |---|---|---|
 | **SourceValid** | `spec.source` resolves to exactly one of `tarballRef` / `gitRef`. | `SourceMissing`, `SourceAmbiguous` |
-| **Ready** | The app is serving traffic. | `Claiming`, `Starting`, `TemplateValidationPending`, `TemplateInvalid`, `TemplateMissing`, `ClaimFailed`, `AgentUnreachable`, `InjectFailed`, `ServiceFailed`, `RouterFailed`, `Suspended` |
+| **Ready** | The app is deployed: its source is injected and its process came up. | `Claiming`, `Starting`, `TemplateValidationPending`, `TemplateInvalid`, `TemplateMissing`, `ClaimFailed`, `AgentUnreachable`, `InjectFailed`, `ServiceFailed`, `RouterFailed`, `Suspended` |
+| **Available** | The app is serving right now. Only present while the phase is `Ready` and the app's runtime can report health. | `LoaderUnreachable`, `WorkerNotLoaded`, `HealthCheckFailed`, or a runtime backend's own reason |
+
+### Availability
+
+`Ready` says the app was deployed successfully. An app can stop serving after that, for example because its runtime went down. The controller therefore keeps checking `Ready` apps and records the result in the `Available` condition.
+
+While an app is not available:
+
+- its phase stays `Ready` and its route stays in place, so it serves again as soon as the cause is gone;
+- the MCP tools, the dashboard and the `artifact.status_changed` event show the status `unavailable` with the cause;
+- the HTTP API returns `"available": false`, with the cause in `reason` and `message`.
+
+Redeploying doesn't help, because the cause is the platform and not the app's code. The controller only reports the state; it does not restart the app.
+
+| Runtime | Checked |
+|---|---|
+| workerd fast lane | Yes: whether the loader answers and has the app's worker. |
+| [Runtime backend](../extending/runtime-backends.md) plugins | If the backend implements `RuntimeBackendHealthReporter`. |
+| Sandboxes on the built-in `agent-sandbox` backend | Not yet. These apps have no `Available` condition and show `running` while `Ready`. |
+
+An available app is checked every 30 seconds, and every 5 seconds after a failed check. Three failures in a row make it unavailable, two successes in a row make it available again, so a single lost check changes nothing. With the defaults, an outage shows after about 10 to 45 seconds. Change the timing or turn the checks off with the Helm values under [`controller.appHealth`](../configuration/config-reference.md#helm-values-topology).
+
+The controller exports `vibed_app_health_checks_total{backend,result}` and `vibed_apps_unavailable{backend,reason}`.
 
 ## Suspend & resume
 

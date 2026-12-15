@@ -372,3 +372,18 @@ func TestGatewayAPICreate(t *testing.T) {
 		"  parentRefs:\n    - name: release-name-vibed\n",
 	)
 }
+
+func TestAppHealthFlagWiring(t *testing.T) {
+	out := helmTemplate(t, "controller.appHealth.interval=45s", "controller.appHealth.failureThreshold=5")
+	for _, want := range []string{"--app-health-interval=45s", "--app-health-failure-threshold=5", "--app-health-timeout=2s"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("controller args lack %s", want)
+		}
+	}
+	if strings.Contains(out, "--app-health=false") {
+		t.Error("health checks are off by default, want on")
+	}
+	if out := helmTemplate(t, "controller.appHealth.enabled=false"); !strings.Contains(out, "--app-health=false") {
+		t.Error("appHealth.enabled=false does not turn the checks off")
+	}
+}

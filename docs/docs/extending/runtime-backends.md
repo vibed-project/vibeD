@@ -33,14 +33,34 @@ type RuntimeBackend interface {
 }
 ```
 
-Two optional capabilities are detected by type assertion:
+Three optional capabilities are detected by type assertion:
 
 | Interface | Method | When to implement |
 |---|---|---|
 | `plugin.RuntimeBackendAgentTargeter` | `AgentTarget(app) string` | vibed-agent is not reachable at `status.podIP:9000` (for example behind a tunnel). |
 | `plugin.RuntimeBackendFinalizer` | `Finalize(ctx, app) error` | Your backend creates resources that Kubernetes owner references don't clean up. The controller adds the `vibed.dev/runtime-backend` finalizer and calls `Finalize` on deletion until it returns `nil`. |
+| `plugin.RuntimeBackendHealthReporter` | `Health(ctx, app) (RuntimeBackendAppHealth, error)` | You can tell whether a `Ready` app is serving. See [Reporting health](#reporting-health). |
 
 The factory receives `plugin.RuntimeBackendDeps`: the controller manager's `Client`, the `PoolNamespace`, and `AgentAuth` (below). Anything else (your own API clients, credentials, config) the backend builds itself.
+
+## Reporting health
+
+Without `RuntimeBackendHealthReporter`, an app on your backend reads `running` for as long as it is `Ready`, even if your platform is down. With it, the controller calls `Health` regularly for every `Ready` app and shows the app as [unavailable](../concepts/app-lifecycle.md#availability) when it keeps failing:
+
+```go
+func (b *Backend) Health(ctx context.Context, app *vibedv1.VibedApp) (plugin.RuntimeBackendAppHealth, error) {
+    if err := b.controlPlaneErr(); err != nil { // cached, shared by all apps
+        return plugin.RuntimeBackendAppHealth{Reason: "ControlPlaneDown", Message: err.Error()}, nil
+    }
+    return plugin.RuntimeBackendAppHealth{OK: true}, nil
+}
+```
+
+- **The controller does the damping.** Report what you see now: an app only flips after three failures in a row and recovers after two successes. A returned error counts as a failure with the reason `HealthCheckFailed`.
+- **`Reason`** is a short CamelCase word that clients can match on. **`Message`** is shown to the app's owner, so don't put credentials in it.
+- **Answer quickly.** Use local state or one bounded call, and honour `ctx`: each check has 2 seconds by default, and all backends share 16 concurrent checks. If your apps depend on one control plane, detect its outage once and answer every app from that.
+- **Don't wake idle apps.** An app your backend has put to sleep and can start on demand is healthy.
+- `Health` is called concurrently, and only on the controller replica that is the leader.
 
 ## Talking to vibed-agent
 

@@ -177,6 +177,19 @@ spec:
             - --workerd-auth={{ include "vibed.workerdAuthMode" . }}
             - --workerd-resync-interval={{ .Values.workerd.resyncInterval | default "60s" }}
             {{- end }}
+            {{- with .Values.controller.appHealth }}
+            {{- if .enabled }}
+            - --app-health-interval={{ .interval | default "30s" }}
+            - --app-health-suspect-interval={{ .suspectInterval | default "5s" }}
+            - --app-health-unavailable-interval={{ .unavailableInterval | default "10s" }}
+            - --app-health-failure-threshold={{ .failureThreshold | default 3 }}
+            - --app-health-success-threshold={{ .successThreshold | default 2 }}
+            - --app-health-timeout={{ .timeout | default "2s" }}
+            - --app-health-concurrency={{ .concurrency | default 16 }}
+            {{- else }}
+            - --app-health=false
+            {{- end }}
+            {{- end }}
           {{- with .Values.config.storage.tarball }}
           {{- if and (eq (.backend | default "served") "s3") .s3.credentialsSecret }}
           # S3 credentials for the tarball store (AWS_ACCESS_KEY_ID,

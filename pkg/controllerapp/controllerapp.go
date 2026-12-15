@@ -72,6 +72,8 @@ func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
 // the process on a fatal setup error.
 func Main() {
 	var laneBackends stringList
+	appHealth := controller.DefaultHealthConfig()
+	var appHealthEnabled bool
 	var (
 		metricsAddr          string
 		probeAddr            string
@@ -135,6 +137,20 @@ func Main() {
 		"How the controller authenticates to the workerd loaders: legacy (shared --agent-token) or jwt (per-replica tokens; needs --agent-signing-key, and the loaders must run with VIBED_AGENT_AUTH=jwt).")
 	flag.DurationVar(&workerdResync, "workerd-resync-interval", controller.DefaultFastLaneResync,
 		"How often each Ready fast-lane app is checked against its workerd loader and redeployed if its worker is gone (e.g. after the loader pod was replaced). Must be > 0.")
+	flag.BoolVar(&appHealthEnabled, "app-health", true,
+		"Keep checking Ready apps and report those that stopped serving as unavailable. Covers the workerd fast lane and runtime backends that report health.")
+	flag.DurationVar(&appHealth.Interval, "app-health-interval", appHealth.Interval,
+		"Time between health checks of an app that is available.")
+	flag.DurationVar(&appHealth.SuspectInterval, "app-health-suspect-interval", appHealth.SuspectInterval,
+		"Time until the next check after a failed one, while the app still counts as available.")
+	flag.DurationVar(&appHealth.UnavailableInterval, "app-health-unavailable-interval", appHealth.UnavailableInterval,
+		"Time between health checks of an app that is unavailable.")
+	flag.IntVar(&appHealth.FailureThreshold, "app-health-failure-threshold", appHealth.FailureThreshold,
+		"Failed checks in a row after which an app is unavailable.")
+	flag.IntVar(&appHealth.SuccessThreshold, "app-health-success-threshold", appHealth.SuccessThreshold,
+		"Passed checks in a row after which an unavailable app is available again.")
+	flag.DurationVar(&appHealth.Timeout, "app-health-timeout", appHealth.Timeout, "Timeout of one health check.")
+	flag.IntVar(&appHealth.Concurrency, "app-health-concurrency", appHealth.Concurrency, "Health checks running at once.")
 	flag.BoolVar(&upgradeCRDs, "upgrade-crds", true,
 		"At startup, bring the installed vibeD CRDs up to this controller's schema (Helm never upgrades CRDs). "+
 			"Needs get+update on the CRDs; never creates one.")
@@ -346,6 +362,12 @@ func Main() {
 		}
 		reconciler.FastLaneResync = workerdResync
 		logger.Info("workerd fast lane enabled", "replicas", workerdReplicas, "service", svc, "resyncInterval", workerdResync)
+	}
+	if appHealthEnabled {
+		if err := appHealth.Validate(); err != nil {
+			fatal(logger, "flags", err)
+		}
+		reconciler.Health = controller.NewHealthMonitor(appHealth)
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		fatal(logger, "reconciler setup", err)

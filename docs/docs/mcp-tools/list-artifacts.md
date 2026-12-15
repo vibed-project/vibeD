@@ -10,7 +10,7 @@ List deployed artifacts with their status and access URLs. Supports pagination.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `status` | string | No | Filter by status: `pending`, `deploying`, `running`, `suspended`, `failed`, `all` (default: `all`) |
+| `status` | string | No | Filter by status: `pending`, `deploying`, `running`, `unavailable`, `suspended`, `failed`, `all` (default: `all`) |
 | `offset` | int | No | Number of matching artifacts to skip (default: 0) |
 | `limit` | int | No | Max artifacts to return (default: 50, max: 200; larger values are capped at 200) |
 

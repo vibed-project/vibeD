@@ -137,7 +137,10 @@ func (e TemplateLane) Valid() bool {
 
 // App defines model for App.
 type App struct {
-	AppId          string     `json:"app_id"`
+	AppId string `json:"app_id"`
+
+	// Available Whether a Ready app is serving right now, from regular health checks. False means it is deployed but not serving; reason and message then carry the cause, and it recovers without a redeploy. Absent when the phase is not Ready or the app's runtime can't report health.
+	Available      *bool      `json:"available,omitempty"`
 	LastDeployedAt *time.Time `json:"last_deployed_at,omitempty"`
 
 	// Message Human-readable explanation of the current phase, from the Ready condition. On a failed deploy this carries why it failed (e.g. no warm pool for the required template) — often the only diagnosis available, since a deploy that never gets a pod has no logs.

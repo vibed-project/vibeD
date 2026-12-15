@@ -334,6 +334,19 @@ controller:
   #    Grants get+update on vibedapps.vibed.dev only; never creates a CRD.
   #    Set false if CRDs are managed out of band (then re-apply them yourself).
   upgradeCRDs: true
+  # -- Keep checking Ready apps and report those that stopped serving as
+  #    "unavailable". Covers the workerd fast lane and runtime backends that
+  #    report health. An app flips after failureThreshold failed checks in a
+  #    row and back after successThreshold passed ones.
+  appHealth:
+    enabled: true
+    interval: 30s              # between checks of an available app
+    suspectInterval: 5s        # after a failed check, until the result is clear
+    unavailableInterval: 10s   # between checks of an unavailable app
+    failureThreshold: 3
+    successThreshold: 2
+    timeout: 2s                # per check
+    concurrency: 16            # checks running at once
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits:   { cpu: 500m, memory: 256Mi }
