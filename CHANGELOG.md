@@ -8,6 +8,18 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ### Added
 
+- **App health checks**: vibeD keeps checking apps after they are `Ready` and
+  reports one that stopped serving as `unavailable`, with the cause, instead
+  of `running`. It covers the workerd fast lane and runtime backend plugins
+  that implement the new `plugin.RuntimeBackendHealthReporter`; sandboxes on
+  the built-in backend are not checked yet. The phase stays `Ready` and the
+  route is kept, so the app serves again without a redeploy. The result is a
+  new `Available` condition on the `VibedApp` (and a `kubectl get` column),
+  `available` in the HTTP API, and the metrics
+  `vibed_app_health_checks_total` and `vibed_apps_unavailable`.
+  **Clients that match an exact list of status values should add
+  `unavailable`** (MCP tools, `artifact.status_changed` events). On by
+  default; tune or disable it with `controller.appHealth`.
 - **Jobs** (`VibedJob`, ADR-0002): run a container image to completion once,
   in its own Pod under the general lane's RuntimeClass, with no inbound
   traffic. `/v1/jobs` creates a job by a client-chosen name (the same spec

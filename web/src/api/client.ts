@@ -2,7 +2,7 @@ export interface ArtifactSummary {
   id: string;
   name: string;
   owner_id?: string;
-  status: 'pending' | 'building' | 'deploying' | 'running' | 'suspended' | 'failed' | 'deleted';
+  status: 'pending' | 'building' | 'deploying' | 'running' | 'unavailable' | 'suspended' | 'failed' | 'deleted';
   target: 'kubernetes' | 'sandbox' | 'runner';
   url?: string;
   created_at: string;
@@ -149,16 +149,20 @@ interface ApiApp {
   // there are no logs, so this is the only thing that explains the failure.
   reason?: string;
   message?: string;
+  // false: deployed but not serving right now (reason/message say why).
+  // Absent when not Ready or when the runtime can't report health.
+  available?: boolean;
 }
 
 // Exported so SSE consumers (App.tsx) can map the raw phase carried on
 // enriched bridge events without a per-event refetch. Accepts any string:
 // unknown phases read as pending, same as the default arm always did.
-// Mirrors the server's StatusFromPhase (pkg/vibedapi/v1alpha1/status.go)
+// available is only false for a Ready app that fails its health checks.
+// Mirrors the server's StatusFromApp (pkg/vibedapi/v1alpha1/status.go)
 // exactly, so the dashboard, MCP tools and SSE status field agree.
-export function phaseToStatus(phase: string): ArtifactSummary['status'] {
+export function phaseToStatus(phase: string, available?: boolean): ArtifactSummary['status'] {
   switch (phase) {
-    case 'Ready':     return 'running';
+    case 'Ready':     return available === false ? 'unavailable' : 'running';
     case 'Starting':  return 'deploying';
     case 'Failed':    return 'failed';
     case 'Suspended': return 'suspended'; // compute released; URL does not serve
@@ -174,7 +178,7 @@ function mapApp(a: ApiApp): Artifact {
     id: a.app_id,
     name: a.name ?? a.app_id,
     owner_id: a.owner,
-    status: phaseToStatus(a.phase),
+    status: phaseToStatus(a.phase, a.available),
     // VibedApps run on microVM sandboxes (general) or workerd runners (fast).
     target: a.runtime?.lane === 'fast' ? 'runner' : 'sandbox',
     url: a.url,
@@ -182,9 +186,9 @@ function mapApp(a: ApiApp): Artifact {
     updated_at: ts,
     version: 1, // VibedApp has no version history yet
     language: a.runtime?.template,
-    // Only meaningful for a failed app; the Ready condition also carries a
+    // Only meaningful for a failed or unavailable app; the Ready condition also carries a
     // reason on healthy ones, which would read as a spurious error.
-    error: a.phase === 'Failed' ? (a.message || a.reason) : undefined,
+    error: a.phase === 'Failed' || a.available === false ? (a.message || a.reason) : undefined,
   };
 }
 
@@ -502,7 +506,8 @@ export interface ArtifactEvent {
   // orchestrator events — consumers must fall back to refetching then).
   // phase is the RAW VibedApp phase string (Pending/Claiming/Starting/Ready/
   // Suspended/Failed); status carries the server's display status for it
-  // (the same mapping phaseToStatus implements).
+  // (the same mapping phaseToStatus implements; 'unavailable' is a Ready app
+  // that isn't serving, with the cause in error).
   name?: string;
   owner_id?: string;
   phase?: string;

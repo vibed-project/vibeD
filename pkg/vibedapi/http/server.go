@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	vibedauth "github.com/vibed-project/vibeD/internal/auth"
 	"github.com/vibed-project/vibeD/internal/deploy"
@@ -423,6 +424,15 @@ func toAPIApp(app *vibedv1.VibedApp) App {
 		}
 		if c.Message != "" {
 			out.Message = strPtr(c.Message)
+		}
+	}
+	// A Ready app that isn't serving: the cause replaces the Ready condition's
+	// "user process listening".
+	if c := meta.FindStatusCondition(app.Status.Conditions, vibedv1.ConditionAvailable); c != nil && app.Status.Phase == vibedv1.PhaseReady {
+		available := c.Status != metav1.ConditionFalse
+		out.Available = &available
+		if !available {
+			out.Reason, out.Message = strPtr(c.Reason), strPtr(c.Message)
 		}
 	}
 	if app.Status.LastDeployedAt != nil {

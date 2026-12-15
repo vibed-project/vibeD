@@ -373,6 +373,21 @@ func TestGatewayAPICreate(t *testing.T) {
 	)
 }
 
+func TestAppHealthFlagWiring(t *testing.T) {
+	out := helmTemplate(t, "controller.appHealth.interval=45s", "controller.appHealth.failureThreshold=5")
+	for _, want := range []string{"--app-health-interval=45s", "--app-health-failure-threshold=5", "--app-health-timeout=2s"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("controller args lack %s", want)
+		}
+	}
+	if strings.Contains(out, "--app-health=false") {
+		t.Error("health checks are off by default, want on")
+	}
+	if out := helmTemplate(t, "controller.appHealth.enabled=false"); !strings.Contains(out, "--app-health=false") {
+		t.Error("appHealth.enabled=false does not turn the checks off")
+	}
+}
+
 // The workerd image is published per release, so like the loader it must
 // follow the chart's version unless a tag is set.
 func TestWorkerdImagesFollowChartVersion(t *testing.T) {

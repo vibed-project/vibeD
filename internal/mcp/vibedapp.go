@@ -73,7 +73,7 @@ func appToArtifact(app *vibedv1.VibedApp) *api.Artifact {
 		ID:       app.Name,
 		Name:     app.Name,
 		OwnerID:  app.Spec.Owner,
-		Status:   vibedv1.StatusFromPhase(app.Status.Phase),
+		Status:   vibedv1.StatusFromApp(app),
 		Target:   api.TargetSandbox,
 		URL:      app.Status.URL,
 		Language: app.Spec.Runtime.Template,
@@ -87,6 +87,9 @@ func appToArtifact(app *vibedv1.VibedApp) *api.Artifact {
 		if app.Status.Phase == vibedv1.PhaseFailed {
 			a.Error = c.Message
 		}
+	}
+	if c := vibedv1.UnavailableCondition(app); c != nil {
+		a.Error = c.Message
 	}
 	return a
 }
@@ -122,7 +125,7 @@ func appToSummary(app *vibedv1.VibedApp) api.ArtifactSummary {
 		Name:      app.Name,
 		OwnerID:   app.Spec.Owner,
 		Namespace: app.Namespace,
-		Status:    vibedv1.StatusFromPhase(app.Status.Phase),
+		Status:    vibedv1.StatusFromApp(app),
 		Target:    api.TargetSandbox,
 		URL:       app.Status.URL,
 	}

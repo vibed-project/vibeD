@@ -784,6 +784,14 @@ components:
             condition. On a failed deploy this carries why it failed (e.g. no
             warm pool for the required template) — often the only diagnosis
             available, since a deploy that never gets a pod has no logs.
+        available:
+          type: boolean
+          description: >
+            Whether a Ready app is serving right now, from regular health
+            checks. False means it is deployed but not serving; reason and
+            message then carry the cause, and it recovers without a redeploy.
+            Absent when the phase is not Ready or the app's runtime can't
+            report health.
         url:              { type: string, format: uri }
         runtime:
           type: object

@@ -270,14 +270,20 @@ func RegisterSecretScheme(scheme string, r SecretSchemeResolver) { config.Regist
 
 // RuntimeBackend delivers a lane (fast, general) for sandboxed apps: claim
 // compute, probe and inject vibed-agent, and publish a stable route target.
-// It may also implement RuntimeBackendAgentTargeter and
-// RuntimeBackendFinalizer. RuntimeBackendDeps is what a factory receives.
+// It may also implement RuntimeBackendAgentTargeter, RuntimeBackendFinalizer
+// and RuntimeBackendHealthReporter. RuntimeBackendDeps is what a factory
+// receives.
 type (
 	RuntimeBackend              = controller.Backend
 	RuntimeBackendDeps          = controller.BackendDeps
 	RuntimeBackendFactory       = controller.BackendFactory
 	RuntimeBackendAgentTargeter = controller.AgentTargeter
 	RuntimeBackendFinalizer     = controller.BackendFinalizerHook
+	// RuntimeBackendHealthReporter is called regularly for every Ready app on
+	// the backend; after several failures in a row the app is reported as
+	// unavailable. RuntimeBackendAppHealth is its answer.
+	RuntimeBackendHealthReporter = controller.HealthReporter
+	RuntimeBackendAppHealth      = controller.AppHealth
 	// RuntimeBackendAgentAuth (RuntimeBackendDeps.AgentAuth) mints
 	// per-sandbox vibed-agent tokens for a backend's own sandboxes: start the
 	// agent with VIBED_AGENT_AUTH=jwt, VIBED_POD_UID=Audience(id) and

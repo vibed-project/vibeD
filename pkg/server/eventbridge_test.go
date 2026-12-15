@@ -295,3 +295,35 @@ func TestEventBridgePublishesDisplayStatus(t *testing.T) {
 		t.Fatalf("Phase should be the raw CR phase \"Ready\", got %q", ev.Phase)
 	}
 }
+
+// Availability changes while phase and URL stay the same, so the bridge must
+// publish it on its own: the flip to unavailable with its cause, and back.
+func TestEventBridgePublishesAvailability(t *testing.T) {
+	bus := events.NewEventBus()
+	b := newTestBridge(bus)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sub, unsub := bus.Subscribe(ctx)
+	defer unsub()
+
+	app := appFixture("demo", "uid-demo", "alice", vibedv1.PhaseReady, "https://demo.example.com")
+	publish := func(status metav1.ConditionStatus, reason, message string) {
+		app.Status.Conditions = []metav1.Condition{{Type: vibedv1.ConditionAvailable, Status: status, Reason: reason, Message: message}}
+		b.publishStatus(&app)
+	}
+
+	publish(metav1.ConditionTrue, "Healthy", "health checks pass")
+	if ev := nextBusEvent(t, sub); ev.Status != "running" || ev.Error != "" {
+		t.Fatalf("healthy: status %q error %q, want running without error", ev.Status, ev.Error)
+	}
+	publish(metav1.ConditionFalse, "LoaderUnreachable", "no answer")
+	if ev := nextBusEvent(t, sub); ev.Status != "unavailable" || ev.Phase != "Ready" || ev.Error != "no answer" {
+		t.Fatalf("down: got status %q phase %q error %q", ev.Status, ev.Phase, ev.Error)
+	}
+	publish(metav1.ConditionFalse, "LoaderUnreachable", "no answer")
+	expectNoBusEvent(t, sub, 100*time.Millisecond)
+	publish(metav1.ConditionTrue, "Healthy", "health checks pass")
+	if ev := nextBusEvent(t, sub); ev.Status != "running" || ev.Error != "" {
+		t.Fatalf("recovered: status %q error %q, want running without error", ev.Status, ev.Error)
+	}
+}

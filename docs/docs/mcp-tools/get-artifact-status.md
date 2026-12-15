@@ -43,7 +43,7 @@ The status reflects the app's [phase](../concepts/app-lifecycle.md) (`Pending` â
 
 ## Status values
 
-The `status` field is derived from the app's phase. The same mapping is used by
+The `status` field is derived from the app's phase and its health checks. The same mapping is used by
 `list_artifacts`, the `status` field of `artifact.status_changed` events on the
 dashboard's event stream, and the dashboard itself.
 
@@ -52,14 +52,15 @@ dashboard's event stream, and the dashboard itself.
 | `Pending`, `Claiming` | `pending` | Waiting for a sandbox. |
 | `Starting` | `deploying` | Sandbox bound, source being injected. |
 | `Ready` | `running` | Serving at `url`. |
+| `Ready` | `unavailable` | Deployed, but its runtime is not serving it right now; `error` says why. It recovers by itself once the cause is gone, so wait and check again instead of redeploying. See [Availability](../concepts/app-lifecycle.md#availability). |
 | `Suspended` | `suspended` | Compute released. `url` is kept but does not serve until the app is resumed or redeployed. |
 | `Failed` | `failed` | See `error`. |
 
-:::note Changed in this release
+:::note New status values
 Suspended apps used to be reported as `running`. They now report `suspended`, so
 a client that treats any status other than `running` as "not serving" gets the
 right answer. A client that matches on an exact list of status values should add
-`suspended`.
+`suspended` and `unavailable`.
 :::
 
 Note: environment variables and secret references are never included in the response, because secret values are never exposed.
