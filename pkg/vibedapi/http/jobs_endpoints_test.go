@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -24,6 +25,9 @@ func newJobsRouter(t *testing.T, enabled bool) (http.Handler, client.Client) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := vibedv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&vibedv1.VibedJob{}).Build()
@@ -211,5 +215,28 @@ func TestCapabilitiesWithJobs(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(strings.Join(caps.Features, ","), "jobs.stop") ||
 		!*caps.Jobs.Enabled || *caps.Jobs.Isolation != "vm" || *caps.Jobs.RuntimeClass != "kata-qemu" {
 		t.Fatalf("capabilities %s", rec.Body.String())
+	}
+}
+
+func TestSecretEnvIsNeverReturned(t *testing.T) {
+	h, c := newJobsRouter(t, true)
+	const value = "s3cr3t-token"
+	body := `{"name":"cell-1","image":"ghcr.io/vibed-project/x@sha256:abc","secret_env":[{"name":"TOKEN","value":"` + value + `"}]}`
+	for _, rec := range []*httptest.ResponseRecorder{
+		call(t, h, http.MethodPost, "/v1/jobs", "alice", body),
+		call(t, h, http.MethodPost, "/v1/jobs", "alice", body),
+		call(t, h, http.MethodGet, "/v1/jobs/cell-1", "alice", ""),
+		call(t, h, http.MethodGet, "/v1/jobs", "alice", ""),
+	} {
+		if rec.Code >= 300 || strings.Contains(rec.Body.String(), value) {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+	}
+	var secrets corev1.SecretList
+	if err := c.List(context.Background(), &secrets); err != nil {
+		t.Fatal(err)
+	}
+	if len(secrets.Items) != 1 || string(secrets.Items[0].Data["TOKEN"]) != value {
+		t.Fatalf("secrets %d", len(secrets.Items))
 	}
 }
