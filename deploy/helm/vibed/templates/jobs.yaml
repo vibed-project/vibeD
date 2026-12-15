@@ -1,7 +1,8 @@
 {{- /*
 VibedJobs: the controller creates one Pod per job. Creating Pods is granted
 only in the namespaces jobs run in (namespaces.apps plus jobs.extraNamespaces),
-never cluster-wide. The NetworkPolicy gives job Pods no ingress at all (a job
+never cluster-wide. The API server may create Secrets in the same namespaces,
+for the values of a job's secret_env, and may not read them. The NetworkPolicy gives job Pods no ingress at all (a job
 serves nothing) and the same egress as sandboxes.
 */ -}}
 {{- if .Values.jobs.enabled }}
@@ -35,6 +36,35 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: {{ $fullName }}-controller
+    namespace: {{ $root.Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullName }}-job-secrets
+  namespace: {{ . }}
+  labels:
+    {{- include "vibed.labels" $root | nindent 4 }}
+rules:
+  # Create only: no get, list or watch.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullName }}-job-secrets
+  namespace: {{ . }}
+  labels:
+    {{- include "vibed.labels" $root | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullName }}-job-secrets
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "vibed.serviceAccountName" $root }}
     namespace: {{ $root.Release.Namespace }}
 {{- if $root.Values.networkPolicy.enabled }}
 ---

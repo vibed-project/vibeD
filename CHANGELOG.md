@@ -20,6 +20,10 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   vibed-controller gains `--jobs`, `--job-runtime-class`,
   `--job-node-selector` and `--job-tolerations`; the authorizer seam gains
   `job.get`, `job.create`, `job.stop` and `job.delete`.
+- **Secret environment for jobs**: `secret_env` in `POST /v1/jobs` passes
+  values that are kept in a Kubernetes Secret owned by the job, and never in
+  the job's spec or a response. With jobs on, the chart lets the API server
+  create (not read) Secrets in the namespaces jobs run in.
 - `GET /v1/capabilities`: which optional features this installation serves.
 
 ## v0.8.0 — 2026-12-13

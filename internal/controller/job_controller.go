@@ -33,6 +33,12 @@ const (
 	DefaultJobCPU       = "500m"
 	DefaultJobMemory    = "256Mi"
 	jobTmpSize          = "64Mi"
+	// jobSecretWait is how long a Pod may wait for the Secret with its
+	// secretEnv. The API server creates that right after the job, and a client
+	// whose create failed in between retries it.
+	jobSecretWait = 2 * time.Minute
+	// jobRefusedRetry is how long to wait before creating a refused Pod again.
+	jobRefusedRetry = 5 * time.Second
 )
 
 // JobReconciler runs each VibedJob as one Pod and reports the Pod's outcome
@@ -131,7 +137,7 @@ func (r *JobReconciler) reconcileJob(ctx context.Context, job *vibedv1.VibedJob)
 	err := r.pods().Get(ctx, types.NamespacedName{Namespace: job.Namespace, Name: job.Name}, pod)
 	switch {
 	case apierrors.IsNotFound(err):
-		return 0, r.noPod(ctx, job)
+		return r.noPod(ctx, job)
 	case err != nil:
 		return 0, fmt.Errorf("get job pod: %w", err)
 	}
@@ -146,6 +152,18 @@ func (r *JobReconciler) reconcileJob(ctx context.Context, job *vibedv1.VibedJob)
 			return requeue, err
 		}
 	}
+	if missing := missingSecret(job, pod); missing != "" {
+		job.Status.Phase = vibedv1.JobPending
+		job.Status.Reason, job.Status.Message = vibedv1.JobReasonSecretMissing, missing
+		if left := jobSecretWait - r.now().Sub(pod.CreationTimestamp.Time); left > 0 {
+			return left, nil
+		}
+		setJobFailed(job, vibedv1.JobReasonSecretMissing, missing)
+		if err := r.Delete(ctx, pod); err != nil && !apierrors.IsNotFound(err) {
+			return 0, fmt.Errorf("delete job pod: %w", err)
+		}
+		return 0, nil
+	}
 	if neverStarts := observePod(job, pod); neverStarts {
 		// The container can never start (see pendingReason). Its Pod holds
 		// resources and has no output, so it goes. A Pod whose container ran
@@ -159,33 +177,41 @@ func (r *JobReconciler) reconcileJob(ctx context.Context, job *vibedv1.VibedJob)
 
 // noPod handles a job whose Pod does not exist: it creates it, or reports
 // that it was lost or that the job was stopped before it started.
-func (r *JobReconciler) noPod(ctx context.Context, job *vibedv1.VibedJob) error {
+func (r *JobReconciler) noPod(ctx context.Context, job *vibedv1.VibedJob) (time.Duration, error) {
 	if job.Status.PodName != "" {
 		setJobFailed(job, vibedv1.JobReasonPodLost, "the job's Pod was deleted before the job finished")
-		return nil
+		return 0, nil
 	}
 	if job.Spec.Stop {
 		job.Status.Stopped = true
 		setJobFailed(job, vibedv1.JobReasonStopped, "stopped before it started")
-		return nil
+		return 0, nil
 	}
 	pod, err := r.jobPod(job)
 	if err != nil {
 		setJobFailed(job, vibedv1.JobReasonInvalid, err.Error())
-		return nil
+		return 0, nil
 	}
 	if err := r.Create(ctx, pod); err != nil && !apierrors.IsAlreadyExists(err) {
-		if apierrors.IsInvalid(err) || apierrors.IsForbidden(err) {
+		if apierrors.IsInvalid(err) {
 			setJobFailed(job, vibedv1.JobReasonInvalid, fmt.Sprintf("the Pod was refused: %v", err))
-			return nil
+			return 0, nil
 		}
-		return fmt.Errorf("create job pod: %w", err)
+		if apierrors.IsForbidden(err) {
+			// Often passes: a full ResourceQuota, or a new namespace that has
+			// no default service account yet.
+			job.Status.Phase = vibedv1.JobPending
+			job.Status.Reason = vibedv1.JobReasonPodRefused
+			job.Status.Message = err.Error()
+			return jobRefusedRetry, nil
+		}
+		return 0, fmt.Errorf("create job pod: %w", err)
 	}
 	job.Status.Phase = vibedv1.JobPending
 	job.Status.Reason = ""
 	job.Status.Message = ""
 	job.Status.PodName = pod.Name
-	return nil
+	return 0, nil
 }
 
 // stop makes the kubelet stop the Pod by setting its active deadline to the
@@ -213,6 +239,21 @@ func (r *JobReconciler) stop(ctx context.Context, job *vibedv1.VibedJob, pod *co
 	}
 	job.Status.Stopped = true
 	return 0, nil
+}
+
+// missingSecret returns the kubelet's message when the container waits for
+// the job's secretEnv Secret, else "".
+func missingSecret(job *vibedv1.VibedJob, pod *corev1.Pod) string {
+	if len(job.Spec.SecretEnv) == 0 || podFinished(pod) {
+		return ""
+	}
+	for _, cs := range pod.Status.ContainerStatuses {
+		if w := cs.State.Waiting; cs.Name == vibedv1.JobContainerName && w != nil &&
+			w.Reason == "CreateContainerConfigError" && strings.Contains(w.Message, vibedv1.JobSecretName(job)) {
+			return w.Message
+		}
+	}
+	return ""
 }
 
 func podFinished(pod *corev1.Pod) bool {
@@ -289,9 +330,10 @@ func observePod(job *vibedv1.VibedJob, pod *corev1.Pod) (neverStarts bool) {
 }
 
 // pendingReason says why a Pod has not started its container, when the
-// Pod says so, and whether it never will. A job Pod references no ConfigMap
-// or Secret that could appear later, so a container config error is
-// permanent, such as an image that runs as root. Pull errors may pass.
+// Pod says so, and whether it never will. The one object a job Pod refers to
+// that could appear later is its Secret (see missingSecret), so any other
+// container config error is permanent, such as an image that runs as root.
+// Pull errors may pass.
 func pendingReason(pod *corev1.Pod, cs *corev1.ContainerStatus) (reason, message string, permanent bool) {
 	if cs != nil && cs.State.Waiting != nil {
 		w := cs.State.Waiting
@@ -366,6 +408,11 @@ func (r *JobReconciler) jobPod(job *vibedv1.VibedJob) (*corev1.Pod, error) {
 	env := make([]corev1.EnvVar, 0, len(job.Spec.Env))
 	for _, e := range job.Spec.Env {
 		env = append(env, corev1.EnvVar{Name: e.Name, Value: e.Value})
+	}
+	for _, name := range job.Spec.SecretEnv {
+		env = append(env, corev1.EnvVar{Name: name, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+			LocalObjectReference: corev1.LocalObjectReference{Name: vibedv1.JobSecretName(job)}, Key: name,
+		}}})
 	}
 	podLabels := map[string]string{}
 	for k, v := range job.Labels {

@@ -160,7 +160,7 @@ type AppRuntimeLane string
 
 // Capabilities defines model for Capabilities.
 type Capabilities struct {
-	// Features Names of the optional features this installation serves. "jobs" when /v1/jobs is enabled; "jobs.labels", "jobs.stop", "jobs.logs-after-exit" and "jobs.exit-code" with it.
+	// Features Names of the optional features this installation serves. "jobs" when /v1/jobs is enabled; "jobs.labels", "jobs.stop", "jobs.logs-after-exit", "jobs.secret-env" and "jobs.exit-code" with it.
 	Features []string `json:"features"`
 	Jobs     *struct {
 		Enabled *bool `json:"enabled,omitempty"`
@@ -299,6 +299,9 @@ type JobCreate struct {
 	Name      string        `json:"name"`
 	Resources *JobResources `json:"resources,omitempty"`
 
+	// SecretEnv Environment variables whose values are secret. They are kept in a Kubernetes Secret deleted with the job, never in the job itself, and no response returns them. Creating the same job again does not compare or change them.
+	SecretEnv *[]JobSecretEnvVar `json:"secret_env,omitempty"`
+
 	// StopGracePeriod Time between SIGTERM and SIGKILL when the job is stopped, as a Go duration. Default 10s, at most 5m.
 	StopGracePeriod *string `json:"stop_grace_period,omitempty"`
 }
@@ -313,6 +316,12 @@ type JobResources struct {
 
 	// Memory Kubernetes quantity, such as "256Mi".
 	Memory *string `json:"memory,omitempty"`
+}
+
+// JobSecretEnvVar defines model for JobSecretEnvVar.
+type JobSecretEnvVar struct {
+	Name  string  `json:"name"`
+	Value *string `json:"value,omitempty"`
 }
 
 // Phase defines model for Phase.
