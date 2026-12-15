@@ -427,6 +427,8 @@ workerd:
   replicas: 3
   controlPort: 9200
   portBase: 9100
+  # -- vibeD does not publish this image; build your own (see docs:
+  #    Lanes & templates → The workerd image) and set it here.
   image:
     repository: ghcr.io/vibed-project/workerd
     tag: "dev"

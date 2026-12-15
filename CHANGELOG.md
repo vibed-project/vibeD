@@ -26,6 +26,16 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   create (not read) Secrets in the namespaces jobs run in.
 - `GET /v1/capabilities`: which optional features this installation serves.
 
+### Fixed
+
+- **workerd fast lane works with a real workerd.** Four defects kept worker
+  apps (`worker.js`) from ever serving on a Helm install: the loader had no
+  writable `/tmp`, so every deploy failed; the generated config used names
+  workerd rejects; workerd exited while a replica had no apps; and the loader
+  was unreachable while its pod wasn't Ready, so a replaced pod never got its
+  workers back. The docs now say that you have to build the workerd image
+  yourself: the chart's default is a placeholder.
+
 ## v0.8.0 — 2026-12-13
 
 Apps can now call third-party APIs without ever holding the API key: the
