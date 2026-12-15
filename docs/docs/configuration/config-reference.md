@@ -397,6 +397,9 @@ caddy:
 workerd:                       # fast-lane V8 isolates
   enabled: false
   replicas: 3
+  image:
+    repository: ghcr.io/vibed-project/workerd
+    tag: ""                    # empty = the chart's version
   resyncInterval: 60s          # controller re-checks Ready workers and redeploys lost ones this often
 
 warmPools:                     # one SandboxTemplate + SandboxWarmPool per template

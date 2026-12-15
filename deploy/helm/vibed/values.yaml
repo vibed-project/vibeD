@@ -440,9 +440,11 @@ workerd:
   replicas: 3
   controlPort: 9200
   portBase: 9100
+  # -- The workerd binary, built by vibeD from deploy/workerd/Dockerfile and
+  #    published with every release.
   image:
     repository: ghcr.io/vibed-project/workerd
-    tag: "dev"
+    tag: ""              # empty -> chart appVersion
     pullPolicy: IfNotPresent
   loaderImage:
     repository: ghcr.io/vibed-project/vibed-workerd-loader

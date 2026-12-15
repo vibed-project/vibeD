@@ -7,12 +7,9 @@
 // build. This is the "fast" lane from refactor.md §5.6, used for classifier
 // rule 3 (worker.js / worker.ts / wrangler.toml).
 //
-// IMPORTANT: the config.capnp schema and the multi-tenant routing model below
-// are written to the documented workerd schema but have NOT been validated
-// against a live workerd binary in this environment. The Go-side contract
-// (script management, port assignment, deterministic rendering, reload
-// triggering) is fully tested; treat the exact capnp text as needing a
-// real-workerd smoke test before production.
+// The rendered config and the reload on change (workerd serve --watch) were
+// checked against workerd 2026-12-14. The unit tests don't run workerd, so
+// check changes to renderConfig against a real binary.
 package workerd
 
 import (
@@ -296,37 +293,39 @@ func writeFileAtomic(path string, data []byte) error {
 // a Worker service with an esModule loaded from its script file, bound to its
 // own HTTP socket on the assigned port. Routing by hostname is handled
 // upstream by vibed-router/Caddy, so each app just needs a reachable port.
+//
+// The idle service is always there: without any socket workerd exits, so a
+// replica without apps would crash-loop and its pod never become Ready.
 func renderConfig(ids []string, ports map[string]int, compatDate string) string {
 	var b strings.Builder
 	b.WriteString(`using Workerd = import "/workerd/workerd.capnp";` + "\n\n")
 
+	// Workers are defined inline rather than as named constants: Cap'n Proto
+	// rejects constant names with underscores or dashes, which app ids have.
 	b.WriteString("const config :Workerd.Config = (\n")
 	b.WriteString("  services = [\n")
+	fmt.Fprintf(&b, "    (name = \"idle\", worker = (modules = [(name = \"idle.js\", esModule = %q)], compatibilityDate = %q)),\n",
+		"export default { fetch() { return new Response(null, { status: 204 }) } }", compatDate)
 	for _, id := range ids {
-		fmt.Fprintf(&b, "    (name = %q, worker = .worker_%s),\n", svcName(id), goIdent(id))
+		fmt.Fprintf(&b, "    (name = %q, worker = (modules = [(name = %q, esModule = embed %q)], compatibilityDate = %q)),\n",
+			svcName(id), scriptFile, filepath.Join("scripts", id, scriptFile), compatDate)
 	}
 	b.WriteString("  ],\n")
 	b.WriteString("  sockets = [\n")
+	b.WriteString("    (name = \"idle\", address = \"127.0.0.1:0\", http = (), service = \"idle\"),\n")
 	for _, id := range ids {
 		fmt.Fprintf(&b, "    (name = %q, address = \"*:%d\", http = (), service = %q),\n",
 			"sock_"+goIdent(id), ports[id], svcName(id))
 	}
 	b.WriteString("  ],\n")
-	b.WriteString(");\n\n")
-
-	for _, id := range ids {
-		fmt.Fprintf(&b, "const worker_%s :Workerd.Worker = (\n", goIdent(id))
-		fmt.Fprintf(&b, "  modules = [ (name = %q, esModule = embed %q) ],\n",
-			scriptFile, filepath.Join("scripts", id, scriptFile))
-		fmt.Fprintf(&b, "  compatibilityDate = %q,\n", compatDate)
-		b.WriteString(");\n\n")
-	}
+	b.WriteString(");\n")
 	return b.String()
 }
 
 func svcName(id string) string { return "app_" + goIdent(id) }
 
-// goIdent makes an app id safe as a capnp constant suffix (alnum + _).
+// goIdent maps an app id to alphanumerics and underscores for service and
+// socket names.
 func goIdent(id string) string {
 	out := make([]rune, 0, len(id))
 	for _, r := range id {
