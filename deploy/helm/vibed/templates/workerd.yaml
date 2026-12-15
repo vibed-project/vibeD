@@ -12,6 +12,9 @@ metadata:
     app.kubernetes.io/component: workerd
 spec:
   clusterIP: None # headless → per-pod DNS for the controller's shard addressing
+  # The loader must stay reachable while workerd is down: it is what the
+  # controller deploys to when it restores the workers of a replaced pod.
+  publishNotReadyAddresses: true
   selector:
     {{- include "vibed.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: workerd
@@ -99,11 +102,16 @@ spec:
             limits:   { cpu: "200m", memory: "128Mi" }
           volumeMounts:
             - { name: workerd-data, mountPath: /var/lib/workerd }
+            # The loader unpacks each deploy's source here first; the root
+            # filesystem is read-only.
+            - { name: loader-tmp, mountPath: /tmp }
             {{- if eq (include "vibed.workerdAuthMode" .) "jwt" }}
             - { name: agent-pubkeys, mountPath: /etc/vibed-agent/pubkeys, readOnly: true }
             {{- end }}
       volumes:
         - name: workerd-data
+          emptyDir: { sizeLimit: 256Mi }
+        - name: loader-tmp
           emptyDir: { sizeLimit: 256Mi }
         {{- if eq (include "vibed.workerdAuthMode" .) "jwt" }}
         - name: agent-pubkeys
