@@ -372,3 +372,14 @@ func TestGatewayAPICreate(t *testing.T) {
 		"  parentRefs:\n    - name: release-name-vibed\n",
 	)
 }
+
+// The workerd image is published per release, so like the loader it must
+// follow the chart's version unless a tag is set.
+func TestWorkerdImagesFollowChartVersion(t *testing.T) {
+	out := helmTemplate(t, "workerd.enabled=true", "workerd.loaderImage.tag=1.2.3")
+	if strings.Contains(out, "vibed-project/workerd:dev") || strings.Contains(out, `vibed-project/workerd:"`) {
+		t.Error("workerd image does not default to the chart's version")
+	}
+	out = helmTemplate(t, "workerd.enabled=true", "workerd.image.tag=4.5.6")
+	containsAll(t, "workerd image tag override", out, `"ghcr.io/vibed-project/workerd:4.5.6"`)
+}

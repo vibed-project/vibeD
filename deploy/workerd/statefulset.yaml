@@ -11,9 +11,8 @@
 # (vibed-workerd-<idx>.vibed-workerd.<ns>.svc.cluster.local) so the controller
 # can address the exact replica an app shards to.
 #
-# The `image:` is a placeholder: there is no official workerd image. Build one
-# from the workerd binary (the npm package `workerd`) plus CA certificates, and
-# pin it. The Helm chart renders the same StatefulSet (workerd.enabled).
+# Both images are published with every release: replace the `:dev` tags with a
+# version. The Helm chart renders the same StatefulSet (workerd.enabled).
 ---
 apiVersion: v1
 kind: Service
@@ -62,7 +61,6 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: workerd
-          # Placeholder — supply a real workerd image before deploying.
           image: ghcr.io/vibed-project/workerd:dev
           imagePullPolicy: IfNotPresent
           # --watch reloads when the loader rewrites config.capnp.
