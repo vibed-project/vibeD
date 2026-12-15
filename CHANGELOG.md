@@ -20,11 +20,39 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   vibed-controller gains `--jobs`, `--job-runtime-class`,
   `--job-node-selector` and `--job-tolerations`; the authorizer seam gains
   `job.get`, `job.create`, `job.stop` and `job.delete`.
+- **Secret environment for jobs**: `secret_env` in `POST /v1/jobs` passes
+  values that are kept in a Kubernetes Secret owned by the job, and never in
+  the job's spec or a response. With jobs on, the chart lets the API server
+  create (not read) Secrets in the namespaces jobs run in.
 - `GET /v1/capabilities`: which optional features this installation serves.
 - **Stack demo** (`demo/`): `./demo.sh up all` takes one agent run through
   vibeD, routeD, mindD, hiveD and StewarD, from released images; `./demo.sh up
   <project>` runs one project's chapter on its own. See
   [Try the stack](https://vibed.run/docs/getting-started/try-the-stack).
+- **workerd image**: releases now publish `ghcr.io/vibed-project/workerd`
+  (amd64 and arm64, signed), and the chart uses it at its own version. Before,
+  the default `workerd.image` did not exist and you had to build one. If you
+  set only `workerd.image.repository`, also set `workerd.image.tag`: its
+  default changed from `dev` to the chart's version.
+
+### Fixed
+
+- **workerd fast lane works with a real workerd.** Four defects kept worker
+  apps (`worker.js`) from ever serving on a Helm install: the loader had no
+  writable `/tmp`, so every deploy failed; the generated config used names
+  workerd rejects; workerd exited while a replica had no apps; and the loader
+  was unreachable while its pod wasn't Ready, so a replaced pod never got its
+  workers back.
+
+### Fixed
+
+- **workerd fast lane works with a real workerd.** Four defects kept worker
+  apps (`worker.js`) from ever serving on a Helm install: the loader had no
+  writable `/tmp`, so every deploy failed; the generated config used names
+  workerd rejects; workerd exited while a replica had no apps; and the loader
+  was unreachable while its pod wasn't Ready, so a replaced pod never got its
+  workers back. The docs now say that you have to build the workerd image
+  yourself: the chart's default is a placeholder.
 
 ## v0.8.0 — 2026-12-13
 

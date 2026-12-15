@@ -24,6 +24,7 @@ updates:
     directories:
       - /web
       - /docs
+      - /deploy/workerd
     schedule:
       interval: weekly
     groups:
@@ -36,6 +37,7 @@ updates:
       - /
       - /cmd/*
       - /deploy/egress-proxy
+      - /deploy/workerd
       - /templates/*
     schedule:
       interval: weekly

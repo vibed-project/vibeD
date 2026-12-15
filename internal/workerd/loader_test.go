@@ -57,7 +57,7 @@ func TestPutWritesScriptAssignsPortAndReloads(t *testing.T) {
 		t.Fatalf("read config: %v", err)
 	}
 	cfgStr := string(cfg)
-	for _, want := range []string{"const worker_abc123", `"app_abc123"`, "*:9100"} {
+	for _, want := range []string{`embed "scripts/abc123/worker.js"`, `"app_abc123"`, "*:9100"} {
 		if !strings.Contains(cfgStr, want) {
 			t.Errorf("config missing %q:\n%s", want, cfgStr)
 		}
@@ -116,7 +116,7 @@ func TestRemoveFreesPortForReuse(t *testing.T) {
 		t.Errorf("removed app's script dir still exists")
 	}
 	cfg, _ := os.ReadFile(l.ConfigPath())
-	if strings.Contains(string(cfg), "worker_a ") || strings.Contains(string(cfg), `"app_a"`) {
+	if strings.Contains(string(cfg), `"app_a"`) {
 		t.Errorf("config still references removed app:\n%s", cfg)
 	}
 }
@@ -134,7 +134,7 @@ func TestRenderIsDeterministic(t *testing.T) {
 		t.Errorf("render not deterministic:\n--- 1 ---\n%s\n--- 2 ---\n%s", cfg1, cfg2)
 	}
 	// alpha must appear before zebra (sorted).
-	if strings.Index(string(cfg1), "worker_alpha") > strings.Index(string(cfg1), "worker_zebra") {
+	if strings.Index(string(cfg1), "app_alpha") > strings.Index(string(cfg1), "app_zebra") {
 		t.Errorf("services not sorted")
 	}
 }
@@ -156,5 +156,28 @@ func TestReloadFailurePropagates(t *testing.T) {
 	}
 	if _, err := l.Put("app", "x"); err == nil {
 		t.Error("Put should surface a reload failure")
+	}
+}
+
+// workerd exits when its config has no socket, which made a replica without
+// apps crash-loop and never recover. The idle socket must always be there.
+func TestRenderConfigWithoutAppsKeepsASocket(t *testing.T) {
+	cfg := renderConfig(nil, nil, "2024-01-01")
+	for _, want := range []string{`(name = "idle", worker = (`, `address = "127.0.0.1:0"`} {
+		if !strings.Contains(cfg, want) {
+			t.Errorf("config without apps lacks %q:\n%s", want, cfg)
+		}
+	}
+}
+
+// Cap'n Proto rejects declaration names with underscores, so an app id must
+// never end up in one.
+func TestRenderConfigDeclaresOnlyConfig(t *testing.T) {
+	cfg := renderConfig([]string{"my-app"}, map[string]int{"my-app": 9100}, "2024-01-01")
+	if n := strings.Count(cfg, "const "); n != 1 || !strings.Contains(cfg, "const config :Workerd.Config") {
+		t.Errorf("want only the config constant, got %d:\n%s", n, cfg)
+	}
+	if !strings.Contains(cfg, `esModule = embed "scripts/my-app/worker.js"`) {
+		t.Errorf("worker script is not embedded:\n%s", cfg)
 	}
 }

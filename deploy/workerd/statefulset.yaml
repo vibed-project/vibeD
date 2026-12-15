@@ -11,12 +11,8 @@
 # (vibed-workerd-<idx>.vibed-workerd.<ns>.svc.cluster.local) so the controller
 # can address the exact replica an app shards to.
 #
-# CAVEATS (see internal/workerd loader.go): the config.capnp schema and the
-# `workerd serve --watch` reload behavior are written to the documented
-# workerd contract but not validated against a live workerd binary here. The
-# `image:` is a placeholder — there is no official slim workerd image; build
-# one (or pin a community image) before deploying. This manifest folds into
-# the Helm chart in milestone F6.
+# Both images are published with every release: replace the `:dev` tags with a
+# version. The Helm chart renders the same StatefulSet (workerd.enabled).
 ---
 apiVersion: v1
 kind: Service
@@ -28,6 +24,9 @@ metadata:
     app.kubernetes.io/managed-by: vibed
 spec:
   clusterIP: None # headless → per-pod DNS
+  # The loader must stay reachable while workerd is down: it is what the
+  # controller deploys to when it restores the workers of a replaced pod.
+  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: vibed-workerd
   ports:
@@ -62,7 +61,6 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: workerd
-          # Placeholder — supply a real workerd image before deploying.
           image: ghcr.io/vibed-project/workerd:dev
           imagePullPolicy: IfNotPresent
           # --watch reloads when the loader rewrites config.capnp.
@@ -103,6 +101,10 @@ spec:
             limits:   { cpu: "200m", memory: "128Mi" }
           volumeMounts:
             - { name: workerd-data, mountPath: /var/lib/workerd }
+            # Staging area for deploys; the root filesystem is read-only.
+            - { name: loader-tmp, mountPath: /tmp }
       volumes:
         - name: workerd-data
+          emptyDir: { sizeLimit: 256Mi }
+        - name: loader-tmp
           emptyDir: { sizeLimit: 256Mi }

@@ -71,3 +71,16 @@ Until this release the template was called `static-nginx` and ran nginx. The beh
 ## Source injection, not image builds
 
 The deploy path never builds an image. The user's source is a gzipped tarball; `vibed-agent` extracts it into `/workspace` inside a pre-booted sandbox and starts the process. New runtime/dependency combinations are handled by an **async template builder** that refreshes the warm pool out of band; it never blocks a user-visible deploy.
+
+## The workerd image
+
+The `workerd` flavor is off by default; turn it on with `workerd.enabled`. Every vibeD release publishes the image it runs, `ghcr.io/vibed-project/workerd`, for amd64 and arm64, signed like the other vibeD images. It contains the unmodified [workerd](https://github.com/cloudflare/workerd) binary from Cloudflare's npm package, at the version pinned in `deploy/workerd/package.json`.
+
+To run another workerd version, change that file, refresh the lockfile, build the image and set `workerd.image.repository` and `workerd.image.tag`:
+
+```bash
+(cd deploy/workerd && npm install --package-lock-only --save-exact workerd@<version>)
+docker build -f deploy/workerd/Dockerfile -t registry.example.com/workerd:<version> .
+```
+
+If you bring your own image instead, its entrypoint must be the workerd binary, because the chart passes `serve <config> --watch` as arguments. It also needs CA certificates and a working directory that user 1000 can read: workerd does not start without them.
