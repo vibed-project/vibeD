@@ -290,6 +290,8 @@ values, and `runtimeClass` from `runtime.defaultClass`.
 | `enabled` | bool | `false` | Serve `/v1/jobs`. vibed-controller needs `--jobs` too. |
 | `allowedImages` | list | `[]` | Image reference prefixes a job may run. End each with `/`. Empty refuses every image. |
 | `requireDigest` | bool | `false` | Refuse references not pinned by `@sha256:`. The chart's default is `true`. |
+| `allowedServices` | list | `[]` | In-cluster Services a job may ask to reach, as `namespace/service:port`. Empty refuses every one. vibed-controller checks the same list (`--job-allowed-service`). |
+| `egress` | string | `""` | How job Pods' egress is limited, reported by `/v1/capabilities`: `allowlist`, `public` or `open` (also when empty). It enforces nothing. The chart sets it from `networkPolicy` and `egressControl`. |
 | `maxActivePerOwner` | int | `20` | Jobs of one owner that have not finished. |
 | `maxActiveDeadline` | duration | `24h` | Longest a job may run; also the deadline of a job that sets none. `0` = no cap. |
 | `defaultResources` | `{cpu, memory}` | `500m`, `256Mi` | A job's CPU and memory when it sets none. |

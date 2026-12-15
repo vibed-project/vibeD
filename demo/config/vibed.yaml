@@ -1,0 +1,31 @@
+# vibeD's released chart on kind: static sites only, no Kata (kind has none),
+# no TLS and no login.
+image: { pullPolicy: IfNotPresent }
+service: { type: NodePort, nodePort: 31808 }
+runtime:
+  defaultClass: ""
+  installRuntimeClass: false
+  sandboxNetworkPolicy: Unmanaged
+controller:
+  domain: localhost
+  urlScheme: http
+  urlPort: "8980"
+caddy:
+  image: { repository: docker.io/library/caddy, tag: 2-alpine, pullPolicy: IfNotPresent }
+  service: { type: NodePort, httpNodePort: 31080 }
+  tls: { dns01: { enabled: false } }
+workerd: { enabled: false }
+warmPools:
+  static:
+    enabled: true
+    lane: fast
+    replicas: 2
+    resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { cpu: 200m, memory: 128Mi } }
+  node-24: { enabled: false }
+  python-313: { enabled: false }
+  go-123: { enabled: false }
+  base-al2023: { enabled: false }
+config:
+  server: { transport: http, baseURL: "http://localhost:8908" }
+  store: { backend: sqlite, sqlite: { path: /data/vibed/vibed.db } }
+  storage: { tarball: { backend: served, served: { publicBaseURL: "" } } }

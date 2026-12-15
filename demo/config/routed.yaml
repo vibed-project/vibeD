@@ -1,0 +1,73 @@
+# routeD for the demo: one cheap US model, two EU models, and the rule that
+# personal data only goes to a model in the EU that no US entity operates.
+# The prices and model names are examples.
+apiVersion: routed.io/v1alpha1
+kind: DataClass
+metadata: { name: public, namespace: demo }
+spec: { rank: 0, detection: { headerValues: [public] } }
+---
+apiVersion: routed.io/v1alpha1
+kind: DataClass
+metadata: { name: personal, namespace: demo }
+spec:
+  rank: 3
+  description: "Personal data under GDPR"
+  detection: { headerValues: [personal, pii], piiEntities: [PERSON, EMAIL, PHONE, IBAN, NATIONAL_ID, HEALTH], minConfidence: 0.7 }
+  constraints: { requireJurisdiction: [EU], forbidCloudActExposed: true }
+---
+apiVersion: routed.io/v1alpha1
+kind: ModelTier
+metadata: { name: us-cheap, namespace: demo }
+spec:
+  gatewayModel: gpt-mini-us
+  capabilities: [chat, tools, json]
+  contextWindow: 128000
+  cost: { inputPerMillion: 0.15, outputPerMillion: 0.6, currency: EUR }
+  quality: { baseline: 0.78 }
+  latency: { p50Ms: 400, p95Ms: 1200 }
+  sovereignty: { jurisdiction: US, operatorControl: us-entity, cloudActExposed: true, allowedDataClasses: [public] }
+  security: { maxRiskScore: 0.9, toolCallingAllowed: true }
+---
+apiVersion: routed.io/v1alpha1
+kind: ModelTier
+metadata: { name: eu-medium, namespace: demo }
+spec:
+  gatewayModel: mistral-medium-eu
+  capabilities: [chat, tools, json]
+  contextWindow: 128000
+  cost: { inputPerMillion: 0.4, outputPerMillion: 2.0, currency: EUR }
+  quality: { baseline: 0.80 }
+  latency: { p50Ms: 600, p95Ms: 1800 }
+  sovereignty: { jurisdiction: EU, operatorControl: eu-entity, cloudActExposed: false, allowedDataClasses: [public, personal] }
+  security: { maxRiskScore: 0.9, toolCallingAllowed: true }
+---
+apiVersion: routed.io/v1alpha1
+kind: ModelTier
+metadata: { name: eu-large, namespace: demo }
+spec:
+  gatewayModel: mistral-large-eu
+  capabilities: [chat, tools, json]
+  contextWindow: 128000
+  cost: { inputPerMillion: 2.0, outputPerMillion: 6.0, currency: EUR }
+  quality: { baseline: 0.88 }
+  latency: { p50Ms: 900, p95Ms: 2500 }
+  sovereignty: { jurisdiction: EU, operatorControl: eu-entity, cloudActExposed: false, allowedDataClasses: [public, personal] }
+  security: { maxRiskScore: 0.9, toolCallingAllowed: true }
+---
+apiVersion: routed.io/v1alpha1
+kind: RouterProfile
+metadata: { name: default, namespace: demo }
+spec:
+  classifier: { type: heuristic, timeoutMs: 200 }
+  costModel: { defaultOutputTokens: 256 }
+---
+apiVersion: routed.io/v1alpha1
+kind: RoutingPolicy
+metadata: { name: cheapest-allowed, namespace: demo }
+spec:
+  priority: 100
+  match: { tenants: ["*"], paths: ["/v1/chat/completions"], modelAliases: ["auto"] }
+  hardConstraints: { respectDataClass: true, maxCostPerRequestEUR: 0.05, denyIfRiskScoreAbove: 0.95 }
+  objective: { mode: cost-first-with-quality-floor, qualityFloor: 0.75 }
+  fallbackDecision: { tier: eu-large }
+  explain: true

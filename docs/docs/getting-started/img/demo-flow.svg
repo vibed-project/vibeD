@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 576" width="1000" height="576">
+<style>
+.df-g{fill:var(--ifm-color-emphasis-100, #f5f6f7);stroke:var(--ifm-color-emphasis-400, #ccd0d5);stroke-width:1.5px}
+.df-c{fill:none;stroke:var(--ifm-color-emphasis-500, #8d949e);stroke-width:1.5px;stroke-dasharray:6 4}
+.df-t{font-family:var(--ifm-font-family-base, system-ui, sans-serif);font-size:16px;font-weight:700;fill:var(--ifm-font-color-base, #1c1e21)}
+.df-l{font-family:var(--ifm-font-family-base, system-ui, sans-serif);font-size:12.5px;fill:var(--ifm-color-emphasis-800, #444950)}
+.df-i{font-family:var(--ifm-font-family-base, system-ui, sans-serif);font-size:12.5px;font-style:italic;fill:var(--ifm-color-emphasis-700, #606770)}
+.df-n{font-family:var(--ifm-font-family-base, system-ui, sans-serif);font-size:12px;font-weight:600;fill:var(--ifm-color-emphasis-800, #444950);paint-order:stroke;stroke:var(--ifm-background-color, #ffffff);stroke-width:4px;stroke-linejoin:round}
+.df-e{fill:none;stroke:var(--ifm-color-emphasis-700, #606770);stroke-width:1.7px}
+.df-a{fill:var(--ifm-color-emphasis-700, #606770)}
+.df-v{fill:var(--ifm-background-surface-color, #ffffff);stroke:var(--stack-vibed, #d0580a);stroke-width:2px}
+.df-h{fill:var(--ifm-background-surface-color, #ffffff);stroke:var(--stack-hived, #a8790a);stroke-width:2px}
+.df-m{fill:var(--ifm-background-surface-color, #ffffff);stroke:var(--stack-mindd, #3f74e0);stroke-width:2px}
+.df-r{fill:var(--ifm-background-surface-color, #ffffff);stroke:var(--stack-routed, #1a8a67);stroke-width:2px}
+.df-s{fill:var(--ifm-background-surface-color, #ffffff);stroke:var(--stack-steward, #2f5d50);stroke-width:2px}
+</style>
+<rect class="df-g" x="20" y="16" width="960" height="62" rx="10"/><text class="df-t" x="34" y="42">You</text>
+<text class="df-l" x="34" y="63">./demo.sh in a terminal; the report, the vibeD dashboard and StewarD's UI in a browser</text>
+<rect class="df-c" x="20" y="112" width="706" height="448" rx="14"/><text class="df-i" x="34" y="548">containers on your engine (compose)</text>
+<rect class="df-c" x="748" y="112" width="232" height="448" rx="14"/><text class="df-i" x="762" y="548">kind cluster vibed-demo</text>
+<rect class="df-s" x="40" y="150" width="200" height="84" rx="10"/><text class="df-t" x="54" y="176">StewarD</text>
+<text class="df-l" x="54" y="197">your profile and grants;</text>
+<text class="df-l" x="54" y="215">a proxy adds the agent key</text>
+<rect class="df-g" x="280" y="150" width="200" height="84" rx="10"/><text class="df-t" x="294" y="176">Feedback tools</text>
+<text class="df-l" x="294" y="197">an MCP server with</text>
+<text class="df-l" x="294" y="215">invented customers</text>
+<rect class="df-h" x="280" y="306" width="200" height="84" rx="10"/><text class="df-t" x="294" y="332">hiveD Keeper</text>
+<text class="df-l" x="294" y="353">schedules, checks Policies,</text>
+<text class="df-l" x="294" y="371">calls tools and the model</text>
+<rect class="df-h" x="40" y="306" width="200" height="84" rx="10"/><text class="df-t" x="54" y="332">Cell</text>
+<text class="df-l" x="54" y="353">one attempt of the Run;</text>
+<text class="df-l" x="54" y="371">the demo kills the first one</text>
+<rect class="df-m" x="40" y="446" width="200" height="66" rx="10"/><text class="df-t" x="54" y="472">mindD</text>
+<text class="df-l" x="54" y="493">checkpoint and transcript</text>
+<rect class="df-r" x="520" y="306" width="190" height="84" rx="10"/><text class="df-t" x="534" y="332">routeD</text>
+<text class="df-l" x="534" y="353">cheapest allowed model,</text>
+<text class="df-l" x="534" y="371">EU only for personal data</text>
+<rect class="df-g" x="520" y="446" width="190" height="66" rx="10"/><text class="df-t" x="534" y="472">Scripted model</text>
+<text class="df-l" x="534" y="493">OpenAI-compatible</text>
+<rect class="df-v" x="766" y="150" width="160" height="84" rx="10"/><text class="df-t" x="780" y="176">vibeD</text>
+<text class="df-l" x="780" y="197">deploy_artifact</text>
+<text class="df-l" x="780" y="215">over MCP</text>
+<rect class="df-v" x="766" y="446" width="200" height="66" rx="10"/><text class="df-t" x="780" y="472">Warm sandbox</text>
+<text class="df-l" x="780" y="493">serves the report</text>
+<path class="df-e" d="M140,78 L140,140"/>
+<path class="df-a" d="M140,148 L135.5,139.0 L144.5,139.0 Z"/>
+<text class="df-n" x="148" y="100" text-anchor="start">write the profile</text>
+<path class="df-e" d="M502,78 L502,324 L490,324"/>
+<path class="df-a" d="M482,324 L491.0,328.5 L491.0,319.5 Z"/>
+<text class="df-n" x="510" y="100" text-anchor="start">hived run, hived approve</text>
+<path class="df-e" d="M950,78 L950,436"/>
+<path class="df-a" d="M950,444 L945.5,435.0 L954.5,435.0 Z"/>
+<text class="df-n" x="942" y="100" text-anchor="end">open the report</text>
+<path class="df-e" d="M380,306 L380,244"/>
+<path class="df-a" d="M380,236 L384.5,245.0 L375.5,245.0 Z"/>
+<text class="df-n" x="388" y="292" text-anchor="start">list_feedback</text>
+<path class="df-e" d="M310,306 L310,262 L140,262 L140,244"/>
+<path class="df-a" d="M140,236 L144.5,245.0 L135.5,245.0 Z"/>
+<text class="df-n" x="225" y="258" text-anchor="middle">resolve</text>
+<path class="df-e" d="M468,306 L468,268 L738,268 L738,192 L756,192"/>
+<path class="df-a" d="M764,192 L755.0,187.5 L755.0,196.5 Z"/>
+<text class="df-n" x="610" y="262" text-anchor="middle">deploy_artifact, once approved</text>
+<path class="df-e" d="M260,348 L270,348"/>
+<path class="df-a" d="M278,348 L269.0,343.5 L269.0,352.5 Z"/>
+<path class="df-e" d="M260,348 L250,348"/>
+<path class="df-a" d="M242,348 L251.0,352.5 L251.0,343.5 Z"/>
+<path class="df-e" d="M480,348 L510,348"/>
+<path class="df-a" d="M518,348 L509.0,343.5 L509.0,352.5 Z"/>
+<path class="df-e" d="M140,390 L140,436"/>
+<path class="df-a" d="M140,444 L135.5,435.0 L144.5,435.0 Z"/>
+<text class="df-n" x="148" y="422" text-anchor="start">after every step</text>
+<path class="df-e" d="M615,390 L615,436"/>
+<path class="df-a" d="M615,444 L610.5,435.0 L619.5,435.0 Z"/>
+<text class="df-n" x="623" y="422" text-anchor="start">the chosen model</text>
+<path class="df-e" d="M840,234 L840,436"/>
+<path class="df-a" d="M840,444 L835.5,435.0 L844.5,435.0 Z"/>
+<text class="df-n" x="848" y="340" text-anchor="start">claims, injects</text>
+</svg>

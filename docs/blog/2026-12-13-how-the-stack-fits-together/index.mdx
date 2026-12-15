@@ -146,7 +146,7 @@ We are not putting dates on any of these. Each project's roadmap says what is in
 
 ## Try it
 
-The fastest way to see all five is [Try the whole stack](/docs/getting-started/try-the-stack): one command brings them up on a local kind cluster, and a demo of about five seconds calls each project through its real API, CLI or MCP interface. It is honest about its limits: the kind cluster has no Docker socket for hiveD's Cells, so the demo stores a Run but does not execute it. To watch a Run go end to end, use hiveD's [quickstart](/hived/quickstart) with its Cells overlay.
+The fastest way to see all five is [Try the stack](/docs/getting-started/try-the-stack): one command starts the released images and takes one agent run through all five projects, including a killed Cell, a model switch when customer data appears, and a publish that waits for your approval. Each project also has a chapter that runs on its own. It is honest about its limits: Cells run as local containers, the model is scripted, and a small proxy adds the StewarD key that hiveD cannot send yet.
 
 To go deeper into one project, start with its own docs: [vibeD's architecture](/docs/concepts/architecture), [hiveD's architecture](/hived/architecture), [mindD's capability tokens](/mindd/concepts/capabilities), [how routeD routes](/routed/how-routing-works), and [StewarD's agents, keys and grants](/steward/concepts/access), including [binding hiveD agents](/steward/guides/hived-agents).
 

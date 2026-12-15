@@ -81,7 +81,11 @@ func (d *Decider) Decide(ctx context.Context, src, authority string, connect boo
 		return d.deny(src, authority, ReasonBadPort)
 	}
 
-	pol := d.policy(ctx, src)
+	lookup := ctx
+	if Match(d.SystemHosts, host) {
+		lookup = withoutJobWait(ctx)
+	}
+	pol := d.policy(lookup, src)
 	if !Authorize(d.SystemHosts, pol.AllowedHosts, host) {
 		return d.deny(src, authority, ReasonNotAllowed)
 	}

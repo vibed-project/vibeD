@@ -1,0 +1,64 @@
+name: Stack demo
+
+# Runs demo/ the way a visitor does: released images, each project alone, then
+# the connected story. It runs nightly too, since a new engine or kind version
+# can break it without a change here.
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['demo/**', '.github/workflows/demo.yaml']
+  push:
+    branches: [main]
+    paths: ['demo/**', '.github/workflows/demo.yaml']
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  demo:
+    name: demo (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [routed, mindd, steward, hived, vibed, all]
+    env:
+      DEMO_ENGINE: docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Lint the scripts
+        if: matrix.part == 'routed'
+        working-directory: demo
+        run: shellcheck -x -P SCRIPTDIR -S warning demo.sh lib.sh chapters/*.sh
+
+      # ubuntu-latest has docker, compose, kind, kubectl, helm, jq and curl.
+      - name: Run it
+        run: demo/demo.sh up ${{ matrix.part }} --yes
+
+      - name: Run it again
+        run: demo/demo.sh run ${{ matrix.part }} --yes
+
+      - name: Logs
+        if: failure()
+        run: |
+          docker ps -a
+          for c in $(docker ps -aq --filter label=com.docker.compose.project=vibed-demo); do
+            docker inspect -f '== {{.Name}}' "$c"; docker logs --tail 60 "$c" 2>&1
+          done
+          KUBECONFIG=demo/.state/kubeconfig kubectl get pods -A 2>/dev/null || true
+
+      - name: Remove it
+        if: always()
+        run: |
+          demo/demo.sh down
+          test -z "$(docker ps -aq --filter name=vibed-demo --filter name=hived-cell)"

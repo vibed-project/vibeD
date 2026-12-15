@@ -27,6 +27,27 @@ func (e AppRuntimeLane) Valid() bool {
 	}
 }
 
+// Defines values for CapabilitiesJobsEgress.
+const (
+	Allowlist CapabilitiesJobsEgress = "allowlist"
+	Open      CapabilitiesJobsEgress = "open"
+	Public    CapabilitiesJobsEgress = "public"
+)
+
+// Valid indicates whether the value is a known member of the CapabilitiesJobsEgress enum.
+func (e CapabilitiesJobsEgress) Valid() bool {
+	switch e {
+	case Allowlist:
+		return true
+	case Open:
+		return true
+	case Public:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CapabilitiesJobsIsolation.
 const (
 	None CapabilitiesJobsIsolation = "none"
@@ -163,10 +184,12 @@ type AppRuntimeLane string
 
 // Capabilities defines model for Capabilities.
 type Capabilities struct {
-	// Features Names of the optional features this installation serves. "jobs" when /v1/jobs is enabled; "jobs.labels", "jobs.stop", "jobs.logs-after-exit", "jobs.secret-env" and "jobs.exit-code" with it.
+	// Features Names of the optional features this installation serves. "jobs" when /v1/jobs is enabled; "jobs.egress", "jobs.labels", "jobs.stop", "jobs.logs-after-exit", "jobs.secret-env" and "jobs.exit-code" with it.
 	Features []string `json:"features"`
 	Jobs     *struct {
-		Enabled *bool `json:"enabled,omitempty"`
+		// Egress How job Pods' network access is limited. "allowlist": only cluster DNS and what the job's egress names. "public": the public internet as well. "open": not limited.
+		Egress  *CapabilitiesJobsEgress `json:"egress,omitempty"`
+		Enabled *bool                   `json:"enabled,omitempty"`
 
 		// Isolation "vm" when job Pods run under a RuntimeClass (Kata), "none" when they run under the cluster default.
 		Isolation         *CapabilitiesJobsIsolation `json:"isolation,omitempty"`
@@ -176,6 +199,9 @@ type Capabilities struct {
 	} `json:"jobs,omitempty"`
 	Version string `json:"version"`
 }
+
+// CapabilitiesJobsEgress How job Pods' network access is limited. "allowlist": only cluster DNS and what the job's egress names. "public": the public internet as well. "open": not limited.
+type CapabilitiesJobsEgress string
 
 // CapabilitiesJobsIsolation "vm" when job Pods run under a RuntimeClass (Kata), "none" when they run under the cluster default.
 type CapabilitiesJobsIsolation string
@@ -290,7 +316,10 @@ type JobCreate struct {
 
 	// Command Replaces the image's entrypoint.
 	Command *[]string `json:"command,omitempty"`
-	Env     *[]EnvVar `json:"env,omitempty"`
+
+	// Egress What the job may reach besides cluster DNS. How strictly the rest is closed is the operator's choice: see jobs.egress in /v1/capabilities.
+	Egress *JobEgress `json:"egress,omitempty"`
+	Env    *[]EnvVar  `json:"env,omitempty"`
 
 	// Image OCI image reference, which must start with a prefix the operator allows.
 	Image string `json:"image"`
@@ -307,6 +336,15 @@ type JobCreate struct {
 
 	// StopGracePeriod Time between SIGTERM and SIGKILL when the job is stopped, as a Go duration. Default 10s, at most 5m.
 	StopGracePeriod *string `json:"stop_grace_period,omitempty"`
+}
+
+// JobEgress What the job may reach besides cluster DNS. How strictly the rest is closed is the operator's choice: see jobs.egress in /v1/capabilities.
+type JobEgress struct {
+	// AllowedHosts External hostnames to reach over HTTP(S), exact or as "*.example.com". They go through the egress proxy when the operator runs one.
+	AllowedHosts *[]string `json:"allowed_hosts,omitempty"`
+
+	// AllowedServices In-cluster Services to connect to directly, as "namespace/service:port". Only those the operator allows.
+	AllowedServices *[]string `json:"allowed_services,omitempty"`
 }
 
 // JobPhase defines model for JobPhase.

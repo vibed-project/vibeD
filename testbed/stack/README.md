@@ -4,7 +4,7 @@ One command brings up the whole vibeD stack on a local kind cluster, built
 from your checkouts, plus a guided demo that touches all five projects. Use it
 to test changes across projects or to show the stack to someone. A walkthrough
 of the demo with real output is on vibed.run:
-[Try the whole stack](https://vibed.run/docs/getting-started/try-the-stack).
+[Local stack walkthrough](https://vibed.run/docs/development/local-stack-demo).
 
 `make dev` stays the way to work on vibeD alone (with Keycloak and the
 observability stack). This is a separate cluster, `vibed-stack`, so the two

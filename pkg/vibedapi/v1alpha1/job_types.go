@@ -1,6 +1,9 @@
 package v1alpha1
 
 import (
+	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +47,49 @@ const (
 	// JobReasonSecretMissing: the Secret with the values of spec.secretEnv
 	// does not exist, or lacks one of them.
 	JobReasonSecretMissing = "SecretMissing"
+	// JobReasonServiceMissing: a Service in spec.egress.allowedServices does
+	// not exist, lacks the port, or selects no Pods.
+	JobReasonServiceMissing = "ServiceMissing"
 )
+
+// JobEgress is what a job may reach beyond cluster DNS. What applies without
+// it is the operator's network posture (see /v1/capabilities, jobs.egress).
+type JobEgress struct {
+	// AllowedHosts are external hostnames the job may reach over HTTP(S)
+	// through the egress proxy, exact or as "*.example.com". They limit the
+	// job only with egress control on.
+	//
+	// +kubebuilder:validation:MaxItems=64
+	AllowedHosts []string `json:"allowedHosts,omitempty"`
+	// AllowedServices are in-cluster Services the job may connect to directly,
+	// each as "namespace/service:port". The operator limits which may be named
+	// (jobs.allowedServices).
+	//
+	// +kubebuilder:validation:MaxItems=16
+	AllowedServices []string `json:"allowedServices,omitempty"`
+}
+
+// JobServiceRef is a parsed entry of JobEgress.AllowedServices.
+type JobServiceRef struct {
+	Namespace string
+	Name      string
+	Port      int32
+}
+
+var jobServiceRef = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)/([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?):([1-9][0-9]{0,4})$`)
+
+// ParseJobServiceRef parses "namespace/service:port".
+func ParseJobServiceRef(s string) (JobServiceRef, error) {
+	m := jobServiceRef.FindStringSubmatch(s)
+	if m == nil {
+		return JobServiceRef{}, fmt.Errorf("service %q: want namespace/service:port", s)
+	}
+	port, err := strconv.Atoi(m[5])
+	if err != nil || port > 65535 {
+		return JobServiceRef{}, fmt.Errorf("service %q: port out of range", s)
+	}
+	return JobServiceRef{Namespace: m[1], Name: m[3], Port: int32(port)}, nil
+}
 
 // JobSecretName names the Secret that holds the values of a job's secretEnv.
 // It comes from the job's UID, so a Secret left by an earlier job of the same
@@ -112,6 +157,8 @@ type VibedJobSpec struct {
 	//
 	// +kubebuilder:validation:MaxItems=128
 	SecretEnv []string `json:"secretEnv,omitempty"`
+	// Egress is what the job may reach over the network.
+	Egress JobEgress `json:"egress,omitempty"`
 	// Resources limits the container. Empty fields take the operator's
 	// defaults; nothing is ever unlimited.
 	Resources JobResources `json:"resources,omitempty"`
@@ -144,6 +191,9 @@ type VibedJobStatus struct {
 	Stopped bool `json:"stopped,omitempty"`
 	// PodName is the Pod running the job.
 	PodName string `json:"podName,omitempty"`
+	// PodIP is that Pod's IP. The egress authorizer matches the source of a
+	// connection to the job by it.
+	PodIP string `json:"podIP,omitempty"`
 	// StartedAt is when the container started.
 	StartedAt *metav1.Time `json:"startedAt,omitempty"`
 	// FinishedAt is when the container exited.

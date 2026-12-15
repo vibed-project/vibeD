@@ -7,7 +7,7 @@ title: Local stack (Tilt)
 
 `testbed/stack/` brings up vibeD together with [routeD](/routed/), [mindD](/mindd/), [hiveD](/hived/) and [StewarD](/steward/) on a local kind cluster, built from your checkouts, plus a guided demo that touches all five projects. Use it to test a change across projects or to show the stack to someone.
 
-This page is the reference for contributors. For a walkthrough of what the demo does and shows, with real output, see [Try the whole stack](../getting-started/try-the-stack.md).
+This page is the reference for contributors. For a walkthrough of what the demo does and shows, with real output, see [Local stack walkthrough](local-stack-demo.md).
 
 `make dev` stays the way to work on vibeD alone (with Keycloak and the observability stack). The stack runs on its own cluster, `vibed-stack`, so the two never collide.
 

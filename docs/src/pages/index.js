@@ -129,10 +129,9 @@ function Stack() {
         </p>
         <StackDiagram />
         <p className={styles.sectionLead} style={{marginTop: '2.5rem', marginBottom: 0}}>
-          Want to see them work? One command builds all five on a local kind cluster and runs a
-          short demo: routeD picking and blocking models, mindD enforcing capability tokens, hiveD
-          storing agents and Runs, StewarD handing an agent only what the user granted, and vibeD
-          publishing the results as an app.
+          Want to see them work? One command takes an AI agent through all five on your machine: it
+          survives a killed sandbox, moves to an EU model when customer data appears, and publishes
+          its page once you approve. Each project also has a demo of its own.
         </p>
         <div className={styles.buttons}>
           <Link className="button button--secondary button--lg" to="/docs/getting-started/try-the-stack">

@@ -134,13 +134,21 @@ func TestCreateRefuses(t *testing.T) {
 		"secret env name":      {mut: func(r *CreateRequest) { r.SecretEnv = []vibedv1.EnvVar{{Name: "a b", Value: "x"}} }},
 		"secret env and env":   {mut: func(r *CreateRequest) { r.SecretEnv = []vibedv1.EnvVar{{Name: "HIVED_RUN", Value: "x"}} }},
 		"secret env, no value": {mut: func(r *CreateRequest) { r.SecretEnv = []vibedv1.EnvVar{{Name: "TOKEN"}} }},
-		"too much cpu":         {mut: func(r *CreateRequest) { r.Resources.CPU = "64" }},
-		"bad memory":           {mut: func(r *CreateRequest) { r.Resources.Memory = "lots" }},
-		"deadline over max":    {mut: func(r *CreateRequest) { r.ActiveDeadline = "2h" }},
-		"deadline garbage":     {mut: func(r *CreateRequest) { r.ActiveDeadline = "soon" }},
-		"grace over max":       {mut: func(r *CreateRequest) { r.StopGracePeriod = "10m" }},
-		"reserved label":       {mut: func(r *CreateRequest) { r.Labels = map[string]string{"vibed.dev/owner": "bob"} }},
-		"bad label value":      {mut: func(r *CreateRequest) { r.Labels = map[string]string{"x": "a b"} }},
+		"service not allowed":  {mut: func(r *CreateRequest) { r.Egress.AllowedServices = []string{"hived/other:80"} }},
+		"service format": {
+			mut: func(r *CreateRequest) { r.Egress.AllowedServices = []string{"hived-keeper"} },
+			cfg: func(c *config.JobsConfig) { c.AllowedServices = []string{"hived/hived-keeper:8080"} },
+		},
+		"host with port":    {mut: func(r *CreateRequest) { r.Egress.AllowedHosts = []string{"api.example.com:443"} }},
+		"host wildcard":     {mut: func(r *CreateRequest) { r.Egress.AllowedHosts = []string{"*"} }},
+		"host inner star":   {mut: func(r *CreateRequest) { r.Egress.AllowedHosts = []string{"a.*.com"} }},
+		"too much cpu":      {mut: func(r *CreateRequest) { r.Resources.CPU = "64" }},
+		"bad memory":        {mut: func(r *CreateRequest) { r.Resources.Memory = "lots" }},
+		"deadline over max": {mut: func(r *CreateRequest) { r.ActiveDeadline = "2h" }},
+		"deadline garbage":  {mut: func(r *CreateRequest) { r.ActiveDeadline = "soon" }},
+		"grace over max":    {mut: func(r *CreateRequest) { r.StopGracePeriod = "10m" }},
+		"reserved label":    {mut: func(r *CreateRequest) { r.Labels = map[string]string{"vibed.dev/owner": "bob"} }},
+		"bad label value":   {mut: func(r *CreateRequest) { r.Labels = map[string]string{"x": "a b"} }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var cfgs []func(*config.JobsConfig)
@@ -377,5 +385,39 @@ func TestCreatingAgainStoresASecretThatFailed(t *testing.T) {
 	}
 	if string(jobSecret(t, s).Data["TOKEN"]) != tokenValue {
 		t.Fatal("no value")
+	}
+}
+
+func TestCreateKeepsTheEgress(t *testing.T) {
+	s := newService(t, func(c *config.JobsConfig) { c.AllowedServices = []string{"hived/hived-keeper:8080"} })
+	req := drone("cell-1")
+	req.Egress = vibedv1.JobEgress{AllowedHosts: []string{"API.example.com", "*.example.org"}, AllowedServices: []string{"hived/hived-keeper:8080"}}
+	job, _, err := s.Create(context.Background(), "alice", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := job.Spec.Egress
+	if strings.Join(e.AllowedHosts, ",") != "api.example.com,*.example.org" || strings.Join(e.AllowedServices, ",") != "hived/hived-keeper:8080" {
+		t.Fatalf("egress %+v", e)
+	}
+	if _, created, err := s.Create(context.Background(), "alice", req); err != nil || created {
+		t.Fatalf("again: %v %v", created, err)
+	}
+	if _, _, err := s.Create(context.Background(), "alice", drone("cell-1")); !errors.Is(err, ErrConflict) {
+		t.Fatalf("other egress: %v", err)
+	}
+}
+
+func TestNewChecksTheEgressConfig(t *testing.T) {
+	for name, mut := range map[string]func(*config.JobsConfig){
+		"service": func(c *config.JobsConfig) { c.AllowedServices = []string{"hived-keeper:8080"} },
+		"port":    func(c *config.JobsConfig) { c.AllowedServices = []string{"hived/hived-keeper:70000"} },
+		"posture": func(c *config.JobsConfig) { c.Egress = "closed" },
+	} {
+		cfg := testConfig()
+		mut(&cfg)
+		if _, err := New(cfg); err == nil {
+			t.Errorf("%s accepted", name)
+		}
 	}
 }

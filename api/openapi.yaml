@@ -806,6 +806,26 @@ components:
         cpu:    { type: string, description: 'Kubernetes quantity, such as "500m".' }
         memory: { type: string, description: 'Kubernetes quantity, such as "256Mi".' }
 
+    JobEgress:
+      type: object
+      description: >-
+        What the job may reach besides cluster DNS. How strictly the rest is
+        closed is the operator's choice: see jobs.egress in /v1/capabilities.
+      properties:
+        allowed_hosts:
+          type: array
+          items: { type: string }
+          description: >-
+            External hostnames to reach over HTTP(S), exact or as
+            "*.example.com". They go through the egress proxy when the operator
+            runs one.
+        allowed_services:
+          type: array
+          items: { type: string }
+          description: >-
+            In-cluster Services to connect to directly, as
+            "namespace/service:port". Only those the operator allows.
+
     JobSecretEnvVar:
       type: object
       required: [name, value]
@@ -843,6 +863,7 @@ components:
             Kubernetes Secret deleted with the job, never in the job itself,
             and no response returns them. Creating the same job again does not
             compare or change them.
+        egress: { $ref: '#/components/schemas/JobEgress' }
         labels:
           type: object
           additionalProperties: { type: string }
@@ -899,7 +920,7 @@ components:
           items: { type: string }
           description: >-
             Names of the optional features this installation serves. "jobs"
-            when /v1/jobs is enabled; "jobs.labels", "jobs.stop",
+            when /v1/jobs is enabled; "jobs.egress", "jobs.labels", "jobs.stop",
             "jobs.logs-after-exit", "jobs.secret-env" and "jobs.exit-code" with it.
         jobs:
           type: object
@@ -911,6 +932,13 @@ components:
               description: >-
                 "vm" when job Pods run under a RuntimeClass (Kata), "none" when
                 they run under the cluster default.
+            egress:
+              type: string
+              enum: [allowlist, public, open]
+              description: >-
+                How job Pods' network access is limited. "allowlist": only
+                cluster DNS and what the job's egress names. "public": the
+                public internet as well. "open": not limited.
             runtime_class: { type: string }
             require_digest: { type: boolean }
             max_active_deadline: { type: string }

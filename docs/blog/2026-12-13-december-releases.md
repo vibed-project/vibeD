@@ -73,6 +73,6 @@ mindD has no release this week, but its next one will be its biggest. Everything
 
 ## Try all of it at once
 
-The fastest way to see the five together is the local stack: one command brings up vibeD, routeD, mindD, hiveD and StewarD on a kind cluster, and a guided demo touches each of them. [Try the whole stack](/docs/getting-started/try-the-stack) explains every step and what it proves.
+The fastest way to see the five together is the demo: one command starts the released images and takes one agent run through all of them, and every project also has a chapter that runs alone. [Try the stack](/docs/getting-started/try-the-stack) explains every step and what it proves.
 
 As always, the changelogs have the complete lists, and issues and pull requests are welcome in every repository.

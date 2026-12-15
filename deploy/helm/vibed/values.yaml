@@ -364,6 +364,11 @@ jobs:
   allowedImages: []
   # -- Refuse image references not pinned by an @sha256: digest.
   requireDigest: true
+  # -- In-cluster Services a job may be allowed to reach, each as
+  #    "namespace/service:port", such as "hived/hived-keeper:8080". A job gets
+  #    only those it names. Empty refuses every one. Needs a CNI that enforces
+  #    NetworkPolicy to mean anything; see networkPolicy.enabled.
+  allowedServices: []
   # -- Jobs of one owner that have not finished.
   maxActivePerOwner: 20
   # -- Longest a job may run; also the deadline of a job that sets none.
