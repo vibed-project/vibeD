@@ -1,0 +1,133 @@
+# The vibeD stack demo. Start it with ./demo.sh, which sets the variables and
+# picks the profiles. Every image is a released one; nothing is built.
+#
+# Profiles: routed, mindd, steward, hived, and all for the connected story.
+# vibeD is not here: it needs Kubernetes (see lib.sh, vibed_up).
+#
+# DEMO ONLY: the passwords are public, nothing between the containers is
+# encrypted, and the Keeper holds the container engine's socket, which is
+# equivalent to your user (rootless Podman) or to root (Docker) on this machine.
+name: vibed-demo
+
+x-python: &python
+  image: docker.io/library/python:3.13-alpine
+  user: "65534:65534"
+  read_only: true
+  cap_drop: [ALL]
+  init: true
+
+services:
+  # The model: scripted, behind an OpenAI-compatible API. No key, no GPU.
+  model:
+    <<: *python
+    profiles: [routed, all]
+    command: [python, -u, /app/model.py]
+    environment: { DELAY_SECONDS: "${DEMO_MODEL_DELAY:-3}" }
+    volumes: ["./services/model.py:/app/model.py:ro,z"]
+    ports: ["127.0.0.1:8902:4000"]
+
+  routed:
+    image: ghcr.io/vibed-project/routed:${ROUTED_VERSION}
+    profiles: [routed, all]
+    command: [serve, --mode, inline, --upstream, "${DEMO_UPSTREAM:-http://model:4000}", --resources, /etc/routed/resources.yaml]
+    volumes: ["./config/routed.yaml:/etc/routed/resources.yaml:ro,z"]
+    ports: ["127.0.0.1:8901:8080"]
+    depends_on: [model]
+
+  mindd-postgres:
+    image: docker.io/library/postgres:17-alpine
+    profiles: [mindd, hived, all]
+    environment: { POSTGRES_USER: mindd, POSTGRES_PASSWORD: mindd, POSTGRES_DB: mindd }
+    volumes: ["mindd-data:/var/lib/postgresql/data"]
+    healthcheck: &pg-health
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mindd:
+    image: ghcr.io/vibed-project/mindd:${MINDD_VERSION}
+    container_name: vibed-demo-mindd   # Cells reach mindD by this name
+    profiles: [mindd, hived, all]
+    environment:
+      MINDD_PG_DSN: postgres://mindd:mindd@mindd-postgres:5432/mindd?sslmode=disable
+      MINDD_AUTH__PASETO__PUBLIC_KEY_HEX: ${DEMO_MINDD_PUBLIC_KEY}
+    volumes: ["./config/mindd.yaml:/etc/mindd/config.yaml:ro,z"]
+    depends_on: { mindd-postgres: { condition: service_healthy } }
+
+  # Local mode: one user, SQLite. The database is in memory-backed storage, so
+  # every start begins with an empty profile.
+  steward:
+    image: ghcr.io/vibed-project/stewardd:${STEWARD_VERSION}
+    profiles: [steward, all]
+    command: [serve, --db, /data/steward/steward.db, --addr, "127.0.0.1:7474"]
+    environment: { HOME: /data }
+    tmpfs: ["/data:mode=1777"]
+    ports: ["127.0.0.1:8905:7476"]
+
+  steward-proxy:
+    <<: *python
+    profiles: [steward, all]
+    command: [python, -u, /app/steward_proxy.py]
+    network_mode: service:steward
+    volumes:
+      - ./services/steward_proxy.py:/app/steward_proxy.py:ro,z
+      - ./.state/shared:/run/demo:ro,z
+    depends_on: [steward]
+
+  # An MCP tool server with invented customer feedback.
+  feedback:
+    <<: *python
+    profiles: [hived, all]
+    command: [python, -u, /app/feedback.py]
+    volumes: ["./services/feedback.py:/app/feedback.py:ro,z"]
+    ports: ["127.0.0.1:8906:9000"]
+
+  hived-postgres:
+    image: docker.io/library/postgres:17-alpine
+    profiles: [hived, all]
+    environment: { POSTGRES_USER: hived, POSTGRES_PASSWORD: hived, POSTGRES_DB: hived }
+    volumes: ["hived-data:/var/lib/postgresql/data"]
+    healthcheck: *pg-health
+
+  keeper:
+    image: ghcr.io/vibed-project/hived-keeper:${HIVED_VERSION}
+    container_name: vibed-demo-keeper  # Cells reach the Keeper by this name
+    profiles: [hived, all]
+    user: "0:0"   # the engine socket is not readable by the image's own user
+    security_opt: ["label=disable"]
+    environment:
+      HIVED_HIVE_NAME: vibed-demo
+      HIVED_PG_DSN: postgres://hived:hived@hived-postgres:5432/hived?sslmode=disable
+      HIVED_AUTO_MIGRATE: "true"
+      HIVED_SIGNING_KEY_FILE: /run/keys/keeper.key
+      HIVED_EXECUTOR: local-docker
+      HIVED_ENGINE_SOCKET: /run/engine.sock
+      # Podman cannot isolate a Cell's network from the host; Docker 28+ can.
+      HIVED_ENGINE_ALLOW_HOST_ACCESS: ${DEMO_ALLOW_HOST_ACCESS}
+      HIVED_KEEPER_CONTAINER: vibed-demo-keeper
+      HIVED_CELL_KEEPER_URL: http://vibed-demo-keeper:8080
+      HIVED_DRONE_IMAGE: ghcr.io/vibed-project/hived-drone:${HIVED_VERSION}
+      HIVED_CELL_RETENTION: 5m
+      HIVED_MIND_ENDPOINT: http://vibed-demo-mindd:7777
+      HIVED_MIND_SIGNING_KEY_FILE: /run/keys/mindd.key
+      HIVED_MIND_CONTAINER: vibed-demo-mindd
+      # Provider "fake" follows a script inside the Keeper (hiveD alone);
+      # provider "routed" is routeD (the connected story).
+      HIVED_MODEL_FAKE: "true"
+      HIVED_MODEL_FAKE_SCRIPT: /demo/fake-script.json
+      HIVED_MODEL_PROVIDER: routed
+      HIVED_MODEL_BASE_URL: http://routed:8080/v1
+      HIVED_TOOL_ENDPOINTS: http://feedback:9000/mcp,http://steward:7475/mcp,http://vibed-demo-control-plane:31808/mcp
+    volumes:
+      - ${DEMO_ENGINE_SOCKET}:/run/engine.sock
+      - ./.state/keys:/run/keys:ro,z
+      - ./config/hived:/demo:ro,z
+    ports: ["127.0.0.1:8903:8080"]
+    depends_on:
+      hived-postgres: { condition: service_healthy }
+      mindd: { condition: service_started }
+
+volumes:
+  mindd-data:
+  hived-data:

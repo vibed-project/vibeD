@@ -1,0 +1,8 @@
+{
+  "reporter": [
+    {"delay_ms": 1000, "tool_calls": [{"name": "feedback__list_feedback", "arguments": "{}"}]},
+    {"delay_ms": 5000, "tool_calls": [{"name": "feedback__delete_feedback", "arguments": "{}"}]},
+    {"delay_ms": 1000, "tool_calls": [{"name": "feedback__publish_report", "arguments": "{\"title\": \"Weekly customer feedback\"}"}]},
+    {"delay_ms": 500, "content": "Report published: {{tool.structuredContent.published}}"}
+  ]
+}

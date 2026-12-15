@@ -109,4 +109,4 @@ make stack-demo   # guided demo across all five projects
 make stack-down
 ```
 
-It needs [Tilt](https://tilt.dev) and the sibling repositories checked out next to this one (or `STACK_SRC` pointing at them). It runs on its own cluster with vibeD on port 8800, so it coexists with `make dev`. [Try the whole stack](try-the-stack.md) walks through the demo step by step with real output; [Local stack (Tilt)](../development/local-stack.md) is the reference for ports and options.
+It needs [Tilt](https://tilt.dev) and the sibling repositories checked out next to this one (or `STACK_SRC` pointing at them). It runs on its own cluster with vibeD on port 8800, so it coexists with `make dev`. [Local stack walkthrough](../development/local-stack-demo.md) goes through its demo step by step with real output; [Local stack (Tilt)](../development/local-stack.md) is the reference for ports and options.

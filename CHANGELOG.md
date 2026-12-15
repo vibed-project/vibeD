@@ -31,6 +31,10 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   with egress control on reached nothing but cluster DNS. `/v1/capabilities`
   reports as `jobs.egress` how strictly job traffic is limited.
 - `GET /v1/capabilities`: which optional features this installation serves.
+- **Stack demo** (`demo/`): `./demo.sh up all` takes one agent run through
+  vibeD, routeD, mindD, hiveD and StewarD, from released images; `./demo.sh up
+  <project>` runs one project's chapter on its own. See
+  [Try the stack](https://vibed.run/docs/getting-started/try-the-stack).
 - **workerd image**: releases now publish `ghcr.io/vibed-project/workerd`
   (amd64 and arm64, signed), and the chart uses it at its own version. Before,
   the default `workerd.image` did not exist and you had to build one. If you
