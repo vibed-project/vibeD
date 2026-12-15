@@ -46,8 +46,12 @@ func (h *Handler) authz(w http.ResponseWriter, r *http.Request) {
 	src := r.URL.Query().Get("src")
 	host := r.URL.Query().Get("host")
 
-	allowed, _ := h.resolver.AllowedFor(r.Context(), src)
-	if Authorize(h.systemHosts, allowed, host) {
+	ok := Match(h.systemHosts, host)
+	if !ok { // a system host needs no lookup of the source
+		allowed, _ := h.resolver.AllowedFor(r.Context(), src)
+		ok = Match(allowed, host)
+	}
+	if ok {
 		// Defense-in-depth against DNS rebinding: deny even an allow-listed host
 		// if it resolves to the cloud metadata endpoint or an internal range.
 		// The egress proxy also denies these by resolved IP; this catches a

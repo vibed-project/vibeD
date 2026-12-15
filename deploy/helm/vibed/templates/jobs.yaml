@@ -3,7 +3,8 @@ VibedJobs: the controller creates one Pod per job. Creating Pods is granted
 only in the namespaces jobs run in (namespaces.apps plus jobs.extraNamespaces),
 never cluster-wide. The API server may create Secrets in the same namespaces,
 for the values of a job's secret_env, and may not read them. The NetworkPolicy gives job Pods no ingress at all (a job
-serves nothing) and the same egress as sandboxes.
+serves nothing) and the same egress as sandboxes. The controller adds a policy
+per job for the in-cluster Services it names.
 */ -}}
 {{- if .Values.jobs.enabled }}
 {{- $root := . }}
@@ -21,6 +22,12 @@ rules:
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["create", "patch", "delete"]
+  {{- if $root.Values.networkPolicy.enabled }}
+  # One policy per job that names allowed_services. Owned by the job.
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["create"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -93,8 +100,17 @@ spec:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
     {{- if $root.Values.egressControl.enabled }}
-    # Egress control ON: jobs are not yet matched by the egress authorizer, so
-    # the proxy denies their requests. Jobs reach nothing outside the cluster.
+    # Egress control ON: outside the cluster only through the egress proxy,
+    # which allows the job's allowed_hosts.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $root.Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: egress-proxy
+      ports:
+        - { protocol: TCP, port: 3128 }
     {{- else }}
     # Egress control OFF: public internet allowed, cluster-internal denied,
     # as for sandboxes.

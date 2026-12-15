@@ -98,6 +98,16 @@ weak secrets offline), and references to existing Secrets or a secret store (a
 client would need write access to it, and vibeD a policy for who may refer to
 what).
 
+**Egress.** A job names external hosts and in-cluster Services. Hosts go
+through the same egress proxy as apps: the authorizer matches a connection's
+source to the job by the Pod IP in the job's status. A container can connect
+before that IP is there, so the authorizer waits up to three seconds for an
+unknown source while a job is starting. Services are opened by a NetworkPolicy
+per job, because the proxy speaks only HTTP on ports 80 and 443 and refuses
+in-cluster addresses in production. The operator lists the Services that may be
+named, and both the API server and the controller check the list: the controller
+could otherwise be used to open any Service in the cluster.
+
 **API.** `/v1/jobs` creates (by client-chosen name: the same spec again
 returns the job, a different one is a conflict), lists by label selector,
 gets, stops, deletes and streams logs. `/v1/capabilities` tells a client
@@ -118,8 +128,7 @@ limits. The authorizer seam gets `job.get`, `job.create`, `job.stop` and
   in, not cluster-wide.
 - Kubernetes has no per-Pod process limit, so a job's process count is
   bounded only by the node's kubelet setting (and, under Kata, the guest).
-- With egress control on, the egress authorizer does not know jobs yet, so
-  a job reaches nothing outside the cluster. Allowing hosts and in-cluster
-  services for jobs is a follow-up.
+- Egress is only as strict as the network plugin: a plugin that isolates a new
+  Pod late lets a job connect anywhere in that time.
 - Repeating a create with other secret values returns the job with its first
   ones. vibeD does not detect the difference, because it cannot read them.

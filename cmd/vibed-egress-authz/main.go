@@ -57,7 +57,7 @@ func main() {
 	}
 
 	var addr, grpcAddr, metricsAddr, namespace, systemHostsCSV, safePortsCSV, tlsPortsCSV string
-	var denyPrivate, serveXDS, inspect bool
+	var denyPrivate, serveXDS, inspect, jobsEnabled bool
 	var proxyPort uint
 	var caNamespace, caSecret, bundleNamespace, bundleConfigMap, systemRootsFile, upstreamCAFile string
 	var allowedRefsCSV string
@@ -78,6 +78,7 @@ func main() {
 	flag.BoolVar(&denyPrivate, "deny-private", false, "ext_authz: also refuse RFC1918/ULA destinations")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "metrics address (0 disables)")
 	flag.StringVar(&namespace, "namespace", "vibed-apps", "workloads namespace to resolve VibedApps in")
+	flag.BoolVar(&jobsEnabled, "jobs", false, "also resolve VibedJobs, in every namespace. Needs the VibedJob CRD")
 	flag.StringVar(&systemHostsCSV, "system-hosts", "", "comma-separated hosts always allowed (e.g. the S3 source store endpoint)")
 	zapOpts := zap.Options{Development: false}
 	zapOpts.BindFlags(flag.CommandLine)
@@ -103,7 +104,14 @@ func main() {
 		os.Exit(1)
 	}
 
-	resolver := &egressauthz.K8sResolver{Client: mgr.GetClient(), Namespace: namespace}
+	if jobsEnabled {
+		if err := mgr.GetFieldIndexer().IndexField(context.Background(), &vibedv1.VibedJob{}, egressauthz.JobPodIPIndexField, egressauthz.IndexVibedJobPodIP); err != nil {
+			logger.Error("job pod IP field index init failed", "error", err)
+			os.Exit(1)
+		}
+	}
+
+	resolver := &egressauthz.K8sResolver{Client: mgr.GetClient(), Namespace: namespace, Jobs: jobsEnabled, JobWait: 3 * time.Second}
 	handler := egressauthz.NewHandler(resolver, systemHosts, logger)
 
 	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {

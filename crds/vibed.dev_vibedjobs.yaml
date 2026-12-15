@@ -73,6 +73,28 @@ spec:
                   type: string
                 maxItems: 64
                 type: array
+              egress:
+                description: Egress is what the job may reach over the network.
+                properties:
+                  allowedHosts:
+                    description: |-
+                      AllowedHosts are external hostnames the job may reach over HTTP(S)
+                      through the egress proxy, exact or as "*.example.com". They limit the
+                      job only with egress control on.
+                    items:
+                      type: string
+                    maxItems: 64
+                    type: array
+                  allowedServices:
+                    description: |-
+                      AllowedServices are in-cluster Services the job may connect to directly,
+                      each as "namespace/service:port". The operator limits which may be named
+                      (jobs.allowedServices).
+                    items:
+                      type: string
+                    maxItems: 16
+                    type: array
+                type: object
               env:
                 description: Env are environment variables of the container, with
                   literal values.
@@ -166,6 +188,11 @@ spec:
                 - Running
                 - Succeeded
                 - Failed
+                type: string
+              podIP:
+                description: |-
+                  PodIP is that Pod's IP. The egress authorizer matches the source of a
+                  connection to the job by it.
                 type: string
               podName:
                 description: PodName is the Pod running the job.
