@@ -9,7 +9,7 @@ say "what reaches it. The rules are in config/routed.yaml: one cheap US model, t
 wait_url routeD "$ROUTED_URL/readyz"; wait_url "the model" "$MODEL_URL/healthz"
 curl -fsS -X DELETE "$MODEL_URL/_control/requests" >/dev/null
 
-ask() { # prompt [header]; sets OUTCOME TIER GOT
+ask() { # prompt [header]; sets OUTCOME and GOT
   local args=(-sS -D - -o /dev/null -H 'content-type: application/json'
     -d "$(jq -nc --arg p "$1" '{model:"auto",messages:[{role:"user",content:$p}]}')") head before after
   [[ -n "${2:-}" ]] && args+=(-H "$2")
@@ -17,7 +17,6 @@ ask() { # prompt [header]; sets OUTCOME TIER GOT
   cmd "curl $ROUTED_URL/v1/chat/completions ${2:+-H '$2' }-d '{\"model\":\"auto\", … \"${1:0:60}…\"}'"
   head=$(curl "${args[@]}" "$ROUTED_URL/v1/chat/completions" | tr -d '\r')
   OUTCOME=$(awk 'tolower($1)=="x-routed-outcome:"{print $2}' <<<"$head")
-  TIER=$(awk 'tolower($1)=="x-routed-tier:"{print $2}' <<<"$head")
   after=$(curl -fsS "$MODEL_URL/_control/requests" | jq length)
   GOT="nothing"
   if ((after > before)); then GOT=$(curl -fsS "$MODEL_URL/_control/requests" | jq -r '.[-1].model'); fi

@@ -5,7 +5,7 @@ set -euo pipefail
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE="$DEMO_DIR/.state"
 CLUSTER=vibed-demo
-NODE="$CLUSTER-control-plane"
+# shellcheck disable=SC2034  # used by demo.sh
 HIVE=vibed-demo
 set -a; . "$DEMO_DIR/versions.env"; set +a
 
@@ -258,6 +258,8 @@ pending_approval() { # colony run
 }
 
 # Asks you to approve. Without a terminal, or with --yes, it goes on by itself.
+# Sets REASON, which is empty for an approval.
+# shellcheck disable=SC2034  # used by the chapters
 decide() {
   if [[ -t 0 && -z "${DEMO_YES:-}" ]]; then
     printf '\n  %sPress Enter to approve, or type a reason to deny: %s' "$B" "$N"
