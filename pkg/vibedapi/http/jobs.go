@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 
 	vibedauth "github.com/vibed-project/vibeD/internal/auth"
+	"github.com/vibed-project/vibeD/internal/config"
 	"github.com/vibed-project/vibeD/internal/jobs"
 	"github.com/vibed-project/vibeD/internal/version"
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
@@ -89,6 +90,14 @@ func (s *Server) CreateJob(w http.ResponseWriter, r *http.Request) {
 				v = *e.Value
 			}
 			req.SecretEnv = append(req.SecretEnv, vibedv1.EnvVar{Name: e.Name, Value: v})
+		}
+	}
+	if body.Egress != nil {
+		if body.Egress.AllowedHosts != nil {
+			req.Egress.AllowedHosts = *body.Egress.AllowedHosts
+		}
+		if body.Egress.AllowedServices != nil {
+			req.Egress.AllowedServices = *body.Egress.AllowedServices
 		}
 	}
 	if body.Labels != nil {
@@ -266,6 +275,7 @@ func (s *Server) GetCapabilities(w http.ResponseWriter, r *http.Request) {
 	out := Capabilities{Version: version.Version, Features: []string{}}
 	enabled := s.Jobs != nil
 	jc := struct {
+		Egress            *CapabilitiesJobsEgress    `json:"egress,omitempty"`
 		Enabled           *bool                      `json:"enabled,omitempty"`
 		Isolation         *CapabilitiesJobsIsolation `json:"isolation,omitempty"`
 		MaxActiveDeadline *string                    `json:"max_active_deadline,omitempty"`
@@ -273,7 +283,7 @@ func (s *Server) GetCapabilities(w http.ResponseWriter, r *http.Request) {
 		RuntimeClass      *string                    `json:"runtime_class,omitempty"`
 	}{Enabled: &enabled}
 	if enabled {
-		out.Features = append(out.Features, "jobs", "jobs.exit-code", "jobs.labels", "jobs.logs-after-exit", "jobs.secret-env", "jobs.stop")
+		out.Features = append(out.Features, "jobs", "jobs.egress", "jobs.exit-code", "jobs.labels", "jobs.logs-after-exit", "jobs.secret-env", "jobs.stop")
 		cfg := s.Jobs.Config()
 		iso := CapabilitiesJobsIsolation("none")
 		if cfg.RuntimeClass != "" {
@@ -282,6 +292,11 @@ func (s *Server) GetCapabilities(w http.ResponseWriter, r *http.Request) {
 			jc.RuntimeClass = &rc
 		}
 		jc.Isolation = &iso
+		egress := CapabilitiesJobsEgress(config.JobEgressOpen)
+		if cfg.Egress != "" {
+			egress = CapabilitiesJobsEgress(cfg.Egress)
+		}
+		jc.Egress = &egress
 		rd := cfg.RequireDigest
 		jc.RequireDigest = &rd
 		if cfg.MaxActiveDeadline > 0 {

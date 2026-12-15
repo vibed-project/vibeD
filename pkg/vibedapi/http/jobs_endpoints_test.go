@@ -37,6 +37,8 @@ func newJobsRouter(t *testing.T, enabled bool) (http.Handler, client.Client) {
 		cfg.Enabled = true
 		cfg.AllowedImages = []string{"ghcr.io/vibed-project/"}
 		cfg.RuntimeClass = "kata-qemu"
+		cfg.AllowedServices = []string{"hived/hived-keeper:8080"}
+		cfg.Egress = config.JobEgressAllowlist
 		svc, err := jobs.New(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -238,5 +240,29 @@ func TestSecretEnvIsNeverReturned(t *testing.T) {
 	}
 	if len(secrets.Items) != 1 || string(secrets.Items[0].Data["TOKEN"]) != value {
 		t.Fatalf("secrets %d", len(secrets.Items))
+	}
+}
+
+func TestJobEgressOverHTTP(t *testing.T) {
+	h, c := newJobsRouter(t, true)
+	rec := call(t, h, http.MethodPost, "/v1/jobs", "alice",
+		`{"name":"cell-1","image":"ghcr.io/vibed-project/x@sha256:abc","egress":{"allowed_hosts":["api.example.com"],"allowed_services":["hived/hived-keeper:8080"]}}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	job := &vibedv1.VibedJob{}
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "vibed-apps", Name: "cell-1"}, job); err != nil {
+		t.Fatal(err)
+	}
+	if len(job.Spec.Egress.AllowedHosts) != 1 || len(job.Spec.Egress.AllowedServices) != 1 {
+		t.Fatalf("egress %+v", job.Spec.Egress)
+	}
+	rec = call(t, h, http.MethodPost, "/v1/jobs", "alice",
+		`{"name":"cell-2","image":"ghcr.io/vibed-project/x@sha256:abc","egress":{"allowed_services":["default/kubernetes:443"]}}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("service not allowed: %d", rec.Code)
+	}
+	if rec = call(t, h, http.MethodGet, "/v1/capabilities", "alice", ""); !strings.Contains(rec.Body.String(), `"egress":"allowlist"`) {
+		t.Fatalf("capabilities %s", rec.Body.String())
 	}
 }

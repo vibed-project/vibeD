@@ -12,6 +12,7 @@ import (
 	"io"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -49,7 +50,9 @@ var (
 
 var (
 	dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	envName  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,254}$`)
+	// hostPattern is an exact hostname or "*." and a domain.
+	hostPattern = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	envName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,254}$`)
 )
 
 // Auditor records a mutating action, as deploy.Auditor does.
@@ -91,6 +94,16 @@ func New(cfg config.JobsConfig) (*Service, error) {
 	if s.maxMemory, err = resource.ParseQuantity(cfg.MaxResources.Memory); err != nil {
 		return nil, fmt.Errorf("jobs.maxResources.memory: %w", err)
 	}
+	for _, ref := range cfg.AllowedServices {
+		if _, err := vibedv1.ParseJobServiceRef(ref); err != nil {
+			return nil, fmt.Errorf("jobs.allowedServices: %w", err)
+		}
+	}
+	switch cfg.Egress {
+	case "", config.JobEgressAllowlist, config.JobEgressPublic, config.JobEgressOpen:
+	default:
+		return nil, fmt.Errorf("jobs.egress %q: want allowlist, public or open", cfg.Egress)
+	}
 	s.defaults = vibedv1.JobResources{CPU: cfg.DefaultResources.CPU, Memory: cfg.DefaultResources.Memory}
 	if err := s.checkResources(&s.defaults); err != nil {
 		return nil, fmt.Errorf("jobs.defaultResources: %w", err)
@@ -111,6 +124,7 @@ type CreateRequest struct {
 	// SecretEnv are environment variables whose values go into a Secret owned
 	// by the job. They never reach the job's spec, an error or the audit log.
 	SecretEnv       []vibedv1.EnvVar
+	Egress          vibedv1.JobEgress
 	Labels          map[string]string
 	Resources       vibedv1.JobResources
 	ActiveDeadline  string
@@ -156,6 +170,10 @@ func (s *Service) spec(owner string, req CreateRequest) (vibedv1.VibedJobSpec, e
 		seen[e.Name] = true
 		secretEnv = append(secretEnv, e.Name)
 	}
+	egress, err := s.checkEgress(req.Egress)
+	if err != nil {
+		return vibedv1.VibedJobSpec{}, err
+	}
 	res := req.Resources
 	if res.CPU == "" {
 		res.CPU = s.defaults.CPU
@@ -191,10 +209,36 @@ func (s *Service) spec(owner string, req CreateRequest) (vibedv1.VibedJobSpec, e
 		Args:            req.Args,
 		Env:             req.Env,
 		SecretEnv:       secretEnv,
+		Egress:          egress,
 		Resources:       res,
 		ActiveDeadline:  deadline,
 		StopGracePeriod: req.StopGracePeriod,
 	}, nil
+}
+
+// checkEgress validates in, and returns it with lower-case hosts.
+func (s *Service) checkEgress(in vibedv1.JobEgress) (vibedv1.JobEgress, error) {
+	if len(in.AllowedHosts) > 64 || len(in.AllowedServices) > 16 {
+		return vibedv1.JobEgress{}, invalid("at most 64 allowed_hosts and 16 allowed_services")
+	}
+	var out vibedv1.JobEgress
+	for _, h := range in.AllowedHosts {
+		h = strings.ToLower(h)
+		if len(h) > 253 || !hostPattern.MatchString(h) {
+			return vibedv1.JobEgress{}, invalid("allowed_hosts %q: want a hostname without a port, or *.domain", h)
+		}
+		out.AllowedHosts = append(out.AllowedHosts, h)
+	}
+	for _, ref := range in.AllowedServices {
+		if _, err := vibedv1.ParseJobServiceRef(ref); err != nil {
+			return vibedv1.JobEgress{}, invalid("allowed_services: %v", err)
+		}
+		if !slices.Contains(s.cfg.AllowedServices, ref) {
+			return vibedv1.JobEgress{}, invalid("service %q is not allowed by the operator (jobs.allowedServices)", ref)
+		}
+		out.AllowedServices = append(out.AllowedServices, ref)
+	}
+	return out, nil
 }
 
 func (s *Service) checkImage(image string) error {
@@ -394,6 +438,12 @@ func normalize(s vibedv1.VibedJobSpec) vibedv1.VibedJobSpec {
 	}
 	if len(s.SecretEnv) == 0 {
 		s.SecretEnv = nil
+	}
+	if len(s.Egress.AllowedHosts) == 0 {
+		s.Egress.AllowedHosts = nil
+	}
+	if len(s.Egress.AllowedServices) == 0 {
+		s.Egress.AllowedServices = nil
 	}
 	return s
 }

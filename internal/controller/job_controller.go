@@ -3,15 +3,18 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -37,7 +40,8 @@ const (
 	// secretEnv. The API server creates that right after the job, and a client
 	// whose create failed in between retries it.
 	jobSecretWait = 2 * time.Minute
-	// jobRefusedRetry is how long to wait before creating a refused Pod again.
+	// jobRefusedRetry is how long to wait before trying again to create a Pod
+	// that was refused or whose Services are missing.
 	jobRefusedRetry = 5 * time.Second
 )
 
@@ -58,6 +62,20 @@ type JobReconciler struct {
 	// can run Kata.
 	NodeSelector map[string]string
 	Tolerations  []corev1.Toleration
+	// NetworkPolicies makes the controller open each job's allowedServices with
+	// a NetworkPolicy of its own. Set it when a NetworkPolicy denies job Pods
+	// those connections; without one, a policy here would close everything else.
+	NetworkPolicies bool
+	// AllowedServices are the Services jobs may name in allowedServices, as
+	// "namespace/service:port". The API server checks the same list; this
+	// covers jobs created another way.
+	AllowedServices []string
+	// HTTPProxy is the egress proxy's URL, set in the environment of every job
+	// when egress control is on.
+	HTTPProxy string
+	// Services reads Services. In a manager it is the uncached reader: the
+	// manager's Service cache holds only vibeD's own. nil means the client.
+	Services client.Reader
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -146,6 +164,9 @@ func (r *JobReconciler) reconcileJob(ctx context.Context, job *vibedv1.VibedJob)
 		return 0, nil
 	}
 	job.Status.PodName = pod.Name
+	if pod.Status.PodIP != "" {
+		job.Status.PodIP = pod.Status.PodIP
+	}
 	if job.Spec.Stop && !job.Status.Stopped && !podFinished(pod) {
 		requeue, err := r.stop(ctx, job, pod)
 		if err != nil || requeue > 0 {
@@ -187,6 +208,19 @@ func (r *JobReconciler) noPod(ctx context.Context, job *vibedv1.VibedJob) (time.
 		setJobFailed(job, vibedv1.JobReasonStopped, "stopped before it started")
 		return 0, nil
 	}
+	for _, ref := range job.Spec.Egress.AllowedServices {
+		if !slices.Contains(r.AllowedServices, ref) {
+			setJobFailed(job, vibedv1.JobReasonInvalid, fmt.Sprintf("service %q is not allowed by the operator (jobs.allowedServices)", ref))
+			return 0, nil
+		}
+	}
+	if missing, err := r.openServices(ctx, job); err != nil {
+		return 0, err
+	} else if missing != "" {
+		job.Status.Phase = vibedv1.JobPending
+		job.Status.Reason, job.Status.Message = vibedv1.JobReasonServiceMissing, missing
+		return jobRefusedRetry, nil
+	}
 	pod, err := r.jobPod(job)
 	if err != nil {
 		setJobFailed(job, vibedv1.JobReasonInvalid, err.Error())
@@ -212,6 +246,114 @@ func (r *JobReconciler) noPod(ctx context.Context, job *vibedv1.VibedJob) (time.
 	job.Status.Message = ""
 	job.Status.PodName = pod.Name
 	return 0, nil
+}
+
+func (r *JobReconciler) services() client.Reader {
+	if r.Services != nil {
+		return r.Services
+	}
+	return r.Client
+}
+
+// openServices creates the NetworkPolicy that lets the job's Pod connect to its
+// allowedServices. A NetworkPolicy applies to Pods, not Services, so it names
+// the Pods each Service selects now, and the port they listen on. missing says
+// which Service cannot be resolved yet.
+func (r *JobReconciler) openServices(ctx context.Context, job *vibedv1.VibedJob) (missing string, err error) {
+	if !r.NetworkPolicies || len(job.Spec.Egress.AllowedServices) == 0 {
+		return "", nil
+	}
+	var rules []networkingv1.NetworkPolicyEgressRule
+	for _, entry := range job.Spec.Egress.AllowedServices {
+		ref, err := vibedv1.ParseJobServiceRef(entry)
+		if err != nil {
+			return err.Error(), nil
+		}
+		svc := &corev1.Service{}
+		if err := r.services().Get(ctx, types.NamespacedName{Namespace: ref.Namespace, Name: ref.Name}, svc); apierrors.IsNotFound(err) {
+			return fmt.Sprintf("service %s does not exist", entry), nil
+		} else if err != nil {
+			return "", fmt.Errorf("get service %s: %w", entry, err)
+		}
+		// Without a selector the rule would open every Pod of the namespace.
+		if len(svc.Spec.Selector) == 0 || svc.Spec.Type == corev1.ServiceTypeExternalName {
+			return fmt.Sprintf("service %s selects no Pods", entry), nil
+		}
+		var ports []networkingv1.NetworkPolicyPort
+		for _, p := range svc.Spec.Ports {
+			if p.Port != ref.Port {
+				continue
+			}
+			proto, target := p.Protocol, p.TargetPort
+			if proto == "" {
+				proto = corev1.ProtocolTCP
+			}
+			if target.Type == intstr.Int && target.IntVal == 0 {
+				target = intstr.FromInt32(p.Port)
+			}
+			ports = append(ports, networkingv1.NetworkPolicyPort{Protocol: &proto, Port: &target})
+		}
+		if len(ports) == 0 {
+			return fmt.Sprintf("service %s has no port %d", entry, ref.Port), nil
+		}
+		rules = append(rules, networkingv1.NetworkPolicyEgressRule{
+			Ports: ports,
+			To: []networkingv1.NetworkPolicyPeer{{
+				NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{corev1.LabelMetadataName: ref.Namespace}},
+				PodSelector:       &metav1.LabelSelector{MatchLabels: svc.Spec.Selector},
+			}},
+		})
+	}
+	np := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "vjob-" + string(job.UID),
+			Namespace: job.Namespace,
+			Labels:    map[string]string{vibedv1.LabelJob: job.Name},
+		},
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{vibedv1.LabelJob: job.Name}},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+			Egress:      rules,
+		},
+	}
+	if err := controllerutil.SetControllerReference(job, np, r.Scheme); err != nil {
+		return "", fmt.Errorf("owner reference: %w", err)
+	}
+	if err := r.Create(ctx, np); err != nil && !apierrors.IsAlreadyExists(err) {
+		return "", fmt.Errorf("create job network policy: %w", err)
+	}
+	return "", nil
+}
+
+// proxyEnv points the job's HTTP clients at the egress proxy, except for its
+// allowedServices, which it reaches directly. Variables the job sets itself
+// are left to it.
+func (r *JobReconciler) proxyEnv(job *vibedv1.VibedJob, own []corev1.EnvVar) []corev1.EnvVar {
+	if r.HTTPProxy == "" {
+		return nil
+	}
+	direct := []string{"localhost", "127.0.0.1"}
+	for _, entry := range job.Spec.Egress.AllowedServices {
+		if ref, err := vibedv1.ParseJobServiceRef(entry); err == nil {
+			host := ref.Name + "." + ref.Namespace
+			direct = append(direct, host, host+".svc", host+".svc.cluster.local")
+			if ref.Namespace == job.Namespace {
+				direct = append(direct, ref.Name)
+			}
+		}
+	}
+	noProxy := strings.Join(direct, ",")
+	var out []corev1.EnvVar
+	// Both cases, since libraries differ on which they read.
+	for _, e := range []corev1.EnvVar{
+		{Name: "HTTP_PROXY", Value: r.HTTPProxy}, {Name: "HTTPS_PROXY", Value: r.HTTPProxy}, {Name: "NO_PROXY", Value: noProxy},
+		{Name: "http_proxy", Value: r.HTTPProxy}, {Name: "https_proxy", Value: r.HTTPProxy}, {Name: "no_proxy", Value: noProxy},
+	} {
+		if !slices.ContainsFunc(own, func(o corev1.EnvVar) bool { return o.Name == e.Name }) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // stop makes the kubelet stop the Pod by setting its active deadline to the
@@ -363,7 +505,7 @@ func setJobFailed(job *vibedv1.VibedJob, reason, message string) {
 func jobStatusEqual(a, b *vibedv1.VibedJobStatus) bool {
 	return a.Phase == b.Phase && a.Reason == b.Reason && a.Message == b.Message &&
 		equalInt32Ptr(a.ExitCode, b.ExitCode) && a.OOMKilled == b.OOMKilled &&
-		a.Stopped == b.Stopped && a.PodName == b.PodName &&
+		a.Stopped == b.Stopped && a.PodName == b.PodName && a.PodIP == b.PodIP &&
 		equalTime(a.StartedAt, b.StartedAt) && equalTime(a.FinishedAt, b.FinishedAt) &&
 		a.ObservedGeneration == b.ObservedGeneration
 }
@@ -414,6 +556,7 @@ func (r *JobReconciler) jobPod(job *vibedv1.VibedJob) (*corev1.Pod, error) {
 			LocalObjectReference: corev1.LocalObjectReference{Name: vibedv1.JobSecretName(job)}, Key: name,
 		}}})
 	}
+	env = append(r.proxyEnv(job, env), env...)
 	podLabels := map[string]string{}
 	for k, v := range job.Labels {
 		if !vibedv1.ReservedLabel(k) || k == vibedv1.LabelOwner || k == vibedv1.LabelDepartment || k == vibedv1.LabelTenant {

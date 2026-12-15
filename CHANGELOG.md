@@ -24,6 +24,12 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   values that are kept in a Kubernetes Secret owned by the job, and never in
   the job's spec or a response. With jobs on, the chart lets the API server
   create (not read) Secrets in the namespaces jobs run in.
+- **Egress for jobs**: `egress.allowed_hosts` in `POST /v1/jobs` lets a job
+  reach external hosts through the egress proxy, and `egress.allowed_services`
+  lets it connect to in-cluster Services that the operator lists in
+  `jobs.allowedServices`, through a NetworkPolicy for that job. Before, a job
+  with egress control on reached nothing but cluster DNS. `/v1/capabilities`
+  reports as `jobs.egress` how strictly job traffic is limited.
 - `GET /v1/capabilities`: which optional features this installation serves.
 - **workerd image**: releases now publish `ghcr.io/vibed-project/workerd`
   (amd64 and arm64, signed), and the chart uses it at its own version. Before,

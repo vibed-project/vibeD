@@ -97,6 +97,9 @@ func Main() {
 		jobRuntimeClass      string
 		jobNodeSelector      stringList
 		jobTolerations       string
+		jobNetworkPolicies   bool
+		jobAllowedServices   stringList
+		jobHTTPProxy         string
 	)
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8081", "Address the metrics endpoint binds to.")
@@ -148,6 +151,12 @@ func Main() {
 		"RuntimeClass of every job Pod, such as kata-qemu. Empty runs jobs under the cluster default, without VM isolation.")
 	flag.Var(&jobNodeSelector, "job-node-selector",
 		"Node label every job Pod must match, as key=value (repeatable), such as the label of the nodes that can run Kata.")
+	flag.BoolVar(&jobNetworkPolicies, "job-network-policies", false,
+		"Open each job's allowedServices with a NetworkPolicy of its own. Set it when a NetworkPolicy limits job Pods' egress.")
+	flag.Var(&jobAllowedServices, "job-allowed-service",
+		"In-cluster Service jobs may be allowed to reach, as namespace/service:port (repeatable). None refuses them all.")
+	flag.StringVar(&jobHTTPProxy, "job-http-proxy", "",
+		"URL of the egress proxy, set as HTTP_PROXY and HTTPS_PROXY in every job. Empty sets none.")
 	flag.StringVar(&jobTolerations, "job-tolerations", "",
 		"Tolerations of every job Pod, as a JSON list of Kubernetes Toleration objects.")
 	flag.Var(&laneBackends, "lane-backend",
@@ -355,7 +364,9 @@ func Main() {
 		if _, err := mgr.GetRESTMapper().RESTMapping(gk, vibedv1.GroupVersion.Version); err != nil {
 			fatal(logger, "jobs", fmt.Errorf("--jobs needs the VibedJob CRD; install it with kubectl apply -f deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml: %w", err))
 		}
-		jobs := &controller.JobReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), RuntimeClass: jobRuntimeClass}
+		jobs := &controller.JobReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), RuntimeClass: jobRuntimeClass,
+			NetworkPolicies: jobNetworkPolicies, AllowedServices: jobAllowedServices, HTTPProxy: jobHTTPProxy,
+			Services: mgr.GetAPIReader()}
 		if len(jobNodeSelector) > 0 {
 			jobs.NodeSelector = map[string]string{}
 			for _, kv := range jobNodeSelector {

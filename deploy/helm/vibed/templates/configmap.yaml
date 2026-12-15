@@ -122,6 +122,12 @@ data:
         - {{ . | quote }}
         {{- end }}
       requireDigest: {{ .Values.jobs.requireDigest }}
+      allowedServices:
+        {{- range (.Values.jobs.allowedServices | default list) }}
+        - {{ . | quote }}
+        {{- end }}
+      # For /v1/capabilities: how job Pods' egress is limited.
+      egress: {{ if not .Values.networkPolicy.enabled }}open{{ else if .Values.egressControl.enabled }}allowlist{{ else }}public{{ end }}
       maxActivePerOwner: {{ int .Values.jobs.maxActivePerOwner }}
       maxActiveDeadline: {{ .Values.jobs.maxActiveDeadline | quote }}
       defaultResources:

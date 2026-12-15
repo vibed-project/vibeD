@@ -279,6 +279,7 @@ Create a job. JSON body:
 | `args` | no | Replaces the image's arguments. |
 | `env` | no | `[{name, value}]`, literal values, stored in the job's spec. |
 | `secret_env` | no | `[{name, value}]` for secret values. They are kept in a Kubernetes Secret that is deleted with the job, and are never in the job's spec or a response. See [Secrets](../concepts/jobs.md#secrets). |
+| `egress` | no | What the job may reach: `{allowed_hosts, allowed_services}`. `allowed_hosts` are hostnames or `*.domain`; `allowed_services` are `namespace/service:port`, each listed in `jobs.allowedServices`. See [Network access](../concepts/jobs.md#network-access). |
 | `labels` | no | Labels for the job and its Pod. Keys under `vibed.dev/`, `agents.x-k8s.io/` and `kubernetes.io/` are refused. |
 | `resources` | no | `{cpu, memory}`, Kubernetes quantities; requests equal limits. Defaults and maximums from `jobs.defaultResources` and `jobs.maxResources`. |
 | `active_deadline` | no | Longest the job may run, as a Go duration. At most `jobs.maxActiveDeadline`, which is also the default. |
@@ -329,14 +330,15 @@ feature:
 ```json
 {
   "version": "0.9.0",
-  "features": ["jobs", "jobs.exit-code", "jobs.labels", "jobs.logs-after-exit", "jobs.secret-env", "jobs.stop"],
-  "jobs": {"enabled": true, "isolation": "vm", "runtime_class": "kata-qemu",
+  "features": ["jobs", "jobs.egress", "jobs.exit-code", "jobs.labels", "jobs.logs-after-exit", "jobs.secret-env", "jobs.stop"],
+  "jobs": {"enabled": true, "isolation": "vm", "egress": "allowlist", "runtime_class": "kata-qemu",
            "require_digest": true, "max_active_deadline": "24h0m0s"}
 }
 ```
 
 `isolation` is `vm` when job Pods run under a RuntimeClass and `none` when
-they run under the cluster default. Needs an authenticated caller.
+they run under the cluster default. `egress` is `allowlist`, `public` or `open`:
+see [Network access](../concepts/jobs.md#network-access). Needs an authenticated caller.
 
 ## Governance
 

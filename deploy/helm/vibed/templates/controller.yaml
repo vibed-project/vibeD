@@ -159,6 +159,15 @@ spec:
             {{- with .Values.runtime.defaultClass }}
             - --job-runtime-class={{ . }}
             {{- end }}
+            {{- if .Values.networkPolicy.enabled }}
+            - --job-network-policies=true
+            {{- end }}
+            {{- range .Values.jobs.allowedServices }}
+            - --job-allowed-service={{ . }}
+            {{- end }}
+            {{- if .Values.egressControl.enabled }}
+            - --job-http-proxy=http://{{ $fullName }}-egress-proxy.{{ .Release.Namespace }}:3128
+            {{- end }}
             {{- range $k, $v := .Values.runtime.nodeSelector }}
             - --job-node-selector={{ $k }}={{ $v }}
             {{- end }}

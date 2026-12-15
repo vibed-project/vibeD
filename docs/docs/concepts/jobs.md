@@ -54,6 +54,7 @@ and an image pull the first time on a node.
 | `DeadlineExceeded` | Ran past its active deadline. |
 | `Invalid` | Could not be started as specified, such as an image that runs as root. |
 | `SecretMissing` | The Secret with the job's `secret_env` is not there. The job waits two minutes for it, then fails. |
+| `ServiceMissing` | A Service in `allowed_services` does not exist, lacks the port or selects no Pods. The job stays `Pending` until it does, or until it is stopped or deleted. |
 | `PodRefused` | Kubernetes refuses the Pod, such as for a full ResourceQuota or a Pod Security rule; `message` says why. The job stays `Pending` and is retried until it is stopped or deleted. |
 | `PodFailed` | The Pod failed without the container exiting, such as an eviction. |
 | `PodLost` | The Pod was deleted while the job ran. |
@@ -123,6 +124,46 @@ The values are protected as any Kubernetes Secret is: whoever may read Secrets
 or start Pods in the jobs' namespace can get them, and encryption at rest is up
 to the cluster.
 
+## Network access
+
+Nothing can connect to a job. What a job can reach beyond cluster DNS depends on
+the operator's setup, which `GET /v1/capabilities` reports as `jobs.egress`:
+
+| `jobs.egress` | Chart values | A job reaches |
+|---|---|---|
+| `allowlist` | `networkPolicy.enabled` and `egressControl.enabled` | only what its `egress` names |
+| `public` | `networkPolicy.enabled` | that, and the public internet |
+| `open` | neither | anything |
+
+A job names what it needs when it is created:
+
+```json
+"egress": {
+  "allowed_hosts": ["api.example.com", "*.example.org"],
+  "allowed_services": ["hived/hived-keeper:8080"]
+}
+```
+
+- **`allowed_hosts`** are external hosts, reached over HTTP on port 80 and HTTPS
+  on 443 through the [egress proxy](../configuration/egress-control.md). The
+  job's environment gets `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` in both
+  cases, unless it sets them itself. The operator's `systemHosts` are allowed
+  for every job too. Without egress control the list limits nothing.
+- **`allowed_services`** are in-cluster Services, as `namespace/service:port`.
+  The job connects to them directly, with any protocol. The operator lists the
+  Services that jobs may name in `jobs.allowedServices`; any other is refused
+  with `400`. vibeD opens each with a NetworkPolicy for that job alone, to the
+  Pods the Service selects when the job starts. If the Service does not exist
+  yet, the job waits with reason `ServiceMissing`. The Service's own namespace
+  must also let the job in, if it has policies of its own.
+
+:::caution Your network plugin enforces this
+A NetworkPolicy does nothing without a network plugin that supports it, and a
+plugin must isolate a Pod before it starts. Kind's default plugin starts about
+a second late, so a job there can make a connection in that time that should be
+blocked.
+:::
+
 ## Enabling jobs
 
 ```yaml
@@ -131,12 +172,14 @@ jobs:
   allowedImages:               # prefixes; end each with "/"
     - ghcr.io/acme/
   requireDigest: true          # only @sha256: references
+  allowedServices:             # in-cluster Services a job may ask to reach
+    - hived/hived-keeper:8080
   maxActivePerOwner: 20        # jobs of one owner that have not finished
   maxActiveDeadline: 24h       # also the deadline of a job that sets none
   defaultResources: { cpu: 500m, memory: 256Mi }
   maxResources: { cpu: "4", memory: 8Gi }
 networkPolicy:
-  enabled: true                # job Pods: no ingress, sandbox egress
+  enabled: true                # job Pods: no ingress, limited egress
 ```
 
 With `allowedImages` empty, every image is refused. The chart grants the
@@ -153,9 +196,7 @@ kubectl apply -f deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml
 
 ## Limits today
 
-- **Egress.** Job Pods get the sandbox egress: with egress control off, the
-  public internet but nothing inside the cluster. With egress control on,
-  the egress authorizer does not know jobs yet, so they reach nothing
-  outside the cluster.
+- **Egress credentials** (secrets the gateway adds to requests) are for apps
+  only.
 - **Processes.** Kubernetes has no per-Pod process limit: the node's kubelet
   setting (and, under Kata, the guest) bounds it.

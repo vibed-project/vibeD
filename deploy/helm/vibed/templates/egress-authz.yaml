@@ -20,7 +20,7 @@ metadata:
 rules:
   # Resolve a source pod IP -> the owning VibedApp's egress allow-list.
   - apiGroups: ["vibed.dev"]
-    resources: ["vibedapps"]
+    resources: ["vibedapps"{{ if .Values.jobs.enabled }}, "vibedjobs"{{ end }}]
     verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -72,6 +72,9 @@ spec:
           imagePullPolicy: {{ .Values.egressControl.authz.image.pullPolicy | default "IfNotPresent" }}
           args:
             - --namespace={{ .Values.namespaces.apps }}
+            {{- if .Values.jobs.enabled }}
+            - --jobs
+            {{- end }}
             {{- /*
               systemHosts: operator-declared always-allowed hosts (S3 endpoint,
               package mirrors, etc.). When tarball.backend=served the in-cluster

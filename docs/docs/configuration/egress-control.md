@@ -39,6 +39,8 @@ Per app, via the deploy metadata or the MCP tool:
 
 This lands on `VibedApp.spec.egress.allowedHosts`. Matching is case- and port-insensitive; `*.example.com` matches any subdomain (`a.example.com`, `a.b.example.com`) but **not** the apex `example.com`. **Omitting the list = no external egress** (default-deny).
 
+[Jobs](../concepts/jobs.md#network-access) use the same proxy and the same matching, with `egress.allowed_hosts` on `POST /v1/jobs`.
+
 ## Enabling it
 
 Egress control is off by default. Turn it on alongside vibeD's own sandbox NetworkPolicy:

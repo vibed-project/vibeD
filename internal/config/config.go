@@ -47,12 +47,31 @@ type JobsConfig struct {
 	DefaultResources JobResourcesConfig `yaml:"defaultResources"`
 	// MaxResources caps a job's CPU and memory.
 	MaxResources JobResourcesConfig `yaml:"maxResources"`
+	// AllowedServices are the in-cluster Services a job may be allowed to reach
+	// (egress.allowed_services), each as "namespace/service:port". Empty
+	// refuses every one. vibed-controller checks the same list again
+	// (--job-allowed-service).
+	AllowedServices []string `yaml:"allowedServices"`
+	// Egress is how job Pods' network access is limited, for
+	// /v1/capabilities: JobEgressAllowlist, JobEgressPublic or JobEgressOpen.
+	// The chart sets it from networkPolicy and egressControl. Empty is open.
+	Egress string `yaml:"egress"`
 	// RuntimeClass is the RuntimeClass vibed-controller runs job Pods with
 	// (--job-runtime-class); /v1/capabilities reports isolation from it.
 	RuntimeClass string `yaml:"runtimeClass"`
 	// MaxLogBytes caps one /v1/jobs/{id}/logs response.
 	MaxLogBytes int64 `yaml:"maxLogBytes"`
 }
+
+// Values of JobsConfig.Egress.
+const (
+	// JobEgressAllowlist: a job reaches only what it declared and was allowed.
+	JobEgressAllowlist = "allowlist"
+	// JobEgressPublic: a job also reaches the public internet.
+	JobEgressPublic = "public"
+	// JobEgressOpen: nothing limits a job's network access.
+	JobEgressOpen = "open"
+)
 
 // JobResourcesConfig is a CPU and memory pair in Kubernetes quantity syntax.
 type JobResourcesConfig struct {

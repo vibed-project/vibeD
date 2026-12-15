@@ -8,10 +8,12 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -450,5 +452,118 @@ func TestAForbiddenPodIsRetried(t *testing.T) {
 	r.Client = working
 	if job, _ = reconcileJob(t, r, "cell-1"); job.Status.PodName != "cell-1" || job.Status.Reason != "" {
 		t.Fatalf("retried: %+v", job.Status)
+	}
+}
+
+const keeperRef = "hived/hived-keeper:8080"
+
+func keeperService(mut ...func(*corev1.Service)) *corev1.Service {
+	svc := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "hived-keeper", Namespace: "hived"},
+		Spec: corev1.ServiceSpec{
+			Selector: map[string]string{"app": "keeper"},
+			Ports: []corev1.ServicePort{
+				{Name: "api", Port: 8080, TargetPort: intstr.FromInt32(9090)},
+				{Name: "admin", Port: 9999, TargetPort: intstr.FromInt32(9999)},
+			},
+		},
+	}
+	for _, m := range mut {
+		m(svc)
+	}
+	return svc
+}
+
+func egressReconciler(t *testing.T, objs ...client.Object) *JobReconciler {
+	job := newJob(func(j *vibedv1.VibedJob) { j.Spec.Egress.AllowedServices = []string{keeperRef} })
+	r := newJobReconciler(t, append(objs, job)...)
+	r.NetworkPolicies = true
+	r.AllowedServices = []string{keeperRef}
+	return r
+}
+
+func TestAllowedServicesGetANetworkPolicy(t *testing.T) {
+	r := egressReconciler(t, keeperService())
+	reconcileJob(t, r, "cell-1")
+	jobPodOf(t, r, "cell-1")
+	np := &networkingv1.NetworkPolicy{}
+	if err := r.Get(context.Background(), types.NamespacedName{Namespace: "vibed-apps", Name: "vjob-job-uid"}, np); err != nil {
+		t.Fatal(err)
+	}
+	if len(np.OwnerReferences) != 1 || np.OwnerReferences[0].Name != "cell-1" || np.Spec.PodSelector.MatchLabels[vibedv1.LabelJob] != "cell-1" {
+		t.Fatalf("policy %+v", np)
+	}
+	if len(np.Spec.PolicyTypes) != 1 || np.Spec.PolicyTypes[0] != networkingv1.PolicyTypeEgress || len(np.Spec.Egress) != 1 {
+		t.Fatalf("spec %+v", np.Spec)
+	}
+	rule := np.Spec.Egress[0]
+	if len(rule.Ports) != 1 || rule.Ports[0].Port.IntValue() != 9090 || len(rule.To) != 1 ||
+		rule.To[0].PodSelector.MatchLabels["app"] != "keeper" || rule.To[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hived" {
+		t.Fatalf("rule %+v", rule)
+	}
+}
+
+func TestAServiceThatCannotBeOpenedKeepsTheJobPending(t *testing.T) {
+	for name, objs := range map[string][]client.Object{
+		"missing":     nil,
+		"no selector": {keeperService(func(s *corev1.Service) { s.Spec.Selector = nil })},
+		"no port":     {keeperService(func(s *corev1.Service) { s.Spec.Ports = s.Spec.Ports[1:] })},
+		"external":    {keeperService(func(s *corev1.Service) { s.Spec.Type = corev1.ServiceTypeExternalName })},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := egressReconciler(t, objs...)
+			job, res := reconcileJob(t, r, "cell-1")
+			if job.Status.Phase != vibedv1.JobPending || job.Status.Reason != vibedv1.JobReasonServiceMissing || res.RequeueAfter <= 0 || job.Status.PodName != "" {
+				t.Fatalf("status %+v %+v", job.Status, res)
+			}
+		})
+	}
+}
+
+func TestTheControllerChecksAllowedServicesToo(t *testing.T) {
+	r := egressReconciler(t, keeperService())
+	r.AllowedServices = nil
+	if job, _ := reconcileJob(t, r, "cell-1"); job.Status.Phase != vibedv1.JobFailed || job.Status.Reason != vibedv1.JobReasonInvalid {
+		t.Fatalf("status %+v", job.Status)
+	}
+}
+
+func TestNoJobPolicyWithoutNetworkPolicies(t *testing.T) {
+	r := egressReconciler(t)
+	r.NetworkPolicies = false
+	reconcileJob(t, r, "cell-1")
+	jobPodOf(t, r, "cell-1")
+	var list networkingv1.NetworkPolicyList
+	if err := r.List(context.Background(), &list); err != nil || len(list.Items) != 0 {
+		t.Fatalf("%d policies, %v", len(list.Items), err)
+	}
+}
+
+func TestProxyEnvAndPodIP(t *testing.T) {
+	r := egressReconciler(t, keeperService())
+	r.HTTPProxy = "http://proxy:3128"
+	job := &vibedv1.VibedJob{}
+	key := types.NamespacedName{Namespace: "vibed-apps", Name: "cell-1"}
+	if err := r.Get(context.Background(), key, job); err != nil {
+		t.Fatal(err)
+	}
+	job.Spec.Env = append(job.Spec.Env, vibedv1.EnvVar{Name: "HTTP_PROXY", Value: "http://mine"})
+	if err := r.Update(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	reconcileJob(t, r, "cell-1")
+	env := map[string][]string{}
+	for _, e := range jobPodOf(t, r, "cell-1").Spec.Containers[0].Env {
+		env[e.Name] = append(env[e.Name], e.Value)
+	}
+	if len(env["HTTP_PROXY"]) != 1 || env["HTTP_PROXY"][0] != "http://mine" || env["HTTPS_PROXY"][0] != "http://proxy:3128" {
+		t.Fatalf("env %v", env)
+	}
+	if !strings.Contains(env["no_proxy"][0], "hived-keeper.hived.svc.cluster.local") {
+		t.Fatalf("no_proxy %v", env["no_proxy"])
+	}
+	setPodStatus(t, r, "cell-1", corev1.PodStatus{Phase: corev1.PodPending, PodIP: "10.0.0.5"})
+	if got, _ := reconcileJob(t, r, "cell-1"); got.Status.PodIP != "10.0.0.5" {
+		t.Fatalf("status %+v", got.Status)
 	}
 }
