@@ -279,7 +279,8 @@ Create a job. JSON body:
 | `image` | yes | OCI image reference. Must start with a prefix in `jobs.allowedImages`, and be pinned by `@sha256:` when `jobs.requireDigest` is set. |
 | `command` | no | Replaces the image's entrypoint. |
 | `args` | no | Replaces the image's arguments. |
-| `env` | no | `[{name, value}]`, literal values. |
+| `env` | no | `[{name, value}]`, literal values, stored in the job's spec. |
+| `secret_env` | no | `[{name, value}]` for secret values. They are kept in a Kubernetes Secret that is deleted with the job, and are never in the job's spec or a response. See [Secrets](../concepts/jobs.md#secrets). |
 | `labels` | no | Labels for the job and its Pod. Keys under `vibed.dev/`, `agents.x-k8s.io/` and `kubernetes.io/` are refused. |
 | `resources` | no | `{cpu, memory}`, Kubernetes quantities; requests equal limits. Defaults and maximums from `jobs.defaultResources` and `jobs.maxResources`. |
 | `active_deadline` | no | Longest the job may run, as a Go duration. At most `jobs.maxActiveDeadline`, which is also the default. |
@@ -330,7 +331,7 @@ feature:
 ```json
 {
   "version": "0.9.0",
-  "features": ["jobs", "jobs.exit-code", "jobs.labels", "jobs.logs-after-exit", "jobs.stop"],
+  "features": ["jobs", "jobs.exit-code", "jobs.labels", "jobs.logs-after-exit", "jobs.secret-env", "jobs.stop"],
   "jobs": {"enabled": true, "isolation": "vm", "runtime_class": "kata-qemu",
            "require_digest": true, "max_active_deadline": "24h0m0s"}
 }

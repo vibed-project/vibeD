@@ -86,6 +86,18 @@ container that can never start (a container config error, such as an image
 that runs as root) fails the job and its Pod is deleted; image pull errors
 leave it pending, since they can pass.
 
+**Secrets.** `secret_env` values never enter the job's spec, which lists only
+their names. The API server creates the job, then an immutable Secret named
+after the job's UID and owned by the job, and the Pod refers to it. The API
+server may create Secrets and not read them, so it cannot leak one it did not
+just receive. If it fails between the two writes, repeating the create stores
+the Secret; the controller fails a job whose Secret has not come after two
+minutes. Considered and not done: a hash of the values in the spec, to detect a
+changed value on a repeated create (it would let a reader of the spec guess
+weak secrets offline), and references to existing Secrets or a secret store (a
+client would need write access to it, and vibeD a policy for who may refer to
+what).
+
 **API.** `/v1/jobs` creates (by client-chosen name: the same spec again
 returns the job, a different one is a conflict), lists by label selector,
 gets, stops, deletes and streams logs. `/v1/capabilities` tells a client
@@ -108,4 +120,6 @@ limits. The authorizer seam gets `job.get`, `job.create`, `job.stop` and
   bounded only by the node's kubelet setting (and, under Kata, the guest).
 - With egress control on, the egress authorizer does not know jobs yet, so
   a job reaches nothing outside the cluster. Allowing hosts and in-cluster
-  services for jobs, and passing secrets by reference, are follow-ups.
+  services for jobs is a follow-up.
+- Repeating a create with other secret values returns the job with its first
+  ones. vibeD does not detect the difference, because it cannot read them.

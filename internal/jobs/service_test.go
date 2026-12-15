@@ -2,15 +2,20 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/vibed-project/vibeD/internal/authz"
 	"github.com/vibed-project/vibeD/internal/config"
@@ -40,7 +45,17 @@ func newService(t *testing.T, mut ...func(*config.JobsConfig)) *Service {
 	if err := vibedv1.AddToScheme(sch); err != nil {
 		t.Fatal(err)
 	}
-	s.Client = fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(&vibedv1.VibedJob{}).Build()
+	if err := corev1.AddToScheme(sch); err != nil {
+		t.Fatal(err)
+	}
+	s.Client = fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(&vibedv1.VibedJob{}).
+		WithInterceptorFuncs(interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			// The fake client sets no UID; a job's Secret is named after it.
+			if _, ok := obj.(*vibedv1.VibedJob); ok {
+				obj.SetUID(types.UID("uid-" + obj.GetName()))
+			}
+			return c.Create(ctx, obj, opts...)
+		}}).Build()
 	s.Namespace = "vibed-apps"
 	return s
 }
@@ -112,17 +127,20 @@ func TestCreateRefuses(t *testing.T) {
 		"image prefix trick": {mut: func(r *CreateRequest) {
 			r.Image = "ghcr.io/vibed-projectx/y"
 		}},
-		"no allowlist":      {cfg: func(c *config.JobsConfig) { c.AllowedImages = nil }},
-		"digest required":   {mut: func(r *CreateRequest) { r.Image = "ghcr.io/vibed-project/x:latest" }, cfg: func(c *config.JobsConfig) { c.RequireDigest = true }},
-		"env name":          {mut: func(r *CreateRequest) { r.Env = []vibedv1.EnvVar{{Name: "1A"}} }},
-		"env twice":         {mut: func(r *CreateRequest) { r.Env = []vibedv1.EnvVar{{Name: "A"}, {Name: "A"}} }},
-		"too much cpu":      {mut: func(r *CreateRequest) { r.Resources.CPU = "64" }},
-		"bad memory":        {mut: func(r *CreateRequest) { r.Resources.Memory = "lots" }},
-		"deadline over max": {mut: func(r *CreateRequest) { r.ActiveDeadline = "2h" }},
-		"deadline garbage":  {mut: func(r *CreateRequest) { r.ActiveDeadline = "soon" }},
-		"grace over max":    {mut: func(r *CreateRequest) { r.StopGracePeriod = "10m" }},
-		"reserved label":    {mut: func(r *CreateRequest) { r.Labels = map[string]string{"vibed.dev/owner": "bob"} }},
-		"bad label value":   {mut: func(r *CreateRequest) { r.Labels = map[string]string{"x": "a b"} }},
+		"no allowlist":         {cfg: func(c *config.JobsConfig) { c.AllowedImages = nil }},
+		"digest required":      {mut: func(r *CreateRequest) { r.Image = "ghcr.io/vibed-project/x:latest" }, cfg: func(c *config.JobsConfig) { c.RequireDigest = true }},
+		"env name":             {mut: func(r *CreateRequest) { r.Env = []vibedv1.EnvVar{{Name: "1A"}} }},
+		"env twice":            {mut: func(r *CreateRequest) { r.Env = []vibedv1.EnvVar{{Name: "A"}, {Name: "A"}} }},
+		"secret env name":      {mut: func(r *CreateRequest) { r.SecretEnv = []vibedv1.EnvVar{{Name: "a b", Value: "x"}} }},
+		"secret env and env":   {mut: func(r *CreateRequest) { r.SecretEnv = []vibedv1.EnvVar{{Name: "HIVED_RUN", Value: "x"}} }},
+		"secret env, no value": {mut: func(r *CreateRequest) { r.SecretEnv = []vibedv1.EnvVar{{Name: "TOKEN"}} }},
+		"too much cpu":         {mut: func(r *CreateRequest) { r.Resources.CPU = "64" }},
+		"bad memory":           {mut: func(r *CreateRequest) { r.Resources.Memory = "lots" }},
+		"deadline over max":    {mut: func(r *CreateRequest) { r.ActiveDeadline = "2h" }},
+		"deadline garbage":     {mut: func(r *CreateRequest) { r.ActiveDeadline = "soon" }},
+		"grace over max":       {mut: func(r *CreateRequest) { r.StopGracePeriod = "10m" }},
+		"reserved label":       {mut: func(r *CreateRequest) { r.Labels = map[string]string{"vibed.dev/owner": "bob"} }},
+		"bad label value":      {mut: func(r *CreateRequest) { r.Labels = map[string]string{"x": "a b"} }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var cfgs []func(*config.JobsConfig)
@@ -279,5 +297,85 @@ func TestNewChecksTheConfig(t *testing.T) {
 		if _, err := New(cfg); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
+	}
+}
+
+const tokenValue = "s3cr3t-token"
+
+func withToken(value string) CreateRequest {
+	r := drone("cell-1")
+	r.SecretEnv = []vibedv1.EnvVar{{Name: "TOKEN", Value: value}}
+	return r
+}
+
+func jobSecret(t *testing.T, s *Service) *corev1.Secret {
+	t.Helper()
+	got := &corev1.Secret{}
+	if err := s.Client.Get(context.Background(), types.NamespacedName{Namespace: "vibed-apps", Name: "vjob-uid-cell-1"}, got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestSecretEnvGoesIntoASecretOwnedByTheJob(t *testing.T) {
+	s := newService(t)
+	ctx := context.Background()
+	job, _, err := s.Create(ctx, "alice", withToken(tokenValue))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(job.Spec.SecretEnv) != 1 || job.Spec.SecretEnv[0] != "TOKEN" {
+		t.Fatalf("spec.secretEnv %v", job.Spec.SecretEnv)
+	}
+	raw, err := json.Marshal(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), tokenValue) {
+		t.Fatalf("the job holds the value: %s", raw)
+	}
+	sec := jobSecret(t, s)
+	if string(sec.Data["TOKEN"]) != tokenValue || sec.Immutable == nil || !*sec.Immutable {
+		t.Fatalf("secret %+v", sec)
+	}
+	if o := sec.OwnerReferences; len(o) != 1 || o[0].UID != job.UID || o[0].Kind != "VibedJob" {
+		t.Fatalf("owner %+v", o)
+	}
+
+	// Again with another value: the same job, which keeps its first value.
+	if _, created, err := s.Create(ctx, "alice", withToken("other")); err != nil || created {
+		t.Fatalf("again: %v %v", created, err)
+	}
+	if string(jobSecret(t, s).Data["TOKEN"]) != tokenValue {
+		t.Fatal("the value changed")
+	}
+	// Without the secret it is another job.
+	if _, _, err := s.Create(ctx, "alice", drone("cell-1")); !errors.Is(err, ErrConflict) {
+		t.Fatalf("without secret_env: %v", err)
+	}
+}
+
+func TestCreatingAgainStoresASecretThatFailed(t *testing.T) {
+	s := newService(t)
+	ctx := context.Background()
+	working := s.Client
+	s.Client = interceptor.NewClient(working.(client.WithWatch), interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, ok := obj.(*corev1.Secret); ok {
+				return apierrors.NewServiceUnavailable("down")
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+	})
+	_, _, err := s.Create(ctx, "alice", withToken(tokenValue))
+	if err == nil || strings.Contains(err.Error(), tokenValue) {
+		t.Fatalf("first create: %v", err)
+	}
+	s.Client = working
+	if _, created, err := s.Create(ctx, "alice", withToken(tokenValue)); err != nil || created {
+		t.Fatalf("again: %v %v", created, err)
+	}
+	if string(jobSecret(t, s).Data["TOKEN"]) != tokenValue {
+		t.Fatal("no value")
 	}
 }

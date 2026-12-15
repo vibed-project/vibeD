@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
@@ -377,5 +379,76 @@ func TestReservedLabel(t *testing.T) {
 	}
 	if !strings.HasPrefix(vibedv1.LabelJob, "vibed.dev/") {
 		t.Fatal("the job label must be reserved")
+	}
+}
+
+func TestSecretEnvIsReferencedFromTheJobsSecret(t *testing.T) {
+	r := newJobReconciler(t, newJob(func(j *vibedv1.VibedJob) { j.Spec.SecretEnv = []string{"TOKEN"} }))
+	reconcileJob(t, r, "cell-1")
+	env := jobPodOf(t, r, "cell-1").Spec.Containers[0].Env
+	if len(env) != 2 || env[1].Name != "TOKEN" || env[1].Value != "" || env[1].ValueFrom == nil {
+		t.Fatalf("env %+v", env)
+	}
+	if ref := env[1].ValueFrom.SecretKeyRef; ref == nil || ref.Name != "vjob-job-uid" || ref.Key != "TOKEN" {
+		t.Fatalf("ref %+v", ref)
+	}
+}
+
+func TestAMissingSecretIsWaitedForThenFailsTheJob(t *testing.T) {
+	waiting := func(message string) corev1.PodStatus {
+		return corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+			Name:  vibedv1.JobContainerName,
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CreateContainerConfigError", Message: message}},
+		}}}
+	}
+	setup := func(t *testing.T, message string) *JobReconciler {
+		r := newJobReconciler(t, newJob(func(j *vibedv1.VibedJob) { j.Spec.SecretEnv = []string{"TOKEN"} }))
+		reconcileJob(t, r, "cell-1")
+		pod := jobPodOf(t, r, "cell-1")
+		pod.CreationTimestamp = metav1.NewTime(jobClock)
+		if err := r.Update(context.Background(), pod); err != nil {
+			t.Fatal(err)
+		}
+		setPodStatus(t, r, "cell-1", waiting(message))
+		return r
+	}
+	podGone := func(r *JobReconciler) bool {
+		return apierrors.IsNotFound(r.Get(context.Background(), types.NamespacedName{Namespace: "vibed-apps", Name: "cell-1"}, &corev1.Pod{}))
+	}
+
+	r := setup(t, `secret "vjob-job-uid" not found`)
+	job, res := reconcileJob(t, r, "cell-1")
+	if job.Status.Phase != vibedv1.JobPending || job.Status.Reason != vibedv1.JobReasonSecretMissing || res.RequeueAfter <= 0 || podGone(r) {
+		t.Fatalf("at first: %+v %+v", job.Status, res)
+	}
+	r.Now = func() time.Time { return jobClock.Add(jobSecretWait) }
+	job, _ = reconcileJob(t, r, "cell-1")
+	if job.Status.Phase != vibedv1.JobFailed || job.Status.Reason != vibedv1.JobReasonSecretMissing || !podGone(r) {
+		t.Fatalf("after the wait: %+v", job.Status)
+	}
+
+	// Another config error is still permanent at once.
+	r = setup(t, "image will run as root")
+	job, _ = reconcileJob(t, r, "cell-1")
+	if job.Status.Phase != vibedv1.JobFailed || job.Status.Reason != vibedv1.JobReasonInvalid {
+		t.Fatalf("root image: %+v", job.Status)
+	}
+}
+
+func TestAForbiddenPodIsRetried(t *testing.T) {
+	r := newJobReconciler(t, newJob())
+	working := r.Client
+	r.Client = interceptor.NewClient(working.(client.WithWatch), interceptor.Funcs{
+		Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error {
+			return apierrors.NewForbidden(corev1.Resource("pods"), "cell-1", errors.New("exceeded quota"))
+		},
+	})
+	job, res := reconcileJob(t, r, "cell-1")
+	if job.Status.Phase != vibedv1.JobPending || job.Status.Reason != vibedv1.JobReasonPodRefused || res.RequeueAfter <= 0 {
+		t.Fatalf("refused: %+v %+v", job.Status, res)
+	}
+	r.Client = working
+	if job, _ = reconcileJob(t, r, "cell-1"); job.Status.PodName != "cell-1" || job.Status.Reason != "" {
+		t.Fatalf("retried: %+v", job.Status)
 	}
 }

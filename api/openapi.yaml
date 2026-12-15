@@ -806,6 +806,13 @@ components:
         cpu:    { type: string, description: 'Kubernetes quantity, such as "500m".' }
         memory: { type: string, description: 'Kubernetes quantity, such as "256Mi".' }
 
+    JobSecretEnvVar:
+      type: object
+      required: [name, value]
+      properties:
+        name:  { type: string }
+        value: { type: string, writeOnly: true, minLength: 1 }
+
     JobCreate:
       type: object
       required: [name, image]
@@ -828,6 +835,14 @@ components:
         env:
           type: array
           items: { $ref: '#/components/schemas/EnvVar' }
+        secret_env:
+          type: array
+          items: { $ref: '#/components/schemas/JobSecretEnvVar' }
+          description: >-
+            Environment variables whose values are secret. They are kept in a
+            Kubernetes Secret deleted with the job, never in the job itself,
+            and no response returns them. Creating the same job again does not
+            compare or change them.
         labels:
           type: object
           additionalProperties: { type: string }
@@ -885,7 +900,7 @@ components:
           description: >-
             Names of the optional features this installation serves. "jobs"
             when /v1/jobs is enabled; "jobs.labels", "jobs.stop",
-            "jobs.logs-after-exit" and "jobs.exit-code" with it.
+            "jobs.logs-after-exit", "jobs.secret-env" and "jobs.exit-code" with it.
         jobs:
           type: object
           properties:

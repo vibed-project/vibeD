@@ -103,11 +103,14 @@ func (s *Service) Config() config.JobsConfig { return s.cfg }
 
 // CreateRequest is one job to create.
 type CreateRequest struct {
-	Name            string
-	Image           string
-	Command         []string
-	Args            []string
-	Env             []vibedv1.EnvVar
+	Name    string
+	Image   string
+	Command []string
+	Args    []string
+	Env     []vibedv1.EnvVar
+	// SecretEnv are environment variables whose values go into a Secret owned
+	// by the job. They never reach the job's spec, an error or the audit log.
+	SecretEnv       []vibedv1.EnvVar
 	Labels          map[string]string
 	Resources       vibedv1.JobResources
 	ActiveDeadline  string
@@ -126,7 +129,7 @@ func (s *Service) spec(owner string, req CreateRequest) (vibedv1.VibedJobSpec, e
 	if err := s.checkImage(req.Image); err != nil {
 		return vibedv1.VibedJobSpec{}, err
 	}
-	if len(req.Command) > 64 || len(req.Args) > 256 || len(req.Env) > 128 {
+	if len(req.Command) > 64 || len(req.Args) > 256 || len(req.Env)+len(req.SecretEnv) > 128 {
 		return vibedv1.VibedJobSpec{}, invalid("too many command, args or env entries")
 	}
 	seen := map[string]bool{}
@@ -138,6 +141,20 @@ func (s *Service) spec(owner string, req CreateRequest) (vibedv1.VibedJobSpec, e
 			return vibedv1.VibedJobSpec{}, invalid("env %q is set twice", e.Name)
 		}
 		seen[e.Name] = true
+	}
+	var secretEnv []string
+	for _, e := range req.SecretEnv {
+		if !envName.MatchString(e.Name) {
+			return vibedv1.VibedJobSpec{}, invalid("secret_env name %q", e.Name)
+		}
+		if seen[e.Name] {
+			return vibedv1.VibedJobSpec{}, invalid("env %q is set twice", e.Name)
+		}
+		if e.Value == "" {
+			return vibedv1.VibedJobSpec{}, invalid("secret_env %q has no value", e.Name)
+		}
+		seen[e.Name] = true
+		secretEnv = append(secretEnv, e.Name)
 	}
 	res := req.Resources
 	if res.CPU == "" {
@@ -173,6 +190,7 @@ func (s *Service) spec(owner string, req CreateRequest) (vibedv1.VibedJobSpec, e
 		Command:         req.Command,
 		Args:            req.Args,
 		Env:             req.Env,
+		SecretEnv:       secretEnv,
 		Resources:       res,
 		ActiveDeadline:  deadline,
 		StopGracePeriod: req.StopGracePeriod,
@@ -235,6 +253,9 @@ func checkLabels(in map[string]string) error {
 // Create creates the job, or returns the existing one when a job of that name
 // exists with the same spec and labels (created is then false). A job of
 // that name with anything different is ErrConflict.
+//
+// The values of SecretEnv are not compared, because they cannot be read back:
+// an existing job keeps the values it was created with.
 func (s *Service) Create(ctx context.Context, owner string, req CreateRequest) (job *vibedv1.VibedJob, created bool, err error) {
 	t, err := s.tenant(ctx)
 	if err != nil {
@@ -265,7 +286,7 @@ func (s *Service) Create(ctx context.Context, owner string, req CreateRequest) (
 		Spec:       spec,
 	}
 	if existing, err := s.existing(ctx, t.Namespace, req.Name, want); existing != nil || err != nil {
-		return existing, false, err
+		return s.reuse(ctx, existing, req.SecretEnv, err)
 	}
 	active, err := s.countActive(ctx, t.Namespace, owner)
 	if err != nil {
@@ -279,16 +300,66 @@ func (s *Service) Create(ctx context.Context, owner string, req CreateRequest) (
 		if apierrors.IsAlreadyExists(err) {
 			// Created concurrently: the same rule applies.
 			if existing, err := s.existing(ctx, t.Namespace, req.Name, want); existing != nil || err != nil {
-				return existing, false, err
+				return s.reuse(ctx, existing, req.SecretEnv, err)
 			}
 		}
 		_ = s.record(ctx, "job.create", req.Name, "error", err.Error())
 		return nil, false, fmt.Errorf("create VibedJob: %w", err)
 	}
+	if err := s.storeSecretEnv(ctx, want, req.SecretEnv); err != nil {
+		_ = s.record(ctx, "job.create", req.Name, "error", err.Error())
+		return nil, false, err
+	}
 	if err := s.record(ctx, "job.create", req.Name, "ok", spec.Image); err != nil {
 		return nil, false, fmt.Errorf("created, but the audit failed: %w", err)
 	}
 	return want, true, nil
+}
+
+// reuse returns an existing job to a repeated create. The first create may
+// have failed between the job and its Secret, so an unfinished job gets its
+// Secret now if it has none.
+func (s *Service) reuse(ctx context.Context, job *vibedv1.VibedJob, secretEnv []vibedv1.EnvVar, err error) (*vibedv1.VibedJob, bool, error) {
+	if err != nil {
+		return nil, false, err
+	}
+	if !job.Status.Finished() {
+		if err := s.storeSecretEnv(ctx, job, secretEnv); err != nil {
+			return nil, false, err
+		}
+	}
+	return job, false, nil
+}
+
+// storeSecretEnv creates the Secret with the job's secret values, owned by
+// the job so that it is deleted with it. A Secret that exists is left as it
+// is. This only ever creates: the API server may not read Secrets.
+func (s *Service) storeSecretEnv(ctx context.Context, job *vibedv1.VibedJob, env []vibedv1.EnvVar) error {
+	if len(env) == 0 {
+		return nil
+	}
+	data := make(map[string][]byte, len(env))
+	for _, e := range env {
+		data[e.Name] = []byte(e.Value)
+	}
+	immutable := true
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      vibedv1.JobSecretName(job),
+			Namespace: job.Namespace,
+			Labels:    map[string]string{vibedv1.LabelJob: job.Name},
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: vibedv1.GroupVersion.String(), Kind: "VibedJob", Name: job.Name, UID: job.UID,
+			}},
+		},
+		Type:      corev1.SecretTypeOpaque,
+		Immutable: &immutable,
+		Data:      data,
+	}
+	if err := s.Client.Create(ctx, secret); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("store the job's secret_env (creating the job again retries): %w", err)
+	}
+	return nil
 }
 
 // existing returns the stored job of that name when it matches want, nil
@@ -320,6 +391,9 @@ func normalize(s vibedv1.VibedJobSpec) vibedv1.VibedJobSpec {
 	}
 	if len(s.Env) == 0 {
 		s.Env = nil
+	}
+	if len(s.SecretEnv) == 0 {
+		s.SecretEnv = nil
 	}
 	return s
 }
