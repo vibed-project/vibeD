@@ -310,6 +310,11 @@ func (in *VibedJobSpec) DeepCopyInto(out *VibedJobSpec) {
 		*out = make([]EnvVar, len(*in))
 		copy(*out, *in)
 	}
+	if in.SecretEnv != nil {
+		in, out := &in.SecretEnv, &out.SecretEnv
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	out.Resources = in.Resources
 }
 

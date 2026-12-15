@@ -53,6 +53,8 @@ and an image pull the first time on a node.
 | `Stopped` | Stopped on request. |
 | `DeadlineExceeded` | Ran past its active deadline. |
 | `Invalid` | Could not be started as specified, such as an image that runs as root. |
+| `SecretMissing` | The Secret with the job's `secret_env` is not there. The job waits two minutes for it, then fails. |
+| `PodRefused` | Kubernetes refuses the Pod, such as for a full ResourceQuota or a Pod Security rule; `message` says why. The job stays `Pending` and is retried until it is stopped or deleted. |
 | `PodFailed` | The Pod failed without the container exiting, such as an eviction. |
 | `PodLost` | The Pod was deleted while the job ran. |
 
@@ -96,6 +98,31 @@ curl -sS "$VIBED/v1/jobs?selector=acme.dev/batch%3Dnovember" -H "Authorization: 
 whether they run in a microVM (`isolation: vm`) or under the cluster default
 (`none`), so a client can refuse to rely on them when they are missing.
 
+## Secrets
+
+Values in `env` are stored in the job's spec, where anyone who can read
+`VibedJob`s sees them. Pass secret values in `secret_env` instead:
+
+```json
+"secret_env": [{"name": "API_TOKEN", "value": "…"}]
+```
+
+- vibeD puts the values in a Kubernetes Secret named `vjob-<job UID>` in the
+  job's namespace. The job's spec lists only the names, and the container gets
+  the values as environment variables.
+- No response returns a value. vibeD's API server may create Secrets in the
+  namespaces jobs run in, but not read them.
+- The Secret cannot be changed, and is deleted with the job.
+- Creating the same job again does not compare the values, since vibeD cannot
+  read them: the job keeps the ones it was created with. To use new values,
+  delete the job or pick another name.
+- If a create fails while storing the values, the job exists without them.
+  Sending the same request again stores them.
+
+The values are protected as any Kubernetes Secret is: whoever may read Secrets
+or start Pods in the jobs' namespace can get them, and encryption at rest is up
+to the cluster.
+
 ## Enabling jobs
 
 ```yaml
@@ -113,7 +140,8 @@ networkPolicy:
 ```
 
 With `allowedImages` empty, every image is refused. The chart grants the
-controller Pod creation only in `namespaces.apps` and `jobs.extraNamespaces`.
+controller Pod creation, and the API server Secret creation, only in
+`namespaces.apps` and `jobs.extraNamespaces`.
 
 **Upgrading.** Helm installs CRDs only on the first install. On an install
 that predates jobs, apply the CRD once before enabling them; the controller
@@ -129,7 +157,5 @@ kubectl apply -f deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml
   public internet but nothing inside the cluster. With egress control on,
   the egress authorizer does not know jobs yet, so they reach nothing
   outside the cluster.
-- **Secrets** can only be passed as literal environment values, which are
-  stored in the job's spec.
 - **Processes.** Kubernetes has no per-Pod process limit: the node's kubelet
   setting (and, under Kata, the guest) bounds it.

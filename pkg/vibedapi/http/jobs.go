@@ -82,6 +82,15 @@ func (s *Server) CreateJob(w http.ResponseWriter, r *http.Request) {
 			req.Env = append(req.Env, vibedv1.EnvVar{Name: e.Name, Value: v})
 		}
 	}
+	if body.SecretEnv != nil {
+		for _, e := range *body.SecretEnv {
+			v := ""
+			if e.Value != nil {
+				v = *e.Value
+			}
+			req.SecretEnv = append(req.SecretEnv, vibedv1.EnvVar{Name: e.Name, Value: v})
+		}
+	}
 	if body.Labels != nil {
 		req.Labels = *body.Labels
 	}
@@ -264,7 +273,7 @@ func (s *Server) GetCapabilities(w http.ResponseWriter, r *http.Request) {
 		RuntimeClass      *string                    `json:"runtime_class,omitempty"`
 	}{Enabled: &enabled}
 	if enabled {
-		out.Features = append(out.Features, "jobs", "jobs.exit-code", "jobs.labels", "jobs.logs-after-exit", "jobs.stop")
+		out.Features = append(out.Features, "jobs", "jobs.exit-code", "jobs.labels", "jobs.logs-after-exit", "jobs.secret-env", "jobs.stop")
 		cfg := s.Jobs.Config()
 		iso := CapabilitiesJobsIsolation("none")
 		if cfg.RuntimeClass != "" {

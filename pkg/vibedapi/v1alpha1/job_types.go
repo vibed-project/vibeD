@@ -38,9 +38,18 @@ const (
 	JobReasonInvalid       = "Invalid"
 	JobReasonPodFailed     = "PodFailed"
 	JobReasonPodLost       = "PodLost"
+	JobReasonPodRefused    = "PodRefused"
 	JobReasonImagePull     = "ImagePullFailed"
 	JobReasonUnschedulable = "Unschedulable"
+	// JobReasonSecretMissing: the Secret with the values of spec.secretEnv
+	// does not exist, or lacks one of them.
+	JobReasonSecretMissing = "SecretMissing"
 )
+
+// JobSecretName names the Secret that holds the values of a job's secretEnv.
+// It comes from the job's UID, so a Secret left by an earlier job of the same
+// name is never used.
+func JobSecretName(job *VibedJob) string { return "vjob-" + string(job.UID) }
 
 // JobContainerName is the name of the one container in a job's Pod.
 const JobContainerName = "job"
@@ -97,6 +106,12 @@ type VibedJobSpec struct {
 	//
 	// +kubebuilder:validation:MaxItems=128
 	Env []EnvVar `json:"env,omitempty"`
+	// SecretEnv names the environment variables whose values are secret. The
+	// spec holds only the names: the values are in a Secret the API server
+	// creates for the job (JobSecretName), one key per name.
+	//
+	// +kubebuilder:validation:MaxItems=128
+	SecretEnv []string `json:"secretEnv,omitempty"`
 	// Resources limits the container. Empty fields take the operator's
 	// defaults; nothing is ever unlimited.
 	Resources JobResources `json:"resources,omitempty"`

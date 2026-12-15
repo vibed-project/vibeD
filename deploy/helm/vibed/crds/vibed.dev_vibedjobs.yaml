@@ -110,6 +110,15 @@ spec:
                   memory:
                     type: string
                 type: object
+              secretEnv:
+                description: |-
+                  SecretEnv names the environment variables whose values are secret. The
+                  spec holds only the names: the values are in a Secret the API server
+                  creates for the job (JobSecretName), one key per name.
+                items:
+                  type: string
+                maxItems: 128
+                type: array
               stop:
                 description: |-
                   Stop asks the controller to stop the job: SIGTERM, then SIGKILL after
