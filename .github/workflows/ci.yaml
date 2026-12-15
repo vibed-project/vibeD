@@ -231,6 +231,7 @@ jobs:
           - { image: vibed-controller,     dockerfile: cmd/vibed-controller/Dockerfile }
           - { image: vibed-router,         dockerfile: cmd/vibed-router/Dockerfile }
           - { image: vibed-workerd-loader, dockerfile: cmd/vibed-workerd-loader/Dockerfile }
+          - { image: workerd,              dockerfile: deploy/workerd/Dockerfile }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

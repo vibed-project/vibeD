@@ -74,15 +74,13 @@ The deploy path never builds an image. The user's source is a gzipped tarball; `
 
 ## The workerd image
 
-`workerd.enabled` needs an image with the [workerd](https://github.com/cloudflare/workerd) binary. vibeD doesn't publish one, and the default `workerd.image` is only a placeholder. Build your own, for example from the npm package, and set `workerd.image.repository` and `workerd.image.tag`:
+The `workerd` flavor is off by default; turn it on with `workerd.enabled`. Every vibeD release publishes the image it runs, `ghcr.io/vibed-project/workerd`, for amd64 and arm64, signed like the other vibeD images. It contains the unmodified [workerd](https://github.com/cloudflare/workerd) binary from Cloudflare's npm package, at the version pinned in `deploy/workerd/package.json`.
 
-```dockerfile
-FROM node:26-bookworm-slim
-# workerd refuses to start without CA certificates.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
- && npm install -g workerd \
- && cp "$(find / -path '*workerd-linux-*/bin/workerd' -type f 2>/dev/null | head -1)" /usr/local/bin/workerd-bin
-ENTRYPOINT ["/usr/local/bin/workerd-bin"]
+To run another workerd version, change that file, refresh the lockfile, build the image and set `workerd.image.repository` and `workerd.image.tag`:
+
+```bash
+(cd deploy/workerd && npm install --package-lock-only --save-exact workerd@<version>)
+docker build -f deploy/workerd/Dockerfile -t registry.example.com/workerd:<version> .
 ```
 
-The chart passes the arguments (`serve <config> --watch`), so the entrypoint must be the binary itself. Pin the workerd version you tested.
+If you bring your own image instead, its entrypoint must be the workerd binary, because the chart passes `serve <config> --watch` as arguments. It also needs CA certificates and a working directory that user 1000 can read: workerd does not start without them.

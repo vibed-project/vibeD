@@ -21,6 +21,11 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   `--job-node-selector` and `--job-tolerations`; the authorizer seam gains
   `job.get`, `job.create`, `job.stop` and `job.delete`.
 - `GET /v1/capabilities`: which optional features this installation serves.
+- **workerd image**: releases now publish `ghcr.io/vibed-project/workerd`
+  (amd64 and arm64, signed), and the chart uses it at its own version. Before,
+  the default `workerd.image` did not exist and you had to build one. If you
+  set only `workerd.image.repository`, also set `workerd.image.tag`: its
+  default changed from `dev` to the chart's version.
 
 ### Fixed
 
@@ -29,8 +34,7 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   writable `/tmp`, so every deploy failed; the generated config used names
   workerd rejects; workerd exited while a replica had no apps; and the loader
   was unreachable while its pod wasn't Ready, so a replaced pod never got its
-  workers back. The docs now say that you have to build the workerd image
-  yourself: the chart's default is a placeholder.
+  workers back.
 
 ## v0.8.0 — 2026-12-13
 

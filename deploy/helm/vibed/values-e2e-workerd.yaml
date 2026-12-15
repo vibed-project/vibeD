@@ -1,0 +1,13 @@
+# Cluster E2E of the workerd fast lane (job "e2e (workerd)" in
+# .github/workflows/e2e-cluster.yaml), layered on values-kind.yaml. Worker apps
+# need no sandbox, so there are no warm pools. NOT for real use.
+warmPoolsEnabled: false
+
+workerd:
+  enabled: true
+  # Two replicas: the one without an app must stay up as well.
+  replicas: 2
+  image: { repository: localhost/workerd, tag: dev, pullPolicy: Never }
+  loaderImage: { repository: localhost/vibed-workerd-loader, tag: dev, pullPolicy: Never }
+  # Restore the workers of a replaced pod quickly.
+  resyncInterval: 10s

@@ -1,0 +1,9 @@
+{
+  "name": "vibed-workerd-image",
+  "description": "Pins the workerd binary in the workerd image (Dockerfile). Dependabot updates it.",
+  "private": true,
+  "license": "Apache-2.0",
+  "dependencies": {
+    "workerd": "1.20261214.1"
+  }
+}

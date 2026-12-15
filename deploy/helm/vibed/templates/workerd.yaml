@@ -50,7 +50,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: workerd
-          image: "{{ .Values.workerd.image.repository }}:{{ .Values.workerd.image.tag }}"
+          image: "{{ .Values.workerd.image.repository }}:{{ .Values.workerd.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.workerd.image.pullPolicy }}
           args: ["serve", "/var/lib/workerd/config.capnp", "--watch"]
           ports:

@@ -19,6 +19,7 @@ on:
       - 'pkg/**'
       - 'templates/static/**'
       - 'deploy/helm/vibed/**'
+      - 'deploy/workerd/**'
       - 'test/e2e/**'
       - 'Dockerfile'
       - 'go.mod'
@@ -32,6 +33,7 @@ on:
       - 'pkg/**'
       - 'templates/static/**'
       - 'deploy/helm/vibed/**'
+      - 'deploy/workerd/**'
       - 'test/e2e/**'
       - 'Dockerfile'
       - 'go.mod'
@@ -200,6 +202,91 @@ jobs:
           # Warm-pool runner agent logs — the source pull happens here, so
           # InjectFailed / timeout root causes usually land in these.
           kubectl logs -n vibed-apps -l vibed.dev/template --tail=80 --prefix=true || true
+
+  workerd:
+    # The workerd fast lane with the workerd image this repo publishes. Worker
+    # apps need no sandbox, so there are no warm pools; agent-sandbox is
+    # installed because the controller watches its CRDs.
+    name: e2e (workerd)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: vibed-e2e
+          config: testbed/kind-cluster/kind-config.yaml
+
+      - name: Install agent-sandbox
+        run: |
+          base="https://github.com/kubernetes-sigs/agent-sandbox/releases/download/${AGENT_SANDBOX_VERSION}"
+          kubectl apply --server-side -f "${base}/sandbox.yaml"
+          kubectl apply --server-side -f "${base}/extensions.yaml"
+          kubectl wait --for=condition=Established --timeout=90s \
+            crd/sandboxes.agents.x-k8s.io \
+            crd/sandboxtemplates.extensions.agents.x-k8s.io \
+            crd/sandboxclaims.extensions.agents.x-k8s.io \
+            crd/sandboxwarmpools.extensions.agents.x-k8s.io
+          kubectl -n agent-sandbox-system rollout status deploy/agent-sandbox-controller --timeout=180s
+
+      - name: Build images and load them into kind
+        run: |
+          set -euo pipefail
+          builds=(
+            "vibed:Dockerfile"
+            "vibed-controller:cmd/vibed-controller/Dockerfile"
+            "vibed-router:cmd/vibed-router/Dockerfile"
+            "vibed-workerd-loader:cmd/vibed-workerd-loader/Dockerfile"
+            "workerd:deploy/workerd/Dockerfile"
+          )
+          for b in "${builds[@]}"; do
+            name="${b%%:*}"; dockerfile="${b#*:}"
+            echo "::group::build ${name}"
+            docker build -t "localhost/${name}:dev" -f "${dockerfile}" .
+            echo "::endgroup::"
+            kind load docker-image "localhost/${name}:dev" --name "${KIND_CLUSTER}"
+          done
+
+      - name: Install vibeD with the workerd lane
+        run: |
+          helm install vibed deploy/helm/vibed/ \
+            -n vibed-system --create-namespace \
+            -f deploy/helm/vibed/values-kind.yaml \
+            -f deploy/helm/vibed/values-e2e-workerd.yaml \
+            --wait --timeout 5m
+
+      - name: Run the workerd E2E
+        env:
+          VIBED_E2E_URL: http://localhost:18090
+          VIBED_E2E_REQUIRE: "1"
+          VIBED_E2E_WORKERD: "1"
+        run: |
+          set -euo pipefail
+          kubectl port-forward -n vibed-system svc/vibed 18090:8080 >/dev/null 2>&1 &
+          pf=$!
+          trap 'kill $pf 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:18090/healthz >/dev/null && break
+            sleep 2
+          done
+          go test -tags=e2ecluster -count=1 -v -run '^TestClusterWorkerd$' ./test/e2e/
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl get vibedapp -n vibed-apps -o yaml || true
+          kubectl logs -n vibed-system deploy/vibed-controller --tail=120 || true
+          kubectl logs -n vibed-system deploy/vibed --tail=80 || true
+          kubectl logs -n vibed-system deploy/vibed-router --tail=80 || true
+          kubectl logs -n vibed-system -l app.kubernetes.io/component=workerd --all-containers --prefix --tail=80 || true
 
   upgrade:
     # Upgrade path: install the previous release from its published chart and

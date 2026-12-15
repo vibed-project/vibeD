@@ -38,6 +38,14 @@ with a URL. The richer "POST /v1/deploy, curl the URL, p99 < 10s over 100
 deploys" loop belongs in a load harness (`test/load/`) once the runtime images
 are published — see refactor.md §10.3.
 
+## workerd E2E (`workerd_cluster_test.go`, build tag `e2ecluster`)
+
+Runs in the `workerd` job of `.github/workflows/e2e-cluster.yaml`, on a
+cluster without warm pools, installed with `values-e2e-workerd.yaml`. It deploys two
+worker apps, checks their public URLs, redeploys one, and replaces its workerd
+pod. Skips unless `VIBED_E2E_WORKERD=1`. If the cluster's ingress isn't on
+`localhost:80`, set `VIBED_E2E_INGRESS=host:port`.
+
 ## Upgrade E2E (`upgrade_cluster_test.go`, build tag `e2ecluster`)
 
 Runs in the `upgrade` job of `.github/workflows/e2e-cluster.yaml`, in two
