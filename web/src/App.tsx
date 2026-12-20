@@ -269,7 +269,7 @@ function App() {
         // info to build a faithful list entry from.
         const known = artifactsRef.current.some((a) => a.id === event.artifact_id)
         if (event.name && event.phase && known) {
-          const status = phaseToStatus(event.phase)
+          const status = phaseToStatus(event.phase, event.status !== 'unavailable')
           setArtifacts((prev) =>
             prev.map((a) =>
               a.id === event.artifact_id
@@ -278,6 +278,8 @@ function App() {
                     name: event.name ?? a.name,
                     status,
                     url: event.url ?? a.url,
+                    // Only an unavailable app's event carries its cause.
+                    error: status === 'unavailable' ? event.error : status === 'failed' ? a.error : undefined,
                     updated_at: event.timestamp,
                   }
                 : a,

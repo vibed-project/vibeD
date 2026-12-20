@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	vibedv1 "github.com/vibed-project/vibeD/pkg/vibedapi/v1alpha1"
 )
 
@@ -100,5 +102,27 @@ func TestSuspendedAppIsNotRunning(t *testing.T) {
 	st := callTool(t, cs, "get_artifact_status", map[string]any{"artifact_id": "sleepy"})
 	if st["status"] != "suspended" {
 		t.Errorf("get_artifact_status status = %v, want suspended", st["status"])
+	}
+}
+
+// A Ready app whose health checks fail must read as "unavailable", with the
+// cause, in both list and status output.
+func TestUnavailableAppIsNotRunning(t *testing.T) {
+	down := ownedApp("down", localOwner, "https://down.example.com", vibedv1.PhaseReady)
+	down.Status.Conditions = []metav1.Condition{
+		{Type: vibedv1.ConditionReady, Status: metav1.ConditionTrue, Reason: "Running", Message: "user process listening"},
+		{Type: vibedv1.ConditionAvailable, Status: metav1.ConditionFalse, Reason: "LoaderUnreachable", Message: "the workerd runtime does not answer"},
+	}
+	cs := newSession(t, liveService(t, ownedApp("live", localOwner, "https://live.example.com", vibedv1.PhaseReady), down))
+
+	for status, want := range map[string]string{"running": "live", "unavailable": "down"} {
+		out := callTool(t, cs, "list_artifacts", map[string]any{"status": status})
+		if got := strings.Join(listNames(t, out), ","); got != want {
+			t.Errorf("%s filter = %q, want only %q", status, got, want)
+		}
+	}
+	st := callTool(t, cs, "get_artifact_status", map[string]any{"artifact_id": "down"})
+	if st["status"] != "unavailable" || st["error"] != "the workerd runtime does not answer" {
+		t.Errorf("status = %v, error = %v; want unavailable with the cause", st["status"], st["error"])
 	}
 }

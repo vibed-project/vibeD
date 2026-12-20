@@ -12,7 +12,7 @@ import (
 )
 
 type listArtifactsInput struct {
-	Status string `json:"status,omitempty" jsonschema:"Filter by status: pending deploying running suspended failed all (default: all)"`
+	Status string `json:"status,omitempty" jsonschema:"Filter by status: pending deploying running unavailable suspended failed all (default: all)"`
 	Offset int    `json:"offset,omitempty" jsonschema:"Number of matching artifacts to skip (default 0)"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"Max artifacts to return (default 50, max 200)"`
 }
@@ -50,7 +50,7 @@ func registerListTool(server *mcp.Server, deploySvc *deploy.Service) {
 		matching := make([]api.ArtifactSummary, 0, len(apps))
 		for i := range apps {
 			if input.Status != "" && input.Status != "all" &&
-				string(vibedv1.StatusFromPhase(apps[i].Status.Phase)) != input.Status {
+				string(vibedv1.StatusFromApp(&apps[i])) != input.Status {
 				continue
 			}
 			matching = append(matching, appToSummary(&apps[i]))

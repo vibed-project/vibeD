@@ -62,6 +62,7 @@ kubectl get vibedapp <name> -n vibed-apps -o jsonpath='{range .status.conditions
   ```
 
 - **Fast-lane (workerd) app `Ready` but unreachable after the workerd pod was replaced**: the controller checks each `Ready` worker every `workerd.resyncInterval` (default 60s) and redeploys missing ones. If it doesn't recover, check the controller logs for `fast-lane worker check failed` (loader unreachable or rejecting the controller's token).
+- **App shows `unavailable`**: it is deployed, but its runtime isn't serving it. `kubectl get vapp -n vibed-apps` shows the `Available` column, and `kubectl describe vapp <name> -n vibed-apps` the cause. `LoaderUnreachable` means the workerd loader pod for that app is down or rejects the controller: check `kubectl get pods -n vibed-system -l app.kubernetes.io/component=workerd`.
 
 ## App deployed but not in the dashboard
 

@@ -150,6 +150,8 @@ curl -H "Authorization: Bearer $VIBED_TOKEN" \
 
 `items` is the requested page; `total` is the number of apps the caller can see **after** owner/authorization filtering (the full count, not the page size), so a client can tell whether more pages remain. With no `limit`/`offset` the whole list is returned and `total` equals the length of `items`. `phase` is one of `Pending`, `Claiming`, `Starting`, `Ready`, `Suspended`, `Failed` (see [App Lifecycle](../concepts/app-lifecycle.md)). Returns `401` without a token.
 
+`available` says whether a `Ready` app is serving right now. `false` means it is deployed but its runtime is not serving it; `reason` and `message` then carry that cause, and the app recovers without a redeploy. The field is absent when the phase isn't `Ready` or the app's runtime can't report health (see [Availability](../concepts/app-lifecycle.md#availability)).
+
 `reason` and `message` carry the app's Ready condition: a short machine-readable code and a human explanation. On a **failed** app this is often the only diagnosis available: a deploy that fails before a pod exists (no warm pool for the required template, say) produces no logs at all, so `GET /v1/apps/{id}/logs` returns nothing to explain it. Read these before retrying; most such failures are configuration gaps that will fail again identically. Healthy apps carry them too (`Running` / "user process listening"), so treat them as an error only when `phase` is `Failed`.
 
 ### `GET /v1/apps/{id}`

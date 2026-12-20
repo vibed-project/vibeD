@@ -46,6 +46,12 @@ const (
 	// serving traffic, False otherwise.
 	ConditionReady = "Ready"
 
+	// ConditionAvailable says whether a Ready app is serving right now, from
+	// regular health checks. False means deployed but not serving, with the
+	// cause in reason and message. It exists only while the app is Ready and
+	// its runtime backend can report health.
+	ConditionAvailable = "Available"
+
 	// ConditionSourceValid is True when the spec's Source resolves to
 	// exactly one of TarballRef or GitRef.
 	ConditionSourceValid = "SourceValid"
@@ -255,6 +261,7 @@ type VibedAppStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=vapp
 // +kubebuilder:printcolumn:name=Phase,type=string,JSONPath=`.status.phase`
+// +kubebuilder:printcolumn:name=Available,type=string,JSONPath=`.status.conditions[?(@.type=="Available")].status`
 // +kubebuilder:printcolumn:name=URL,type=string,JSONPath=`.status.url`
 // +kubebuilder:printcolumn:name=Runtime,type=string,JSONPath=`.spec.runtime.template`
 // +kubebuilder:printcolumn:name=Age,type=date,JSONPath=`.metadata.creationTimestamp`
