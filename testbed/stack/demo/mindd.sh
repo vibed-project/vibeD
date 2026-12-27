@@ -22,8 +22,8 @@ out="$RESULTS/mindd.tsv"
 record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$out"; }
 
 step "Agent 'researcher' of tenant acme gets a read/write token for kv/scratchpad"
-cmd "mindctl token issue --tenant acme --agent researcher --ns kv/scratchpad --ops get,put --ttl 10m"
-RW=$(token acme researcher kv/scratchpad get,put)
+cmd "mindctl token issue --tenant acme --agent researcher --ns kv/scratchpad --ops kv.get,kv.put --ttl 10m"
+RW=$(token acme researcher kv/scratchpad kv.get,kv.put)
 say "${DIM}${RW:0:48}…${N}"
 
 NOTE="Customer prefers EU-hosted models; summary due Friday."
@@ -40,8 +40,8 @@ ok "$res"
 record "acme/researcher reads kv/scratchpad" "allowed" "$res"
 
 step "A read-only token for agent 'reviewer' cannot write"
-RO=$(token acme reviewer kv/scratchpad get)
-cmd "mindctl kv put scratchpad customer-note \"overwritten\"   # token ops: get"
+RO=$(token acme reviewer kv/scratchpad kv.get)
+cmd "mindctl kv put scratchpad customer-note \"overwritten\"   # token ops: kv.get"
 if res=$(mindctl kv put --token "$RO" scratchpad customer-note overwritten 2>&1); then
   warn "unexpectedly allowed: $res"; record "acme/reviewer (get only) writes" "ALLOWED (unexpected)" "$res"
 else
@@ -49,7 +49,7 @@ else
 fi
 
 step "Another tenant (globex) with full kv access sees nothing of acme's memory"
-OTHER=$(token globex intruder 'kv/*' get,put)
+OTHER=$(token globex intruder 'kv/*' kv.get,kv.put)
 cmd "mindctl kv get scratchpad customer-note   # tenant globex"
 if res=$(mindctl kv get --token "$OTHER" scratchpad customer-note 2>&1); then
   warn "visible across tenants: $res"; record "globex reads acme's key" "VISIBLE (unexpected)" "$res"

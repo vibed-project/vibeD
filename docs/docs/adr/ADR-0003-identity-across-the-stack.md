@@ -4,7 +4,8 @@ sidebar_position: 3
 
 # ADR-0003: Identity and authorization across the stack
 
-- Status: Proposed (2026-12-27)
+- Status: Accepted (2026-12-27). Implemented in vibeD v0.9.0, hiveD v0.5.0,
+  mindD v0.4.0, routeD v0.1.9 and StewarD 0.3.0
 - Scope: vibeD, hiveD, mindD, routeD and StewarD. Each project decides its
   own part in its own ADRs; this one says how the parts fit together.
 - Related: vibeD ADR-0001; hiveD ADR-0002, ADR-0003, ADR-0007; StewarD

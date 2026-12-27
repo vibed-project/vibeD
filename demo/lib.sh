@@ -199,7 +199,7 @@ mindctl() { "$ENGINE" exec vibed-demo-mindd mindctl "$@"; }
 
 mindd_ready() {
   local i token answer
-  token=$(mindd_token demo probe kv/scratchpad get)
+  token=$(mindd_token demo probe kv/scratchpad kv.get)
   for ((i = 0; i < 60; i++)); do
     # "not found" is an answer; anything else means mindD is not there yet.
     answer=$(mindctl kv get --token "$token" scratchpad probe 2>&1 || true)

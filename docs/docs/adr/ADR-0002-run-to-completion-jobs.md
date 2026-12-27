@@ -5,7 +5,7 @@ sidebar_position: 2
 # ADR-0002: Run-to-completion jobs (`VibedJob`)
 
 - Status: Accepted (2026-12-13)
-- Target: the release after v0.8.0
+- Target: v0.9.0
 - Related: hiveD ADR-0003 (the vibeD executor contract), which lists what
   hiveD needs from vibeD to run agent Cells here
 
