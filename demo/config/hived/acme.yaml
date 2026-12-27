@@ -13,6 +13,8 @@ spec:
   description: the user's profile (StewarD)
   endpoint: http://steward:7475/mcp
   riskClass: read
+  # The Keeper sends the key the user issued; the Cell never sees it.
+  credential: { secret: steward-report-writer }
 ---
 apiVersion: hived/v1alpha1
 kind: Tool
