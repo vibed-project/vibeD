@@ -158,6 +158,36 @@ A Keeper token reaches only the jobs API (`/v1/jobs…`) and `GET /v1/capabiliti
 
 `jobs.maxActivePerOwner` counts per hive: raise it to the number of Runs the hive runs at once.
 
+### SPIFFE Workload Identity
+
+On a platform that runs [SPIFFE](https://spiffe.io) (SPIRE or another implementation of the Workload API), the API server can prove who it is with an SVID, and services can call it with theirs. Both parts are optional and off by default; without `auth.spiffe` the server runs exactly as before.
+
+```yaml
+auth:
+  enabled: true
+  mode: "oidc"
+  spiffe:
+    trustDomain: "example.org"
+    workloadAPIAddr: "unix:///spiffe-workload-api/spire-agent.sock"  # default: $SPIFFE_ENDPOINT_SOCKET
+    mtls:
+      addr: ":8443"            # a second listener; the main one is unchanged
+      allowedIDs:
+        - "spiffe://example.org/hived/prod/keeper"
+    jwt:
+      audience: "vibed"        # the aud a JWT-SVID must carry
+      allowed:
+        - id: "spiffe://example.org/ci/deployer"
+          role: user           # or admin
+```
+
+**mTLS listener.** With `mtls.addr`, the API server also serves its API on a second port, presenting its X.509-SVID. It accepts a connection only from a client whose X.509-SVID chains to the trust domain's bundle and names one of `allowedIDs`. Every other client fails the TLS handshake. SVIDs and bundles rotate as the Workload API delivers new ones, without a restart. The SVID says which service is calling, not for whom, so requests on this port still need a bearer token: an API key, an OIDC token, a JWT-SVID, or a Keeper token for a hive. The main listener, its TLS settings, the gateway and the probes stay as they are.
+
+**JWT-SVIDs.** With `jwt.audience`, a bearer token that is a JWT with a SPIFFE ID as its subject is checked as a JWT-SVID, against the trust domain's JWT bundle, for the audience and expiry. Only the SPIFFE IDs under `allowed` are accepted. The SPIFFE ID becomes the caller's user ID (it owns what it deploys, like an API key's name), with the role listed for it. Over the mTLS listener, a JWT-SVID must name the same service as the connection's X.509-SVID. Every other token still goes to `mode`. While JWT-SVIDs are on, a token of another mode whose user ID starts with `spiffe://` is refused.
+
+**Failing closed.** A configured Workload API that doesn't deliver the server's SVID and bundles within 30 seconds of startup stops the server.
+
+**Only the API server.** The chart mounts the Workload API socket into the API server Pod only, through the SPIFFE CSI driver (`auth.spiffe.csiDriver`, default `csi.spiffe.io`). Sandboxes and the workerd loaders never get one: they run user code, which could read an SVID and reuse it ([ADR-0001](../adr/ADR-0001-per-sandbox-agent-auth.md), option 3). They keep their per-pod tokens. The controller and `vibed-router` don't call each other or the API server; they work through the Kubernetes API, so they need no SVID.
+
 ### Custom Modes (Extensible Registry)
 
 Auth modes are a registry, not a fixed enum. The core registers `apikey`, `oauth`, `oidc` and `hived` from `init()`, and an out-of-tree Go module can register additional modes (for example a SAML SP or a bespoke JWT issuer) the same way, without patching the core. Set `auth.mode` to the registered name and vibeD resolves the provider at startup:

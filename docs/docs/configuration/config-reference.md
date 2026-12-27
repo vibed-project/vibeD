@@ -44,6 +44,11 @@ auth:
   # hived:                     # hiveD Keeper tokens, next to mode (see authentication)
   #   audience: "vibed"
   #   hives: [{ name, keys: [hex], keysURL, keysRefresh: 5m }]
+  # spiffe:                    # SPIFFE workload identity (see authentication)
+  #   trustDomain: ""          # empty: off
+  #   workloadAPIAddr: ""      # default $SPIFFE_ENDPOINT_SOCKET
+  #   mtls: { addr: ":8443", allowedIDs: [] }
+  #   jwt:  { audience: "", allowed: [{ id, role }] }
 
 authz:
   pdp:                         # central PDP over AuthZEN; narrows, fails closed

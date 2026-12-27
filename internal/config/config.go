@@ -6,6 +6,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -185,6 +186,54 @@ type AuthConfig struct {
 	// Hived accepts tokens that a hiveD Keeper signed, next to the tokens of
 	// Mode (or alone, with mode "hived"). Off while Hives is empty.
 	Hived HivedAuthConfig `yaml:"hived,omitempty"`
+	// SPIFFE gives the API server a workload identity: an mTLS listener for
+	// services with X.509-SVIDs, and JWT-SVIDs as bearer tokens. Off while
+	// TrustDomain is empty.
+	SPIFFE SPIFFEConfig `yaml:"spiffe,omitempty"`
+}
+
+// SPIFFEConfig configures SPIFFE workload identity (vibeD ADR-0003, A.2).
+// The SVIDs and trust bundles come from the SPIFFE Workload API.
+type SPIFFEConfig struct {
+	// TrustDomain is the trust domain of the API server and of every allowed
+	// peer, such as "example.org".
+	TrustDomain string `yaml:"trustDomain,omitempty"`
+	// WorkloadAPIAddr is the Workload API socket, such as
+	// "unix:///spiffe-workload-api/spire-agent.sock". Empty: the
+	// SPIFFE_ENDPOINT_SOCKET environment variable.
+	WorkloadAPIAddr string `yaml:"workloadAPIAddr,omitempty"`
+	// MTLS is a second listener that serves the API over mTLS with the
+	// server's X.509-SVID to the listed peers only.
+	MTLS SPIFFEMTLSConfig `yaml:"mtls,omitempty"`
+	// JWT accepts JWT-SVIDs as bearer tokens.
+	JWT SPIFFEJWTConfig `yaml:"jwt,omitempty"`
+}
+
+// Enabled reports whether SPIFFE is configured.
+func (s SPIFFEConfig) Enabled() bool { return s.TrustDomain != "" }
+
+// SPIFFEMTLSConfig is the mTLS listener.
+type SPIFFEMTLSConfig struct {
+	// Addr is the listener's address, such as ":8443". Empty: no listener.
+	Addr string `yaml:"addr,omitempty"`
+	// AllowedIDs are the SPIFFE IDs that may connect.
+	AllowedIDs []string `yaml:"allowedIDs,omitempty"`
+}
+
+// SPIFFEJWTConfig accepts JWT-SVIDs.
+type SPIFFEJWTConfig struct {
+	// Audience is the aud a JWT-SVID must carry. Empty: JWT-SVIDs are not
+	// accepted.
+	Audience string `yaml:"audience,omitempty"`
+	// Allowed are the SPIFFE IDs whose JWT-SVIDs are accepted, each with its
+	// role. The SPIFFE ID is the caller's user ID.
+	Allowed []SPIFFEPrincipal `yaml:"allowed,omitempty"`
+}
+
+// SPIFFEPrincipal is a service allowed to authenticate with a JWT-SVID.
+type SPIFFEPrincipal struct {
+	ID   string `yaml:"id"`
+	Role string `yaml:"role,omitempty"` // "user" (default) or "admin"
 }
 
 // HivedAuthConfig trusts the Keepers of the listed hives. Their tokens are
@@ -709,6 +758,9 @@ func validate(cfg *Config) error {
 	if !cfg.Auth.Enabled && cfg.Auth.Hived.Enabled() {
 		return fmt.Errorf("auth.hived needs auth.enabled")
 	}
+	if err := validateSPIFFE(cfg.Auth); err != nil {
+		return err
+	}
 	if err := validatePDP(cfg.Authz.PDP); err != nil {
 		return err
 	}
@@ -731,6 +783,49 @@ func validate(cfg *Config) error {
 		}
 	}
 
+	return nil
+}
+
+// validateSPIFFE checks auth.spiffe. SPIFFE IDs are parsed again, strictly,
+// when the server starts.
+func validateSPIFFE(a AuthConfig) error {
+	s := a.SPIFFE
+	if !s.Enabled() {
+		if s.MTLS.Addr != "" || s.JWT.Audience != "" {
+			return fmt.Errorf("auth.spiffe needs a trustDomain")
+		}
+		return nil
+	}
+	if !a.Enabled {
+		return fmt.Errorf("auth.spiffe needs auth.enabled")
+	}
+	if s.MTLS.Addr == "" && s.JWT.Audience == "" {
+		return fmt.Errorf("auth.spiffe: set mtls.addr, jwt.audience or both")
+	}
+	prefix := "spiffe://" + s.TrustDomain + "/"
+	if s.MTLS.Addr != "" {
+		if len(s.MTLS.AllowedIDs) == 0 {
+			return fmt.Errorf("auth.spiffe.mtls.allowedIDs is empty: no service could connect")
+		}
+		for _, id := range s.MTLS.AllowedIDs {
+			if !strings.HasPrefix(id, prefix) {
+				return fmt.Errorf("auth.spiffe.mtls.allowedIDs: %q is not in trust domain %q", id, s.TrustDomain)
+			}
+		}
+	}
+	if s.JWT.Audience != "" {
+		if len(s.JWT.Allowed) == 0 {
+			return fmt.Errorf("auth.spiffe.jwt.allowed is empty: no JWT-SVID would be accepted")
+		}
+		for _, p := range s.JWT.Allowed {
+			if !strings.HasPrefix(p.ID, prefix) {
+				return fmt.Errorf("auth.spiffe.jwt.allowed: %q is not in trust domain %q", p.ID, s.TrustDomain)
+			}
+			if p.Role != "" && p.Role != "user" && p.Role != "admin" {
+				return fmt.Errorf("auth.spiffe.jwt.allowed[%q].role must be 'user' or 'admin'", p.ID)
+			}
+		}
+	}
 	return nil
 }
 

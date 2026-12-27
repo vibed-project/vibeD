@@ -15,6 +15,12 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   from the token. A run token sees only its Run's jobs, an operator token
   those of its Colony or hive, and a Keeper token can't use anything but the
   jobs API. Keys are configured or read from the Keeper's key set.
+- **SPIFFE workload identity for the API server** (`auth.spiffe`, off by
+  default): an mTLS listener that serves the API with the server's
+  X.509-SVID to the listed SPIFFE IDs only, and JWT-SVIDs as bearer tokens,
+  whose SPIFFE ID becomes the user ID. SVIDs and bundles come from the SPIFFE
+  Workload API and rotate without a restart. The chart mounts the socket into
+  the API server only, through the SPIFFE CSI driver: sandboxes get no SVID.
 - **A central PDP for access decisions** (`authz.pdp`, off by default): vibeD
   asks a policy decision point through the OpenID AuthZEN Authorization API
   about the app.* and job.* actions, lists in one batch evaluation. The PDP
