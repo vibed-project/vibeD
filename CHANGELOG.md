@@ -6,7 +6,31 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
-### Added
+## v0.9.0 — 2026-12-27
+
+vibeD now notices when an app it reported as running stops serving: a `Ready`
+app whose runtime went down shows `unavailable` with the cause, and recovers
+on its own. The workerd fast lane for worker apps (`worker.js`) works for the
+first time on a Helm install, with a published, signed workerd image and a
+cluster test in CI. Jobs (`VibedJob`) run a container image to completion,
+with secret environment values and egress to named hosts and services. A
+stack demo runs one agent through vibeD, routeD, mindD, hiveD and StewarD.
+
+### Upgrading from v0.8
+
+1. **New status value `unavailable`.** Health checks are on by default.
+   Clients that match an exact list of status values (MCP tools,
+   `artifact.status_changed` events) should add it, and treat it as
+   temporary: redeploying doesn't help. Turn the checks off with
+   `controller.appHealth.enabled: false`.
+2. **workerd image tag.** `workerd.image.tag` now defaults to the chart's
+   version instead of `dev`. If you set only `workerd.image.repository`, also
+   set the tag.
+3. **Jobs, only if you turn them on** (`jobs.enabled`): Helm doesn't upgrade
+   CRDs, so apply `deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml` before
+   the upgrade.
+
+### New
 
 - **App health checks**: vibeD keeps checking apps after they are `Ready` and
   reports one that stopped serving as `unavailable`, with the cause, instead
@@ -62,15 +86,11 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   was unreachable while its pod wasn't Ready, so a replaced pod never got its
   workers back.
 
-### Fixed
+### Dependencies
 
-- **workerd fast lane works with a real workerd.** Four defects kept worker
-  apps (`worker.js`) from ever serving on a Helm install: the loader had no
-  writable `/tmp`, so every deploy failed; the generated config used names
-  workerd rejects; workerd exited while a replica had no apps; and the loader
-  was unreachable while its pod wasn't Ready, so a replaced pod never got its
-  workers back. The docs now say that you have to build the workerd image
-  yourself: the chart's default is a placeholder.
+- Go modules, npm packages, GitHub Actions and base images updated (#232,
+  #233, #236-#243, #245). The Kubernetes client libraries stay on 0.37 until
+  controller-runtime supports 0.38.
 
 ## v0.8.0 — 2026-12-13
 
