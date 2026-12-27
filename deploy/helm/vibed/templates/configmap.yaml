@@ -37,6 +37,16 @@ data:
           - {{ . | quote }}
         {{- end }}
       {{- end }}
+      {{- with .Values.auth.hived }}
+      {{- if .hives }}
+      hived:
+        {{- if .audience }}
+        audience: {{ .audience | quote }}
+        {{- end }}
+        hives:
+          {{- toYaml .hives | nindent 10 }}
+      {{- end }}
+      {{- end }}
       {{- if .Values.auth.tls.enabled }}
       tls:
         enabled: true

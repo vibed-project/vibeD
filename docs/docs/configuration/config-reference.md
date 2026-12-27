@@ -35,12 +35,15 @@ server:
 auth:
   enabled: false               # enable before exposing the API
   devInsecure: false           # required to run auth-disabled on a non-loopback bind
-  mode: "apikey"               # apikey | oauth | oidc
+  mode: "apikey"               # apikey | oauth | oidc | hived
   identityCacheTTL: "30s"      # cap on how long a resolved identity is cached (0 disables)
   apiKeys: []                  # see auth section below
   # oidc: { issuer, audience, usernameClaim, roleClaim, adminRole, ... }
   # tls:  { enabled, certFile, keyFile, autoTLS }
   # options: {}                # extra keys read by out-of-tree auth providers
+  # hived:                     # hiveD Keeper tokens, next to mode (see authentication)
+  #   audience: "vibed"
+  #   hives: [{ name, keys: [hex], keysURL, keysRefresh: 5m }]
 
 authz:
   pdp:                         # central PDP over AuthZEN; narrows, fails closed

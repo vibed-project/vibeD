@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -313,6 +314,12 @@ func (s *Service) Create(ctx context.Context, owner string, req CreateRequest) (
 	if err := checkLabels(req.Labels); err != nil {
 		return nil, false, err
 	}
+	hive, isHive := vibedauth.HivePrincipalFromContext(ctx)
+	if isHive && hive.Use != vibedauth.HivedUseRun {
+		err := &authz.DeniedError{Action: authz.ActionJobCreate, Reason: "only a hiveD run token can create a job"}
+		_ = s.record(ctx, "job.create", req.Name, "denied", err.Error())
+		return nil, false, err
+	}
 	if err := s.authorize(ctx, authz.ActionJobCreate, nil, owner); err != nil {
 		_ = s.record(ctx, "job.create", req.Name, "denied", err.Error())
 		return nil, false, err
@@ -320,6 +327,19 @@ func (s *Service) Create(ctx context.Context, owner string, req CreateRequest) (
 	lbls := map[string]string{}
 	for k, v := range req.Labels {
 		lbls[k] = v
+	}
+	detail := spec.Image
+	if isHive {
+		lbls[vibedv1.LabelHivedHive] = hive.Hive
+		lbls[vibedv1.LabelHivedColony] = hive.Colony
+		lbls[vibedv1.LabelHivedRun] = hive.Run
+		lbls[vibedv1.LabelHivedAttempt] = strconv.Itoa(int(hive.Attempt))
+		detail = fmt.Sprintf("%s colony=%s run=%s attempt=%d", spec.Image, hive.Colony, hive.Run, hive.Attempt)
+		if hive.OnBehalfOf != "" {
+			// The person the Run acts for, as (iss, sub), so the record can be
+			// joined with the other projects' (ADR-0003).
+			detail += fmt.Sprintf(" on_behalf_of_iss=%q on_behalf_of=%q", hive.OnBehalfOfIss, hive.OnBehalfOf)
+		}
 	}
 	lbls[vibedv1.LabelOwner] = vibedv1.SanitizeLabel(owner)
 	if t.ID != "" {
@@ -354,7 +374,7 @@ func (s *Service) Create(ctx context.Context, owner string, req CreateRequest) (
 		_ = s.record(ctx, "job.create", req.Name, "error", err.Error())
 		return nil, false, err
 	}
-	if err := s.record(ctx, "job.create", req.Name, "ok", spec.Image); err != nil {
+	if err := s.record(ctx, "job.create", req.Name, "ok", detail); err != nil {
 		return nil, false, fmt.Errorf("created, but the audit failed: %w", err)
 	}
 	return want, true, nil
@@ -484,6 +504,10 @@ func (s *Service) Get(ctx context.Context, owner, name string) (*vibedv1.VibedJo
 }
 
 func (s *Service) visible(ctx context.Context, job *vibedv1.VibedJob, owner string) bool {
+	// A hive's scope comes first: no authorizer can widen it.
+	if !inHiveScope(ctx, job) {
+		return false
+	}
 	if authz.Replaces(s.Authz) {
 		return s.authorize(ctx, authz.ActionJobGet, job, owner) == nil
 	}
@@ -655,4 +679,28 @@ func (s *Service) record(ctx context.Context, action, target, outcome, detail st
 		return nil
 	}
 	return s.Audit.Record(ctx, action, target, outcome, detail)
+}
+
+// inHiveScope confines a caller with a hiveD Keeper token to its hive's jobs:
+// a run token to the jobs of its Run, an operator token to those of its
+// Colony, or all of the hive's with allColonies. Every value compared comes
+// from the verified token and the labels vibeD set at create. Applied before
+// the Authorizer, which can therefore narrow this but not widen it. Callers
+// without a Keeper token are not affected.
+func inHiveScope(ctx context.Context, job *vibedv1.VibedJob) bool {
+	p, ok := vibedauth.HivePrincipalFromContext(ctx)
+	if !ok {
+		return true
+	}
+	l := job.Labels
+	if job.Spec.Owner != p.UserID() || l[vibedv1.LabelHivedHive] != p.Hive {
+		return false
+	}
+	if !p.AllColonies && l[vibedv1.LabelHivedColony] != p.Colony {
+		return false
+	}
+	if p.Use == vibedauth.HivedUseRun && l[vibedv1.LabelHivedRun] != p.Run {
+		return false
+	}
+	return true
 }

@@ -411,6 +411,25 @@ func TestWorkerdImagesFollowChartVersion(t *testing.T) {
 	containsAll(t, "workerd image tag override", out, `"ghcr.io/vibed-project/workerd:4.5.6"`)
 }
 
+// auth.hived renders into a config the server loads, and stays out of it
+// when no hive is listed.
+func TestHivedAuthRendersALoadableConfig(t *testing.T) {
+	const key = "1eb9dbbbbc047c03fd70604e0071f0987e16b28b757225c11f00415d0e20b1a2"
+	out := helmTemplate(t, "auth.enabled=true", "auth.mode=hived",
+		"auth.hived.hives[0].name=prod", "auth.hived.hives[0].keys[0]="+key,
+		"auth.hived.hives[0].keysURL=http://keeper.hived.svc:8080/.well-known/hived-keys.json",
+		"auth.hived.hives[0].keysRefresh=2m")
+	cfg := loadRenderedConfig(t, out)
+	h := cfg.Auth.Hived
+	if cfg.Auth.Mode != "hived" || len(h.Hives) != 1 || h.Hives[0].Name != "prod" || h.Hives[0].Keys[0] != key ||
+		h.Hives[0].KeysRefresh != 2*time.Minute || h.Hives[0].KeysURL == "" {
+		t.Fatalf("auth.hived = %+v", h)
+	}
+	if out := helmTemplate(t, "auth.enabled=true", "auth.mode=oidc", "auth.oidc.issuer=https://idp", "auth.oidc.audience=vibed"); strings.Contains(out, "hived:") {
+		t.Error("auth.hived rendered without hives")
+	}
+}
+
 // authz.pdp renders into a config the server loads, with the token from a
 // Secret; off by default.
 func TestPDPRendering(t *testing.T) {
