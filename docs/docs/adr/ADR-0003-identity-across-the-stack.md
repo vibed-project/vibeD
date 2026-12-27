@@ -124,10 +124,10 @@ Work per project, each tracked in that project's issues:
 
 | Project | Work |
 |---|---|
-| hiveD | Per-tool credentials in the Tool Broker; `onBehalfOf` (hiveD#63) and `aud` in Run tokens; `key_prefixes` in mindD tokens (hiveD#66); operator sign-in with OIDC |
-| routeD | Run-token verification on the forwarding path, off by default; Colony and Run in decisions |
-| mindD | Startup check and docs for `tenant_isolation` in multi-tenant setups; TLS for the HTTP gateway; G3 labels per ADR-0005 |
-| vibeD | A verifier for Keeper tokens; jobs owned by the hive and labelled by Run |
+| hiveD | Per-tool credentials in the Tool Broker (hiveD#72); `onBehalfOf` (hiveD#63) and `aud` (hiveD#73) in Run tokens; `key_prefixes` in mindD tokens (hiveD#66); operator sign-in with OIDC (hiveD#74) |
+| routeD | Run-token verification on the forwarding path, off by default; Colony and Run in decisions (routeD#82) |
+| mindD | Startup check and docs for `tenant_isolation` in multi-tenant setups (mindD#157); TLS for the HTTP gateway (mindD#158); G3 labels per ADR-0005 |
+| vibeD | A verifier for Keeper tokens; jobs owned by the hive and labelled by Run (vibeD#250) |
 | StewarD | Nothing new: ADR-0015 already verifies Run tokens and checks `onBehalfOf` |
 
 - Revocation stays coarse: up to one token lifetime, or removing a signing
