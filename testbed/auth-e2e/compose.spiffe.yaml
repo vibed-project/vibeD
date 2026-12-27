@@ -1,0 +1,45 @@
+# Stage 4: SPIRE gives the services X.509-SVIDs; Cells get none. The agent
+# tells workloads apart by unix uid, so each service runs as its own uid.
+volumes:
+  spire-sockets: {}
+services:
+  spire-server:
+    image: ${SPIRE_SERVER_IMAGE}
+    command: ["-config", "/conf/server.conf"]
+    volumes: ["./.state/spire:/conf:ro,z"]
+  spire-agent:
+    image: ${SPIRE_AGENT_IMAGE}
+    pid: host       # the unix attestor reads the caller's uid from /proc
+    command: ["-config", "/conf/agent.conf", "-joinToken", "${SPIRE_JOIN_TOKEN:-none}"]
+    volumes: ["./.state/spire:/conf:ro,z", "spire-sockets:/run/spire/sockets"]
+    depends_on: [spire-server]
+  keeper:
+    environment:
+      HIVED_SPIFFE_TRUST_DOMAIN: e2e.test
+      HIVED_SPIFFE_SOCKET: unix:///run/spire/sockets/agent.sock
+      HIVED_SPIFFE_PEERS_FILE: /cfg/spiffe-peers.yaml
+      HIVED_MODEL_BASE_URL: https://routed:8080/v1
+      HIVED_MIND_ENDPOINT: https://vibed-auth-mindd:7778
+      HIVED_MIND_SERVER_ID: spiffe://e2e.test/mindd
+      HIVED_TOOL_ENDPOINTS: http://tool:9000/mcp/acme/feedback,http://tool:9000/mcp/acme/nocred,https://steward:7475/mcp
+      HIVED_TOOL_CREDENTIALS_FILE: /cfg/tool-credentials-spiffe.yaml
+    volumes: ["spire-sockets:/run/spire/sockets"]
+  routed:
+    user: "1004:1004"
+    environment:
+      ROUTED_SPIFFE_SOCKET: unix:///run/spire/sockets/agent.sock
+      ROUTED_SPIFFE_TRUST_DOMAIN: e2e.test
+      ROUTED_SPIFFE_ALLOWED_IDS: spiffe://e2e.test/hived/e2e/keeper
+    volumes: ["spire-sockets:/run/spire/sockets"]
+  steward:
+    user: "1003:1003"
+    environment:
+      SPIFFE_ENDPOINT_SOCKET: unix:///run/spire/sockets/agent.sock
+    volumes:
+      - spire-sockets:/run/spire/sockets
+      - ./.state/cfg/steward-spiffe.yaml:/cfg/steward.yaml:ro,z
+  mindd:
+    user: "1002:1002"
+    volumes:
+      - spire-sockets:/run/spire/sockets
+      - ./.state/cfg/mindd-spiffe.yaml:/etc/mindd/config.yaml:ro,z

@@ -1,0 +1,61 @@
+name: Identity E2E
+
+# testbed/auth-e2e: the stack's identity and authorization (ADR-0003) across
+# vibeD, hiveD, routeD, mindD and StewarD, from their main branches. Nightly,
+# since a change in any of the five can break it without a change here.
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['testbed/auth-e2e/**', '.github/workflows/auth-e2e.yaml']
+  push:
+    branches: [main]
+    paths: ['testbed/auth-e2e/**', '.github/workflows/auth-e2e.yaml']
+  schedule:
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  auth-e2e:
+    name: identity e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DEMO_ENGINE: docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Lint the scripts
+        working-directory: testbed/auth-e2e
+        run: shellcheck -x -P SCRIPTDIR -S warning auth.sh stages.sh setup.sh
+
+      # ubuntu-latest has docker, compose, kind, kubectl, helm, jq and curl.
+      - name: Start the stack
+        run: testbed/auth-e2e/auth.sh up
+
+      - name: Run every stage
+        run: testbed/auth-e2e/auth.sh test
+
+      - name: Logs
+        if: failure()
+        run: |
+          docker ps -a
+          for c in $(docker ps -aq --filter label=com.docker.compose.project=vibed-auth); do
+            docker inspect -f '== {{.Name}}' "$c"; docker logs --tail 80 "$c" 2>&1
+          done
+          kubectl --context kind-vibed-auth get pods -A 2>/dev/null || true
+          kubectl --context kind-vibed-auth -n vibed-system logs deploy/vibed --tail 80 2>/dev/null || true
+
+      - name: Remove it
+        if: always()
+        run: |
+          testbed/auth-e2e/auth.sh down
+          test -z "$(docker ps -aq --filter label=com.docker.compose.project=vibed-auth --filter label=hived.hive=e2e)"
+          ! kind get clusters 2>/dev/null | grep -qx vibed-auth

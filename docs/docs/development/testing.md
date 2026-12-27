@@ -23,6 +23,8 @@ make test-cleanup
 
 CI runs `go test ./... -short -count=1` on every PR and push to main.
 
+Identity and authorization across the whole stack (ADR-0003) have their own end-to-end test, `testbed/auth-e2e/auth.sh all`, which CI runs nightly. See [Identity end-to-end test](./auth-e2e.md).
+
 ## Test Coverage Matrix
 
 ### Fully Automated (Unit Tests)

@@ -1,0 +1,16 @@
+# Stage 2: every project asks the test's AuthZEN PDP. Layered on compose.yaml.
+services:
+  keeper:
+    environment:
+      HIVED_PDP_URL: https://pdp:8443
+      HIVED_PDP_NAME: test-pdp
+      HIVED_PDP_TIMEOUT: 1s
+  routed:
+    environment:
+      # routeD trusts only public roots (webpki-roots): it cannot use a
+      # private CA, so it talks to the PDP over plain HTTP here.
+      ROUTED_PDP_URL: http://pdp:8080
+      ROUTED_PDP_TIMEOUT_MS: "800"
+  steward:
+    volumes:
+      - ./.state/cfg/steward-pdp.yaml:/cfg/steward.yaml:ro,z

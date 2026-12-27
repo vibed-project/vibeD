@@ -1,0 +1,139 @@
+# The auth chapter: every project from its main branch, with the identity and
+# authorization features of vibeD ADR-0003 switched on. Started by auth.sh.
+# TEST ONLY: throwaway keys and a test IdP that signs in whoever it is told.
+name: vibed-auth
+
+x-py: &py
+  image: ${AUTH_PY_IMAGE:-localhost/vibed-auth-e2e-py:dev}
+  user: "65534:65534"
+  read_only: true
+  cap_drop: [ALL]
+  init: true
+
+services:
+  idp:
+    <<: *py
+    command: [python, idp.py]
+    environment:
+      IDP_USERS_FILE: /cfg/idp-users.json
+      TLS_CERT: /certs/server.pem
+      TLS_KEY: /certs/server.key
+    entrypoint: [sh, -c, 'IDP_USERS="$$(cat /cfg/idp-users.json)" exec "$$@"', --]
+    volumes: ["./.state/cfg:/cfg:ro,z", "./.state/certs:/certs:ro,z"]
+
+  pdp:
+    <<: *py
+    command: [python, pdp.py]
+    environment: { TLS_CERT: /certs/server.pem, TLS_KEY: /certs/server.key }
+    volumes: ["./.state/certs:/certs:ro,z"]
+
+  model:
+    <<: *py
+    command: [python, model.py]
+
+  tool:
+    <<: *py
+    command: [python, tool.py]
+    environment: { KEYS_URL: "http://keeper:8080/.well-known/hived-keys.json", HIVE: e2e }
+
+  # Runs the test's own requests from inside the network, trusting the test CA.
+  client:
+    <<: *py
+    user: "0:0"
+    read_only: false
+    command: [sleep, infinity]
+    environment: { SSL_CERT_FILE: /certs/bundle.pem, CURL_CA_BUNDLE: /certs/bundle.pem }
+    volumes: ["./.state:/state:ro,z", "./.state/certs:/certs:ro,z"]
+
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    environment: { POSTGRES_USER: e2e, POSTGRES_PASSWORD: e2e, POSTGRES_DB: hived }
+    command: [postgres, -c, max_connections=200]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U e2e -d hived']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  pg-init:
+    image: docker.io/library/postgres:17-alpine
+    environment: { PGPASSWORD: e2e }
+    entrypoint: [sh, -c, 'for d in mindd steward; do psql -h postgres -U e2e -d hived -tc "select 1 from pg_database where datname=''$$d''" | grep -q 1 || psql -h postgres -U e2e -d hived -c "create database $$d"; done']
+    depends_on: { postgres: { condition: service_healthy } }
+
+  mindd:
+    image: ${MINDD_IMAGE}
+    container_name: vibed-auth-mindd   # Cells reach mindD by this name
+    environment:
+      MINDD_PG_DSN: postgres://e2e:e2e@postgres:5432/mindd?sslmode=disable
+    volumes: ["./.state/cfg/mindd.yaml:/etc/mindd/config.yaml:ro,z", "./.state/certs:/certs:ro,z"]
+    depends_on: { pg-init: { condition: service_completed_successfully } }
+
+  steward:
+    image: ${STEWARD_IMAGE}
+    command: [serve, --config, /cfg/steward.yaml]
+    environment:
+      STEWARD_DB: postgres://e2e:e2e@postgres:5432/steward?sslmode=disable
+      SSL_CERT_FILE: /certs/bundle.pem
+    volumes:
+      - ./.state/cfg/steward.yaml:/cfg/steward.yaml:ro,z
+      - ./.state/keys:/keys:ro,z
+      - ./.state/certs:/certs:ro,z
+    depends_on:
+      pg-init: { condition: service_completed_successfully }
+      idp: { condition: service_started }
+
+  keeper:
+    image: ${HIVED_KEEPER_IMAGE}
+    container_name: vibed-auth-keeper  # Cells reach the Keeper by this name
+    user: "0:0"   # the engine socket is not readable by the image's own user
+    security_opt: ["label=disable"]
+    environment:
+      HIVED_HIVE_NAME: e2e
+      HIVED_PG_DSN: postgres://e2e:e2e@postgres:5432/hived?sslmode=disable
+      HIVED_AUTO_MIGRATE: "true"
+      HIVED_SIGNING_KEY_FILE: /keys/keeper.key
+      HIVED_EXECUTOR: local-docker
+      HIVED_ENGINE_SOCKET: /run/engine.sock
+      HIVED_ENGINE_ALLOW_HOST_ACCESS: ${ALLOW_HOST_ACCESS}
+      HIVED_KEEPER_CONTAINER: vibed-auth-keeper
+      HIVED_CELL_KEEPER_URL: http://vibed-auth-keeper:8080
+      HIVED_DRONE_IMAGE: ${HIVED_DRONE_IMAGE}
+      HIVED_CELL_RETENTION: 10m
+      HIVED_MIND_ENDPOINT: http://vibed-auth-mindd:7777
+      HIVED_MIND_SIGNING_KEY_FILE: /keys/mind.key
+      HIVED_MIND_CONTAINER: vibed-auth-mindd
+      # The Model Gateway sends routeD a Run token, not a provider key.
+      HIVED_MODEL_PROVIDER: routed
+      HIVED_MODEL_BASE_URL: http://routed:8080/v1
+      HIVED_MODEL_AUTH: routed
+      # Operators sign in with OIDC; the colony comes from hived_colonies.
+      HIVED_OIDC_ISSUER: https://idp:8443
+      HIVED_OIDC_CLIENT_ID: hived
+      SSL_CERT_FILE: /certs/bundle.pem
+      # What the Tool Broker may call, and with which credential.
+      HIVED_TOOL_ENDPOINTS: http://tool:9000/mcp/acme/feedback,http://tool:9000/mcp/acme/nocred,https://steward:7474/mcp
+      HIVED_TOOL_CREDENTIALS_FILE: /cfg/tool-credentials.yaml
+    volumes:
+      - ${ENGINE_SOCKET}:/run/engine.sock
+      - ./.state/keys:/keys:ro,z
+      - ./.state/certs:/certs:ro,z
+      - ./.state/cfg:/cfg:ro,z
+    depends_on:
+      pg-init: { condition: service_completed_successfully }
+      mindd: { condition: service_started }
+
+  routed:
+    image: ${ROUTED_IMAGE}
+    command: [serve, --mode, inline, --upstream, "http://model:4000", --resources, /etc/routed/resources.yaml]
+    environment:
+      ROUTED_RUN_TOKEN_KEYS_URL: http://keeper:8080/.well-known/hived-keys.json
+      ROUTED_RUN_TOKEN_HIVE: e2e
+      ROUTED_UPSTREAM_AUTHORIZATION_FILE: /keys/upstream.key
+      SSL_CERT_FILE: /certs/bundle.pem
+    volumes:
+      - ./config/routed.yaml:/etc/routed/resources.yaml:ro,z
+      - ./.state/keys:/keys:ro,z
+      - ./.state/certs:/certs:ro,z
+    # auth.sh starts it once the Keeper is ready: it reads the Keeper's keys at startup.
+    depends_on: [model]
