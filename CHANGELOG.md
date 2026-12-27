@@ -6,6 +6,20 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+### Upgrading from v0.8
+
+1. **Jobs need their CRD.** `helm upgrade` does not update the chart's
+   `crds/`, so before turning on `jobs.enabled` on an upgraded install,
+   apply it: `kubectl apply --server-side -f
+   deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml`. With jobs off nothing
+   changes, and vibed-controller starts without the CRD.
+2. **New status value:** an app that is `Ready` but stopped serving now
+   reports `unavailable`. Clients that match an exact list of status values
+   (MCP tools, `artifact.status_changed` events) should add it.
+3. **workerd image:** if you set only `workerd.image.repository`, also set
+   `workerd.image.tag`. Its default changed from `dev` to the chart's
+   version.
+
 ### Added
 
 - **hiveD Keeper tokens** (`auth.hived`, off by default): vibeD verifies
