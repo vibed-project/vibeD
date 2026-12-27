@@ -421,3 +421,38 @@ func TestNewChecksTheEgressConfig(t *testing.T) {
 		}
 	}
 }
+
+// narrowJobs is a narrowing Authorizer (like the PDP).
+type narrowJobs struct{ allow func(authz.Request) bool }
+
+func (narrowJobs) Narrows() bool { return true }
+func (n narrowJobs) Authorize(_ context.Context, r authz.Request) error {
+	if n.allow(r) {
+		return nil
+	}
+	return &authz.DeniedError{Action: r.Action, Reason: "narrowed"}
+}
+
+func TestANarrowingAuthorizerOnJobs(t *testing.T) {
+	s := newService(t)
+	ctx := context.Background()
+	if _, _, err := s.Create(ctx, "alice", drone("a")); err != nil {
+		t.Fatal(err)
+	}
+	// Allow-all can't widen: bob still doesn't see alice's job.
+	s.Authz = narrowJobs{allow: func(authz.Request) bool { return true }}
+	if _, err := s.Get(ctx, "bob", "a"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("bob reads alice's job: %v", err)
+	}
+	if _, err := s.Get(ctx, "alice", "a"); err != nil {
+		t.Errorf("alice reads her job: %v", err)
+	}
+	// It can deny a create and a stop the owner check allows.
+	s.Authz = narrowJobs{allow: func(r authz.Request) bool { return r.Action == authz.ActionJobGet }}
+	if _, _, err := s.Create(ctx, "alice", drone("b")); !authz.IsDenied(err) {
+		t.Errorf("create: %v, want denied", err)
+	}
+	if _, err := s.Stop(ctx, "alice", "a"); !authz.IsDenied(err) {
+		t.Errorf("stop: %v, want denied", err)
+	}
+}

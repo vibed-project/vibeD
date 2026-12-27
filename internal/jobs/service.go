@@ -484,10 +484,11 @@ func (s *Service) Get(ctx context.Context, owner, name string) (*vibedv1.VibedJo
 }
 
 func (s *Service) visible(ctx context.Context, job *vibedv1.VibedJob, owner string) bool {
-	if s.Authz != nil {
+	if authz.Replaces(s.Authz) {
 		return s.authorize(ctx, authz.ActionJobGet, job, owner) == nil
 	}
-	return job.Spec.Owner == owner
+	// The owner check, and a narrowing Authorizer (a PDP) on top of it.
+	return job.Spec.Owner == owner && s.authorize(ctx, authz.ActionJobGet, job, owner) == nil
 }
 
 // List returns the jobs the caller may see that match selector, sorted by

@@ -16,7 +16,7 @@ const sidebars = {
     {
       type: 'category',
       label: 'Configuration',
-      items: ['configuration/config-reference', 'configuration/authentication', 'configuration/storage', 'configuration/custom-base-images', 'configuration/egress-control', 'configuration/quotas', 'configuration/audit-log', 'configuration/registry'],
+      items: ['configuration/config-reference', 'configuration/authentication', 'configuration/authorization', 'configuration/storage', 'configuration/custom-base-images', 'configuration/egress-control', 'configuration/quotas', 'configuration/audit-log', 'configuration/registry'],
     },
     {
       type: 'category',

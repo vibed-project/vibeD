@@ -42,6 +42,14 @@ auth:
   # tls:  { enabled, certFile, keyFile, autoTLS }
   # options: {}                # extra keys read by out-of-tree auth providers
 
+authz:
+  pdp:                         # central PDP over AuthZEN; narrows, fails closed
+    url: ""                    # empty: off
+    timeout: "1s"
+    cacheTTL: "0s"
+    cacheSize: 10000
+    token: ""                  # value, env:NAME or file:/path
+
 deployment:
   preferredTarget: "auto"      # auto | kubernetes
   namespace: "default"

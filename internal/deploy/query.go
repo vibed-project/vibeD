@@ -41,13 +41,17 @@ func (s *Service) Get(ctx context.Context, owner, id string) (*vibedv1.VibedApp,
 	// An Authorizer replaces the built-in owner check: it may grant a teammate
 	// read access. A denied read is reported as ErrNotFound (not 403) to avoid
 	// leaking the existence of apps the caller cannot see, matching the built-in.
-	if s.Authz != nil {
+	if authz.Replaces(s.Authz) {
 		if aerr := s.authorize(ctx, authz.ActionAppGet, app, owner); aerr != nil {
 			return nil, ErrNotFound
 		}
 		return app, nil
 	}
 	if app.Spec.Owner != owner {
+		return nil, ErrNotFound
+	}
+	// A narrowing Authorizer (a PDP) may still deny the owner.
+	if aerr := s.authorize(ctx, authz.ActionAppGet, app, owner); aerr != nil {
 		return nil, ErrNotFound
 	}
 	return app, nil
@@ -137,7 +141,7 @@ func (s *Service) List(ctx context.Context, owner string, limit, offset int) ([]
 	// fetch. That selector may likewise only over-return (candidates are still
 	// exactly filtered below), so applying it cannot change the result, only
 	// shrink the fetch; a nil selector declines narrowing.
-	if s.Authz == nil {
+	if !authz.Replaces(s.Authz) {
 		listOpts = append(listOpts, client.MatchingLabels{vibedv1.LabelOwner: vibedv1.SanitizeLabel(owner)})
 	} else if sc, ok := s.Authz.(authz.ListScoper); ok {
 		req := s.appRequest(ctx, authz.ActionAppList, nil, owner)
@@ -158,7 +162,7 @@ func (s *Service) List(ctx context.Context, owner string, limit, offset int) ([]
 	// scoped visibility, e.g. a Viewer seeing team apps), batching the decisions
 	// when supported. Without one, keep the built-in owner-only scoping.
 	var out []vibedv1.VibedApp
-	if s.Authz != nil {
+	if authz.Replaces(s.Authz) {
 		out = s.filterAuthorized(ctx, list.Items, owner)
 	} else {
 		out = make([]vibedv1.VibedApp, 0, len(list.Items))
@@ -166,6 +170,10 @@ func (s *Service) List(ctx context.Context, owner string, limit, offset int) ([]
 			if list.Items[i].Spec.Owner == owner {
 				out = append(out, list.Items[i])
 			}
+		}
+		if s.Authz != nil {
+			// A narrowing Authorizer filters the owner's own apps.
+			out = s.filterAuthorized(ctx, out, owner)
 		}
 	}
 	total := len(out)

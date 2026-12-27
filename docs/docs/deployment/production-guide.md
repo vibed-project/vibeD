@@ -141,6 +141,7 @@ For shared/enterprise installs, enable the governance controls (each has a dedic
 ## Security checklist
 
 - [ ] `auth.enabled: true` before exposing the API
+- [ ] (central PDP) `authz.pdp.url` over HTTPS, a `timeout` the PDP meets under load (no answer is a denial), and a `cacheTTL` short enough for your revocation needs
 - [ ] Image tags pinned to a release (not `latest`)
 - [ ] `runtime.sandboxNetworkPolicy: Unmanaged` + `networkPolicy.enabled: true`
 - [ ] `storage.tarball.backend: s3` (never `served`)

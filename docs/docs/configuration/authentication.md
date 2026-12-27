@@ -273,6 +273,8 @@ auth:
 
 ## Artifact Ownership
 
+See also [Access Decisions](authorization.md), including a central PDP that can narrow these rules.
+
 When authentication is enabled, vibeD enforces per-user artifact isolation:
 
 - **Deploy** stamps each artifact with the deploying user's `owner_id` (the API key's `name` field)

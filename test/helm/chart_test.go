@@ -11,11 +11,17 @@ package helm
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/vibed-project/vibeD/internal/config"
 )
 
 // chartPath returns the absolute path to the vibeD chart, derived from this
@@ -403,4 +409,46 @@ func TestWorkerdImagesFollowChartVersion(t *testing.T) {
 	}
 	out = helmTemplate(t, "workerd.enabled=true", "workerd.image.tag=4.5.6")
 	containsAll(t, "workerd image tag override", out, `"ghcr.io/vibed-project/workerd:4.5.6"`)
+}
+
+// authz.pdp renders into a config the server loads, with the token from a
+// Secret; off by default.
+func TestPDPRendering(t *testing.T) {
+	if out := helmTemplate(t); strings.Contains(out, "pdp:") || strings.Contains(out, "VIBED_AUTHZ_PDP_TOKEN") {
+		t.Error("PDP rendered by default")
+	}
+	out := helmTemplate(t, "authz.pdp.url=https://pdp.example.com", "authz.pdp.cacheTTL=15s", "authz.pdp.tokenSecret=pdp-token")
+	containsAll(t, "pdp", out, "name: VIBED_AUTHZ_PDP_TOKEN", "name: pdp-token")
+	t.Setenv("VIBED_AUTHZ_PDP_TOKEN", "x")
+	cfg := loadRenderedConfig(t, out)
+	p := cfg.Authz.PDP
+	if p.URL != "https://pdp.example.com" || p.CacheTTL != 15*time.Second || p.Timeout != time.Second || p.Token != "env:VIBED_AUTHZ_PDP_TOKEN" {
+		t.Fatalf("authz.pdp = %+v", p)
+	}
+}
+
+// loadRenderedConfig extracts vibed.yaml from the rendered ConfigMap and loads
+// it as the server would (environment overrides and validation included).
+func loadRenderedConfig(t *testing.T, render string) *config.Config {
+	t.Helper()
+	for _, doc := range strings.Split(render, "\n---") {
+		var cm struct {
+			Kind string            `yaml:"kind"`
+			Data map[string]string `yaml:"data"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &cm); err != nil || cm.Kind != "ConfigMap" || cm.Data["vibed.yaml"] == "" {
+			continue
+		}
+		path := filepath.Join(t.TempDir(), "vibed.yaml")
+		if err := os.WriteFile(path, []byte(cm.Data["vibed.yaml"]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Load(path)
+		if err != nil {
+			t.Fatalf("rendered config does not load: %v\n%s", err, cm.Data["vibed.yaml"])
+		}
+		return cfg
+	}
+	t.Fatal("no ConfigMap with vibed.yaml in the render")
+	return nil
 }
