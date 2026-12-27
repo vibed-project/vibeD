@@ -95,6 +95,13 @@ curl -sS -X POST "$VIBED/v1/jobs/report-42/stop" -H "Authorization: Bearer $TOKE
 curl -sS "$VIBED/v1/jobs?selector=acme.dev/batch%3Dnovember" -H "Authorization: Bearer $TOKEN"
 ```
 
+**Jobs of a hive.** With [Keeper tokens](../configuration/authentication.md#hived-keeper-tokens),
+a job created by hiveD is owned by `hived:<hive>` and carries the labels
+`vibed.dev/hived-hive`, `vibed.dev/hived-colony`, `vibed.dev/hived-run` and
+`vibed.dev/hived-attempt`, taken from the token and not from the request. A
+run token sees only the jobs of its Run; an operator token those of its
+Colony, or all of the hive's.
+
 `GET /v1/capabilities` says whether this installation serves jobs, and
 whether they run in a microVM (`isolation: vm`) or under the cluster default
 (`none`), so a client can refuse to rely on them when they are missing.

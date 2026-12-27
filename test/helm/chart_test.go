@@ -11,11 +11,17 @@ package helm
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/vibed-project/vibeD/internal/config"
 )
 
 // chartPath returns the absolute path to the vibeD chart, derived from this
@@ -403,4 +409,49 @@ func TestWorkerdImagesFollowChartVersion(t *testing.T) {
 	}
 	out = helmTemplate(t, "workerd.enabled=true", "workerd.image.tag=4.5.6")
 	containsAll(t, "workerd image tag override", out, `"ghcr.io/vibed-project/workerd:4.5.6"`)
+}
+
+// auth.hived renders into a config the server loads, and stays out of it
+// when no hive is listed.
+func TestHivedAuthRendersALoadableConfig(t *testing.T) {
+	const key = "1eb9dbbbbc047c03fd70604e0071f0987e16b28b757225c11f00415d0e20b1a2"
+	out := helmTemplate(t, "auth.enabled=true", "auth.mode=hived",
+		"auth.hived.hives[0].name=prod", "auth.hived.hives[0].keys[0]="+key,
+		"auth.hived.hives[0].keysURL=http://keeper.hived.svc:8080/.well-known/hived-keys.json",
+		"auth.hived.hives[0].keysRefresh=2m")
+	cfg := loadRenderedConfig(t, out)
+	h := cfg.Auth.Hived
+	if cfg.Auth.Mode != "hived" || len(h.Hives) != 1 || h.Hives[0].Name != "prod" || h.Hives[0].Keys[0] != key ||
+		h.Hives[0].KeysRefresh != 2*time.Minute || h.Hives[0].KeysURL == "" {
+		t.Fatalf("auth.hived = %+v", h)
+	}
+	if out := helmTemplate(t, "auth.enabled=true", "auth.mode=oidc", "auth.oidc.issuer=https://idp", "auth.oidc.audience=vibed"); strings.Contains(out, "hived:") {
+		t.Error("auth.hived rendered without hives")
+	}
+}
+
+// loadRenderedConfig extracts vibed.yaml from the rendered ConfigMap and loads
+// it as the server would (environment overrides and validation included).
+func loadRenderedConfig(t *testing.T, render string) *config.Config {
+	t.Helper()
+	for _, doc := range strings.Split(render, "\n---") {
+		var cm struct {
+			Kind string            `yaml:"kind"`
+			Data map[string]string `yaml:"data"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &cm); err != nil || cm.Kind != "ConfigMap" || cm.Data["vibed.yaml"] == "" {
+			continue
+		}
+		path := filepath.Join(t.TempDir(), "vibed.yaml")
+		if err := os.WriteFile(path, []byte(cm.Data["vibed.yaml"]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Load(path)
+		if err != nil {
+			t.Fatalf("rendered config does not load: %v\n%s", err, cm.Data["vibed.yaml"])
+		}
+		return cfg
+	}
+	t.Fatal("no ConfigMap with vibed.yaml in the render")
+	return nil
 }
