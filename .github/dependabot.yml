@@ -15,6 +15,16 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # controller-runtime pins the Kubernetes minor version; updating these
+    # alone breaks its fake client. Updating controller-runtime pulls them
+    # along.
+    ignore:
+      - dependency-name: "k8s.io/api"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "k8s.io/apimachinery"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "k8s.io/client-go"
+        update-types: ["version-update:semver-minor"]
     groups:
       go-minor-patch:
         applies-to: version-updates
