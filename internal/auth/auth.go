@@ -64,6 +64,17 @@ func Build(cfg config.AuthConfig, userStore store.UserStore, logger *slog.Logger
 	}
 
 	verifier := prov.Verifier
+	hivedOn := cfg.Hived.Enabled()
+	if hivedOn {
+		// The refresh of keysURL runs for the life of the process.
+		hv, err := NewHivedVerifier(context.Background(), cfg.Hived, nil, logger)
+		if err != nil {
+			return nil, nil, err
+		}
+		verifier = withHived(hv.TokenVerifier(), verifier)
+		logger.Info("hiveD Keeper tokens accepted", "hives", len(cfg.Hived.Hives), "audience", hv.audience)
+	}
+
 	spiffeJWT := cfg.SPIFFE.Enabled() && cfg.SPIFFE.JWT.Audience != ""
 	if spiffeJWT {
 		if bo.spiffe == nil {
@@ -90,6 +101,18 @@ func Build(cfg config.AuthConfig, userStore store.UserStore, logger *slog.Logger
 			// Let token auth run first (sets user identity in context)
 			// We intercept by wrapping next with a status checker
 			statusChecker := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if hivedOn {
+					if _, ok := HivePrincipalFromContext(r.Context()); ok {
+						// A hive is not a user: no user record, no role, and
+						// only the jobs API.
+						if !hivedPathAllowed(r) {
+							http.Error(w, "a hiveD token may only call the jobs API", http.StatusForbidden)
+							return
+						}
+						next.ServeHTTP(w, r)
+						return
+					}
+				}
 				if spiffeJWT {
 					if _, ok := spiffeAuthFromContext(r.Context()); ok {
 						// A service is not a user: no user record to resolve.
@@ -590,6 +613,11 @@ func RoleMiddleware(roleMap map[string]string, userStore store.UserStore) func(h
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			userID := UserIDFromContext(r.Context())
+			if _, hive := HivePrincipalFromContext(r.Context()); hive {
+				// Never an admin, whatever a user record of that ID says.
+				next.ServeHTTP(w, r.WithContext(WithRole(r.Context(), "user")))
+				return
+			}
 			if a, ok := spiffeAuthFromContext(r.Context()); ok {
 				// The role auth.spiffe.jwt.allowed gives the service.
 				next.ServeHTTP(w, r.WithContext(WithRole(r.Context(), a.role)))

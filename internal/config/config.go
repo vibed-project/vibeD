@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -180,6 +181,9 @@ type AuthConfig struct {
 	// (apikey/oauth/oidc) ignore it, so a new mode needs no field added to this
 	// struct.
 	Options map[string]string `yaml:"options,omitempty"`
+	// Hived accepts tokens that a hiveD Keeper signed, next to the tokens of
+	// Mode (or alone, with mode "hived"). Off while Hives is empty.
+	Hived HivedAuthConfig `yaml:"hived,omitempty"`
 	// SPIFFE gives the API server a workload identity: an mTLS listener for
 	// services with X.509-SVIDs, and JWT-SVIDs as bearer tokens. Off while
 	// TrustDomain is empty.
@@ -228,6 +232,33 @@ type SPIFFEJWTConfig struct {
 type SPIFFEPrincipal struct {
 	ID   string `yaml:"id"`
 	Role string `yaml:"role,omitempty"` // "user" (default) or "admin"
+}
+
+// HivedAuthConfig trusts the Keepers of the listed hives. Their tokens are
+// PASETO v4.public, verified offline against the hive's public keys.
+type HivedAuthConfig struct {
+	// Audience is the aud claim a token must carry. Default "vibed".
+	Audience string      `yaml:"audience,omitempty"`
+	Hives    []HivedHive `yaml:"hives,omitempty"`
+}
+
+// Enabled reports whether any hive is trusted.
+func (h HivedAuthConfig) Enabled() bool { return len(h.Hives) > 0 }
+
+// HivedHive is one trusted hive and where its Keeper's public keys come from.
+// At least one of Keys and KeysURL is needed; both may be set.
+type HivedHive struct {
+	// Name is the hive's name, the hive claim of its tokens.
+	Name string `yaml:"name"`
+	// Keys are the Keeper's Ed25519 public keys, hex. During a rotation list
+	// the new key and the previous one.
+	Keys []string `yaml:"keys,omitempty"`
+	// KeysURL is the Keeper's key set, /.well-known/hived-keys.json. It is
+	// read at startup and every KeysRefresh; a failed read keeps the keys read
+	// last.
+	KeysURL string `yaml:"keysURL,omitempty"`
+	// KeysRefresh is how often KeysURL is read again. Default 5m.
+	KeysRefresh time.Duration `yaml:"keysRefresh,omitempty"`
 }
 
 // OIDCConfig configures OIDC (OpenID Connect) authentication.
@@ -693,9 +724,15 @@ func validate(cfg *Config) error {
 		// Built-in modes (including "" = the apikey default) are always valid; an
 		// out-of-tree mode registered in the auth registry (via pkg/plugin) is
 		// accepted via the injected lister. See extension.go.
-		builtinAuthModes := []string{"apikey", "oauth", "oidc", ""}
+		builtinAuthModes := []string{"apikey", "oauth", "oidc", "hived", ""}
 		if !contains(builtinAuthModes, cfg.Auth.Mode) && !listerHas(authModeLister, cfg.Auth.Mode) {
-			return fmt.Errorf("auth.mode must be one of: %s (got %q)", availableNames([]string{"apikey", "oauth", "oidc"}, authModeLister), cfg.Auth.Mode)
+			return fmt.Errorf("auth.mode must be one of: %s (got %q)", availableNames([]string{"apikey", "oauth", "oidc", "hived"}, authModeLister), cfg.Auth.Mode)
+		}
+		if cfg.Auth.Mode == "hived" && !cfg.Auth.Hived.Enabled() {
+			return fmt.Errorf("auth.mode is 'hived' but auth.hived.hives is empty")
+		}
+		if err := validateHived(cfg.Auth.Hived); err != nil {
+			return err
 		}
 		if (cfg.Auth.Mode == "apikey" || cfg.Auth.Mode == "oauth" || cfg.Auth.Mode == "") && len(cfg.Auth.APIKeys) == 0 {
 			return fmt.Errorf("at least one API key (or proxy secret) is required when auth.mode is %q", cfg.Auth.Mode)
@@ -716,6 +753,9 @@ func validate(cfg *Config) error {
 		}
 	}
 
+	if !cfg.Auth.Enabled && cfg.Auth.Hived.Enabled() {
+		return fmt.Errorf("auth.hived needs auth.enabled")
+	}
 	if err := validateSPIFFE(cfg.Auth); err != nil {
 		return err
 	}
@@ -783,3 +823,28 @@ func validateSPIFFE(a AuthConfig) error {
 	}
 	return nil
 }
+
+// validateHived checks the shape of auth.hived. Keys are parsed when the
+// verifier is built.
+func validateHived(h HivedAuthConfig) error {
+	seen := map[string]bool{}
+	for i, hive := range h.Hives {
+		if hive.Name == "" || len(hive.Name) > 63 || !hivedName.MatchString(hive.Name) {
+			return fmt.Errorf("auth.hived.hives[%d].name %q: want 1 to 63 of [A-Za-z0-9._-], starting and ending with a letter or digit", i, hive.Name)
+		}
+		if seen[hive.Name] {
+			return fmt.Errorf("auth.hived.hives: hive %q is listed twice", hive.Name)
+		}
+		seen[hive.Name] = true
+		if len(hive.Keys) == 0 && hive.KeysURL == "" {
+			return fmt.Errorf("auth.hived.hives[%q]: set keys, keysURL or both", hive.Name)
+		}
+		if hive.KeysRefresh < 0 {
+			return fmt.Errorf("auth.hived.hives[%q].keysRefresh must not be negative", hive.Name)
+		}
+	}
+	return nil
+}
+
+// hivedName is a valid label value, so a hive's name can label its jobs.
+var hivedName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`)

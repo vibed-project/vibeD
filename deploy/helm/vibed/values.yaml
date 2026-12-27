@@ -649,6 +649,17 @@ auth:
     scopes:
       - "openid"
       - "profile"
+  # -- hiveD Keeper tokens (PASETO v4.public), next to the mode above or
+  #    alone with mode "hived". A hive's tokens may use only the jobs API and
+  #    see only that hive's jobs. Off while hives is empty. See
+  #    docs/configuration/authentication.md.
+  hived:
+    audience: ""              # aud claim the tokens must carry; default "vibed"
+    hives: []
+    # - name: prod                       # the hive claim of its tokens
+    #   keys: ["<64 hex characters>"]    # Keeper public keys; and/or:
+    #   keysURL: "http://hived-keeper.hived.svc:8080/.well-known/hived-keys.json"
+    #   keysRefresh: 5m
   # -- SPIFFE workload identity for the API server (off while trustDomain is
   #    empty). Needs a SPIFFE Workload API on the nodes (SPIRE or another
   #    implementation) and its CSI driver. See

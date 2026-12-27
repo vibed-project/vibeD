@@ -1,8 +1,12 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
+
+	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 
 	"github.com/vibed-project/vibeD/internal/config"
 	"github.com/vibed-project/vibeD/internal/store"
@@ -28,6 +32,18 @@ func init() {
 			logger.Warn("auth.mode 'oauth' has no auth.trustedProxies configured: X-Forwarded-User will be ignored and all requests map to a single 'oauth-user' identity. Set auth.trustedProxies to the proxy CIDR(s) to enable per-user identity.")
 		}
 		return &Provider{Verifier: oauthPassthroughVerifier(resolveAPIKeys(cfg.APIKeys, logger), trusted, logger)}, nil
+	})
+
+	// "hived" accepts only Keeper tokens (auth.hived), for an installation
+	// that serves nothing but jobs to hives. Build adds the Keeper verifier
+	// in front of every mode; this one refuses everything else.
+	RegisterProvider("hived", func(cfg config.AuthConfig, _ store.UserStore, _ *slog.Logger) (*Provider, error) {
+		if !cfg.Hived.Enabled() {
+			return nil, fmt.Errorf("auth.mode is 'hived' but auth.hived.hives is empty")
+		}
+		return &Provider{Verifier: func(context.Context, string, *http.Request) (*mcpauth.TokenInfo, error) {
+			return nil, mcpauth.ErrInvalidToken
+		}}, nil
 	})
 
 	RegisterProvider("oidc", func(cfg config.AuthConfig, userStore store.UserStore, logger *slog.Logger) (*Provider, error) {
