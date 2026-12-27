@@ -386,6 +386,12 @@ func TestAppHealthFlagWiring(t *testing.T) {
 	if out := helmTemplate(t, "controller.appHealth.enabled=false"); !strings.Contains(out, "--app-health=false") {
 		t.Error("appHealth.enabled=false does not turn the checks off")
 	}
+	if strings.Contains(out, "--app-health-builtin") {
+		t.Error("checks of sandbox apps are on by default, want off")
+	}
+	if out := helmTemplate(t, "controller.appHealth.builtin=true"); !strings.Contains(out, "--app-health-builtin=true") {
+		t.Error("appHealth.builtin=true does not turn on the checks of sandbox apps")
+	}
 }
 
 // The workerd image is published per release, so like the loader it must

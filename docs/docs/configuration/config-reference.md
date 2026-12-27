@@ -387,6 +387,7 @@ controller:
     successThreshold: 2        # successes in a row before it is available again
     timeout: 2s                # per check
     concurrency: 16            # checks running at once
+    builtin: false             # also check sandbox apps (process running, port open)
 
 router:
   enabled: true

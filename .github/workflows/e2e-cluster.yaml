@@ -166,6 +166,8 @@ jobs:
           VIBED_E2E_AUTHZ_URL: http://localhost:18091
           # TLS inspection (egress credentials) needs the Envoy engine.
           VIBED_E2E_INSPECT: ${{ matrix.egress == 'envoy' && '1' || '' }}
+          # values-e2e.yaml turns on the health checks of sandbox apps.
+          VIBED_E2E_SANDBOX_HEALTH: "1"
         run: |
           set -euo pipefail
           kubectl port-forward -n vibed-system svc/vibed 18090:8080 &

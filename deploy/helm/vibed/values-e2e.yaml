@@ -51,3 +51,10 @@ egressControl:
     image:
       repository: localhost/vibed-egress-authz
       tag: dev
+
+# Check sandbox apps too (TestClusterSandboxHealth). Shorter interval so the
+# test sees a dead process within seconds; it also runs under every other test.
+controller:
+  appHealth:
+    builtin: true
+    interval: 10s

@@ -127,6 +127,11 @@ Main condition reasons:
 | `Healthy` | `Available=True` | Health checks of the `Ready` app pass (see [Availability](app-lifecycle.md#availability)). |
 | `LoaderUnreachable` | `Available=False` | Fast lane: the app's workerd loader does not answer. |
 | `WorkerNotLoaded` | `Available=False` | Fast lane: the loader lost the worker; it is redeployed at the next resync. |
+| `ProcessExited` | `Available=False` | Sandbox: the app's process exited with code 0. A redeploy starts it again. |
+| `ProcessFailed` | `Available=False` | Sandbox: the app's process exited with an error or was killed. A redeploy starts it again. |
+| `NotListening` | `Available=False` | Sandbox: the process runs but doesn't accept connections on the app port. |
+| `NoProcess` | `Available=False` | Sandbox: no app process runs in the pod. |
+| `AgentUnreachable` | `Available=False` | Sandbox: the pod's vibed-agent doesn't answer. |
 | `HealthCheckFailed` | `Available=False` | A runtime backend's health check failed without a reason of its own. |
 
 ## See also

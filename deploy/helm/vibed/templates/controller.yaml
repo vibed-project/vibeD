@@ -195,6 +195,9 @@ spec:
             - --app-health-success-threshold={{ .successThreshold | default 2 }}
             - --app-health-timeout={{ .timeout | default "2s" }}
             - --app-health-concurrency={{ .concurrency | default 16 }}
+            {{- if .builtin }}
+            - --app-health-builtin=true
+            {{- end }}
             {{- else }}
             - --app-health=false
             {{- end }}

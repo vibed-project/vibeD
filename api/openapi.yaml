@@ -789,7 +789,9 @@ components:
           description: >
             Whether a Ready app is serving right now, from regular health
             checks. False means it is deployed but not serving; reason and
-            message then carry the cause, and it recovers without a redeploy.
+            message then carry the cause. A runtime outage recovers by
+            itself; an app process that exited (ProcessExited,
+            ProcessFailed) needs a redeploy.
             Absent when the phase is not Ready or the app's runtime can't
             report health.
         url:              { type: string, format: uri }

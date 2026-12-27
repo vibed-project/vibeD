@@ -110,7 +110,7 @@ vibeD reports three condition types on `status.conditions`, using the standard `
 |---|---|---|
 | **SourceValid** | `spec.source` resolves to exactly one of `tarballRef` / `gitRef`. | `SourceMissing`, `SourceAmbiguous` |
 | **Ready** | The app is deployed: its source is injected and its process came up. | `Claiming`, `Starting`, `TemplateValidationPending`, `TemplateInvalid`, `TemplateMissing`, `ClaimFailed`, `AgentUnreachable`, `InjectFailed`, `ServiceFailed`, `RouterFailed`, `Suspended` |
-| **Available** | The app is serving right now. Only present while the phase is `Ready` and the app's runtime can report health. | `LoaderUnreachable`, `WorkerNotLoaded`, `HealthCheckFailed`, or a runtime backend's own reason |
+| **Available** | The app is serving right now. Only present while the phase is `Ready` and the app's runtime can report health. | `LoaderUnreachable`, `WorkerNotLoaded`, `ProcessExited`, `ProcessFailed`, `NotListening`, `NoProcess`, `AgentUnreachable`, `HealthCheckFailed`, or a runtime backend's own reason |
 
 ### Availability
 
@@ -122,13 +122,16 @@ While an app is not available:
 - the MCP tools, the dashboard and the `artifact.status_changed` event show the status `unavailable` with the cause;
 - the HTTP API returns `"available": false`, with the cause in `reason` and `message`.
 
-Redeploying doesn't help, because the cause is the platform and not the app's code. The controller only reports the state; it does not restart the app.
+The controller only reports the state; it doesn't restart anything. What to do depends on the cause:
+
+- **The runtime is down** (for example `LoaderUnreachable` or `AgentUnreachable`): wait. Redeploying doesn't help, because the cause is the platform, not the app's code.
+- **The app's process exited or failed** (`ProcessExited`, `ProcessFailed`): deploy the app again, which starts the process anew. Check the app's logs for why it stopped.
 
 | Runtime | Checked |
 |---|---|
 | workerd fast lane | Yes: whether the loader answers and has the app's worker. |
 | [Runtime backend](../extending/runtime-backends.md) plugins | If the backend implements `RuntimeBackendHealthReporter`. |
-| Sandboxes on the built-in `agent-sandbox` backend | Not yet. These apps have no `Available` condition and show `running` while `Ready`. |
+| Sandboxes on the built-in `agent-sandbox` backend (Node, Python, Go, static, ...) | Off by default; turn on with `controller.appHealth.builtin`. Then: whether the app's process runs and accepts connections on its port, from the sandbox's vibed-agent. While off, these apps have no `Available` condition and show `running` while `Ready`. |
 
 An available app is checked every 30 seconds, and every 5 seconds after a failed check. Three failures in a row make it unavailable, two successes in a row make it available again, so a single lost check changes nothing. With the defaults, an outage shows after about 10 to 45 seconds. Change the timing or turn the checks off with the Helm values under [`controller.appHealth`](../configuration/config-reference.md#helm-values-topology).
 
