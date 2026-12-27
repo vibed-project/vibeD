@@ -8,6 +8,13 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ### Added
 
+- **hiveD Keeper tokens** (`auth.hived`, off by default): vibeD verifies
+  PASETO v4.public tokens a hiveD Keeper signed, offline, with audience
+  `vibed`, next to any auth mode or alone (`mode: hived`). Jobs a Run creates
+  are owned by `hived:<hive>` and labelled with its Colony, Run and attempt
+  from the token. A run token sees only its Run's jobs, an operator token
+  those of its Colony or hive, and a Keeper token can't use anything but the
+  jobs API. Keys are configured or read from the Keeper's key set.
 - **Health checks for sandbox apps** (off by default): with
   `controller.appHealth.builtin`, apps on the built-in sandbox backend (Node,
   Python, Go, static, ...) also show `unavailable` when their process exited
@@ -70,16 +77,6 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   workerd rejects; workerd exited while a replica had no apps; and the loader
   was unreachable while its pod wasn't Ready, so a replaced pod never got its
   workers back.
-
-### Fixed
-
-- **workerd fast lane works with a real workerd.** Four defects kept worker
-  apps (`worker.js`) from ever serving on a Helm install: the loader had no
-  writable `/tmp`, so every deploy failed; the generated config used names
-  workerd rejects; workerd exited while a replica had no apps; and the loader
-  was unreachable while its pod wasn't Ready, so a replaced pod never got its
-  workers back. The docs now say that you have to build the workerd image
-  yourself: the chart's default is a placeholder.
 
 ## v0.8.0 — 2026-12-13
 

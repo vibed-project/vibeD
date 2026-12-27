@@ -4,7 +4,7 @@ sidebar_position: 2
 
 # Custom Auth Providers
 
-vibeD authenticates every request to its MCP, `/api`, `/v1`, and internal-source endpoints with a **bearer token verifier**. The core ships three modes (`apikey`, `oauth`, and `oidc`), but the verifier is pluggable: you can register your own **auth mode** (SAML SP, a bespoke JWT issuer, an internal token service) from a separate Go module without touching the core.
+vibeD authenticates every request to its MCP, `/api`, `/v1`, and internal-source endpoints with a **bearer token verifier**. The core ships four modes (`apikey`, `oauth`, `oidc` and `hived`, for [hiveD Keeper tokens](../configuration/authentication.md#hived-keeper-tokens)), but the verifier is pluggable: you can register your own **auth mode** (SAML SP, a bespoke JWT issuer, an internal token service) from a separate Go module without touching the core.
 
 You do this through the public extension surface in [`pkg/plugin`](https://github.com/vibed-project/vibeD/tree/main/pkg/plugin). It re-exports the internal auth types as aliases, so a value that satisfies `plugin.TokenVerifier` also satisfies the internal interface, so no adapter is needed.
 

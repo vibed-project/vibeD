@@ -121,6 +121,16 @@ func ReservedLabel(key string) bool {
 // Pod cache select on it.
 const LabelJob = "vibed.dev/job"
 
+// Labels of a job created with a hiveD Keeper token, from the token's
+// claims. Clients can't set them (reserved prefix), so they say which hive,
+// Colony, Run and attempt created the job.
+const (
+	LabelHivedHive    = "vibed.dev/hived-hive"
+	LabelHivedColony  = "vibed.dev/hived-colony"
+	LabelHivedRun     = "vibed.dev/hived-run"
+	LabelHivedAttempt = "vibed.dev/hived-attempt"
+)
+
 // JobResources sets the CPU and memory of a job's container. Requests equal
 // limits. Strings use Kubernetes quantity syntax ("500m", "256Mi").
 type JobResources struct {

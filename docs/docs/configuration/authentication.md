@@ -116,9 +116,51 @@ The external proxy (e.g., OAuth2 Proxy, Pomerium, or an API gateway) should:
 
 The `apikey-` prefix is reserved for static API keys. vibeD rejects a request with `401` when the forwarded user ID starts with `apikey-`, so a forwarded identity can never resolve to a user record that an earlier `apikey`-mode run provisioned on the same store, or take that record's role. OIDC mode behaves the same way: a token whose subject matches an existing non-OIDC account (such as `apikey-<name>`) is rejected. Make sure your proxy does not forward user IDs in that namespace.
 
+### hiveD Keeper Tokens
+
+[hiveD](https://vibed.run/hived/) runs each agent attempt as a vibeD [job](../concepts/jobs.md). Its Keeper can authenticate with tokens it signs itself, instead of an API key that would see every app. vibeD verifies them offline with the Keeper's public keys and calls nothing per request.
+
+Keeper tokens work next to any mode: a bearer token that starts with `v4.public.` goes to the Keeper verifier, every other token to the configured mode. With `mode: "hived"` the installation accepts Keeper tokens only.
+
+```yaml
+auth:
+  enabled: true
+  mode: "oidc"                 # people sign in as before
+  hived:
+    audience: "vibed"          # the default
+    hives:
+      - name: prod             # the hive claim of its tokens
+        keys:                  # the Keeper's Ed25519 public keys, hex
+          - "1eb9dbbbbc04…"
+        # and/or the Keeper's key set, read at startup and every keysRefresh:
+        keysURL: "http://hived-keeper.hived.svc:8080/.well-known/hived-keys.json"
+        keysRefresh: 5m
+```
+
+vibeD accepts a token only if all of this holds:
+
+- It is PASETO `v4.public`, signed by a key listed for the hive in its `hive` claim. The `kid` in the footer picks the key; vibeD derives each key's ID from the key itself, as the Keeper does, so a key set can't relabel a key.
+- `iss` is `hived-keeper` and `aud` is the configured audience. A token the Keeper issued for routeD, StewarD, mindD or a tool server is refused.
+- `nbf` and `exp` are set and the token is valid now, with 60 seconds of clock skew allowed. A run token may be valid for at most 24 hours, an operator token for at most 7 days.
+- `use` is `run` (with a colony, a run and an attempt) or `operator` (with one colony or `allColonies`, and no run). Bootstrap tokens and every other use are refused.
+
+What a hive may do:
+
+| Token | Create jobs | See, stop, delete and read logs of |
+|---|---|---|
+| `run` | Yes, owned by `hived:<hive>` and labelled with its Colony, Run and attempt | The hive's jobs of that Run |
+| `operator` for a Colony | No | The hive's jobs of that Colony |
+| `operator` with `allColonies` | No | All of the hive's jobs |
+
+A Keeper token reaches only the jobs API (`/v1/jobs…`) and `GET /v1/capabilities`; every other endpoint answers `403`. A hive has no user record and never the admin role, and an [authorizer](../extending/auth-providers.md) can deny a hive more but never allow it more. While hives are configured, a token of any other mode whose user ID starts with `hived:` is refused, so no other provider can act as a hive. Every create is in the [audit log](audit-log.md) with the hive as actor and the Colony, Run and attempt in its detail, and with the person the Run acts for (`onBehalfOfIss`, `onBehalfOf`) when the Keeper set them.
+
+**Keys.** List the new key next to the previous one while the Keeper rotates, or use `keysURL`. A key set that can't be read keeps the keys read last; one that can't be read at startup is logged, and that hive's tokens are refused until it can. There is no per-token revocation: remove a key to cut off every token it signed. Read `keysURL` over a network you trust or over HTTPS, since whoever can change the key set can sign tokens for that hive.
+
+`jobs.maxActivePerOwner` counts per hive: raise it to the number of Runs the hive runs at once.
+
 ### Custom Modes (Extensible Registry)
 
-Auth modes are a registry, not a fixed enum. The core registers `apikey`, `oauth`, and `oidc` from `init()`, and an out-of-tree Go module can register additional modes (for example a SAML SP or a bespoke JWT issuer) the same way, without patching the core. Set `auth.mode` to the registered name and vibeD resolves the provider at startup:
+Auth modes are a registry, not a fixed enum. The core registers `apikey`, `oauth`, `oidc` and `hived` from `init()`, and an out-of-tree Go module can register additional modes (for example a SAML SP or a bespoke JWT issuer) the same way, without patching the core. Set `auth.mode` to the registered name and vibeD resolves the provider at startup:
 
 ```yaml
 auth:

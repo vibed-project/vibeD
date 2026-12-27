@@ -141,6 +141,7 @@ For shared/enterprise installs, enable the governance controls (each has a dedic
 ## Security checklist
 
 - [ ] `auth.enabled: true` before exposing the API
+- [ ] (hiveD) the Keeper authenticates with its own tokens (`auth.hived`), not an API key that sees every app; `keysURL` over HTTPS or a trusted in-cluster network
 - [ ] Image tags pinned to a release (not `latest`)
 - [ ] `runtime.sandboxNetworkPolicy: Unmanaged` + `networkPolicy.enabled: true`
 - [ ] `storage.tarball.backend: s3` (never `served`)

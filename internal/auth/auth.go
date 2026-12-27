@@ -59,8 +59,20 @@ func Build(cfg config.AuthConfig, userStore store.UserStore, logger *slog.Logger
 		return nil, nil, fmt.Errorf("auth provider %q returned no verifier", cfg.Mode)
 	}
 
+	verifier := prov.Verifier
+	hivedOn := cfg.Hived.Enabled()
+	if hivedOn {
+		// The refresh of keysURL runs for the life of the process.
+		hv, err := NewHivedVerifier(context.Background(), cfg.Hived, nil, logger)
+		if err != nil {
+			return nil, nil, err
+		}
+		verifier = withHived(hv.TokenVerifier(), verifier)
+		logger.Info("hiveD Keeper tokens accepted", "hives", len(cfg.Hived.Hives), "audience", hv.audience)
+	}
+
 	opts := &mcpauth.RequireBearerTokenOptions{}
-	tokenMiddleware := mcpauth.RequireBearerToken(prov.Verifier, opts)
+	tokenMiddleware := mcpauth.RequireBearerToken(verifier, opts)
 	logger.Info("authentication enabled", "mode", cfg.Mode, "loginRoutes", len(prov.Routes))
 
 	// Resolve the caller's identity ONCE per request (with a bounded TTL cache
@@ -76,6 +88,18 @@ func Build(cfg config.AuthConfig, userStore store.UserStore, logger *slog.Logger
 			// Let token auth run first (sets user identity in context)
 			// We intercept by wrapping next with a status checker
 			statusChecker := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if hivedOn {
+					if _, ok := HivePrincipalFromContext(r.Context()); ok {
+						// A hive is not a user: no user record, no role, and
+						// only the jobs API.
+						if !hivedPathAllowed(r) {
+							http.Error(w, "a hiveD token may only call the jobs API", http.StatusForbidden)
+							return
+						}
+						next.ServeHTTP(w, r)
+						return
+					}
+				}
 				userID := UserIDFromContext(r.Context())
 				if userID != "" {
 					ident := IdentityFromContext(r.Context())
@@ -569,6 +593,11 @@ func RoleMiddleware(roleMap map[string]string, userStore store.UserStore) func(h
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			userID := UserIDFromContext(r.Context())
+			if _, hive := HivePrincipalFromContext(r.Context()); hive {
+				// Never an admin, whatever a user record of that ID says.
+				next.ServeHTTP(w, r.WithContext(WithRole(r.Context(), "user")))
+				return
+			}
 			if userID != "" {
 				var role string
 				if userID == staticKeyUserID(r.Context()) {
