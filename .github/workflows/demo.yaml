@@ -1,8 +1,8 @@
 name: Stack demo
 
 # Runs demo/ the way a visitor does: released images, each project alone, then
-# the connected story. It runs nightly too, since a new engine or kind version
-# can break it without a change here.
+# the connected story and the identity chapter. It runs nightly too, since a
+# new engine or kind version can break it without a change here.
 
 on:
   pull_request:
@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [routed, mindd, steward, hived, vibed, all]
+        part: [routed, mindd, steward, hived, vibed, all, identity]
     env:
       DEMO_ENGINE: docker
     steps:

@@ -22,6 +22,7 @@ Only interested in one of them? Each project has a chapter that runs without the
 | `./demo.sh up steward` | A narrow grant, a suggestion, a revocation, the ledger | nothing |
 | `./demo.sh up hived` | A killed Cell that resumes, a denied tool, an approval | Postgres, a small tool server, and mindD, which hiveD needs for checkpoints |
 | `./demo.sh up vibed` | Files in over MCP, a URL out, a redeploy | a kind cluster |
+| `./demo.sh up identity` | A Cell as a vibeD job, Run tokens at routeD and StewarD ([below](#identity-across-the-stack)) | a kind cluster, routeD, mindD, a second Keeper, StewarD in shared mode |
 
 :::caution Demo, not an install
 Passwords are public, nothing between the containers is encrypted, and hiveD's Keeper holds your container engine's socket, which gives it the same power over this machine as you (rootless Podman) or root (Docker). Follow each project's installation guide to run it for real.
@@ -31,9 +32,9 @@ Passwords are public, nothing between the containers is encrypted, and hiveD's K
 
 - **Podman, or Docker 28 or newer**, with Compose v2 (`docker compose` or `docker-compose`, also when you use Podman). Podman is used if both are there; `DEMO_ENGINE=docker` switches.
 - **curl** and **jq**.
-- For `all` and `vibed` also **kind**, **kubectl** and **helm**.
+- For `all`, `vibed` and `identity` also **kind**, **kubectl** and **helm**.
 
-The demo uses ports 8901 to 8908 and 8980 on `localhost`, its own kind cluster (`vibed-demo`) and its own kubeconfig. It does not touch your other clusters or your `~/.kube/config`.
+The demo uses ports 8901 to 8908 and 8980 on `localhost` (the identity chapter also 8911 to 8916), its own kind cluster (`vibed-demo`) and its own kubeconfig. It does not touch your other clusters or your `~/.kube/config`.
 
 ## The story
 
@@ -131,11 +132,32 @@ At the end, hiveD's events, routeD's decisions and StewarD's ledger are printed 
 
 Every `✓` in the output is a check. If one fails, the demo stops and says what it got instead. The same script runs in vibeD's CI.
 
+## Identity across the stack
+
+`./demo.sh up identity` is a separate chapter, not part of `all`. It shows how the projects tell each other which Run is calling, as [ADR-0003](../adr/ADR-0003-identity-across-the-stack.md) describes. hiveD's Keeper signs a short token for each Run and each service the Run calls, and each service checks it with the hive's public key.
+
+1. **A Cell runs as a vibeD job.** A second Keeper uses `HIVED_EXECUTOR=vibed` and `HIVED_VIBED_AUTH=keeper`. vibeD trusts the hive's key (`auth.hived`) and gets no API key from the Keeper. The chapter shows the `VibedJob`, owned by `hived:vibed-demo`, and the Run finishing.
+2. **routeD wants a Run token.** routeD reads the Keeper's keys (`--run-token-keys-url`). The Run's model call carries its token and works; a call without a token gets `401`.
+3. **StewarD in shared mode.** Ada signs in through a demo sign-in service and binds the agent. A Run token with `aud: steward` gets her profile; a token for routeD is refused.
+
+Part of the output:
+
+```
+▸ routeD answers only a request with a Run token
+  ✓ routeD's decision for the Run's model call names the Run: acme/id-233138 → gpt-mini-us
+  ✓ a call without a token: 401
+  routeD: a run token is required
+```
+
+It needs kind, kubectl and helm, like `vibed`, and more memory: it adds vibeD's egress proxy, a second Keeper, mindD and StewarD with Postgres. The first start pulls more images and takes a few minutes. vibeD is installed with API keys, jobs, network policies and egress control on, so run `./demo.sh up vibed` or `./demo.sh up all` again afterwards to get the open vibeD back.
+
+SPIFFE, a policy decision point and OIDC sign-in for operators are not in the demo. The [auth end-to-end test](../development/auth-e2e.md) covers them.
+
 ## What is simplified
 
 - **The model is scripted.** It shows that the parts work together, not how good a model is. It does read the profile it is given: change the preference in `lib.sh` and the page changes.
-- **Cells are local containers.** hiveD cannot start them as vibeD sandboxes yet; see [hiveD's roadmap](/hived/roadmap). On Podman, a Cell can reach services on your machine's network, which Docker 28 and newer prevents.
-- **A small proxy opens StewarD to the other containers.** StewarD's local mode listens on loopback only, so a proxy in its network namespace (`services/steward_proxy.py`) passes the UI, the REST API and the Keeper's MCP calls through. It holds no key, and it is part of the demo, not of StewarD. A shared StewarD would verify hiveD's Run tokens instead of a client key.
+- **Cells are local containers** in the connected story. The [identity chapter](#identity-across-the-stack) runs them as vibeD jobs. On Podman, a local Cell can reach services on your machine's network, which Docker 28 and newer prevents.
+- **A small proxy opens StewarD to the other containers.** StewarD's local mode listens on loopback only, so a proxy in its network namespace (`services/steward_proxy.py`) passes the UI, the REST API and the Keeper's MCP calls through. It holds no key, and it is part of the demo, not of StewarD. A shared StewarD verifies hiveD's Run tokens instead, as the identity chapter shows.
 - **vibeD has no login here**, and runs static sites only. kind has no Kata, so sandboxes are ordinary pods.
 
 ## Change it
@@ -160,7 +182,7 @@ This removes the containers, Cells, networks, volumes, keys and the kind cluster
 
 ## If something fails
 
-- **A port is in use.** Another program listens on 8901 to 8908 or 8980. Stop it, then run `./demo.sh down` and start again.
+- **A port is in use.** Another program listens on 8901 to 8916 or 8980. Stop it, then run `./demo.sh down` and start again.
 - **The report's URL does not open.** `*.localhost` works in Chrome and Firefox. Safari needs an `/etc/hosts` entry.
 - **kind does not start on rootless Podman.** See kind's [rootless notes](https://kind.sigs.k8s.io/docs/user/rootless/).
 - **Anything else.** `./demo.sh status` shows what runs; `docker logs vibed-demo-keeper` (or `podman logs`) usually has the reason.

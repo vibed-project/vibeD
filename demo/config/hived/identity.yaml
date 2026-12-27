@@ -1,0 +1,21 @@
+# chapters/identity.sh: one agent without tools. Its Run asks routeD for a
+# model with a Run token, and its Cell is a vibeD job.
+apiVersion: hived/v1alpha1
+kind: Colony
+metadata: { name: acme }
+spec: { displayName: Acme }
+---
+apiVersion: hived/v1alpha1
+kind: Agent
+metadata: { name: reader, colony: acme }
+spec: { description: answers one question }
+---
+apiVersion: hived/v1alpha1
+kind: AgentVersion
+metadata: { name: reader-v1, colony: acme }
+spec:
+  agent: reader
+  version: v1
+  instructions: Answer in one sentence.
+  model: { provider: routed, name: auto }
+  limits: { maxSteps: 4, timeout: 600s }

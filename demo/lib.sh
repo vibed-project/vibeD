@@ -16,6 +16,10 @@ STEWARD_URL=http://localhost:8905
 FEEDBACK_URL=http://localhost:8906
 VIBED_URL=http://localhost:8908
 APPS_PORT=8980
+# chapters/identity.sh
+ROUTED_ID_URL=http://localhost:8911
+KEEPER_ID_URL=http://localhost:8913
+STEWARD_ID_URL=http://localhost:8915
 
 # ---- output ------------------------------------------------------------------
 if [[ -t 1 || -n "${FORCE_COLOR:-}" ]]; then
@@ -131,8 +135,9 @@ quiet() { # run a command; show its output only if it fails
 
 part_up() {
   case "$1" in
-    vibed) vibed_up; return ;;
-    all)   vibed_up ;;
+    vibed)    vibed_up; return ;;
+    all)      vibed_up ;;
+    identity) keys_up; vibed_up identity; identity_up; return ;;
   esac
   keys_up
   say "starting $1 … (the first time, this pulls images)"
@@ -173,23 +178,49 @@ cluster_exists() {
 
 k() { kubectl --context "kind-$CLUSTER" "$@"; }
 
-vibed_up() {
+# vibeD on kind. "identity" adds jobs and trust in the hive's Keeper key
+# (config/vibed-identity.yaml), which also turns on API keys: the other
+# chapters' open MCP endpoint is then closed, so each install says which it is.
+vibed_up() { # [identity]
   need kind https://kind.sigs.k8s.io; need kubectl https://kubernetes.io/docs/tasks/tools/; need helm https://helm.sh
   local url="https://github.com/kubernetes-sigs/agent-sandbox/releases/download/$AGENT_SANDBOX_VERSION"
+  local flavour=${1:-plain} chart=oci://ghcr.io/vibed-project/charts/vibed
   if ! cluster_exists; then
     say "creating the kind cluster $CLUSTER …"
     quiet delegated kind create cluster --config "$DEMO_DIR/config/kind.yaml" --wait 180s
   else
     kind export kubeconfig --name "$CLUSTER" >/dev/null 2>&1
   fi
-  if [[ "$(k -n vibed-system get deploy vibed -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" != 1 ]]; then
+  if [[ "$(k -n vibed-system get deploy vibed -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" != 1 ||
+    "$(cat "$STATE/vibed-flavour" 2>/dev/null || echo plain)" != "$flavour" ]]; then
     say "installing agent-sandbox $AGENT_SANDBOX_VERSION and vibeD $VIBED_VERSION …"
     quiet k apply --server-side -f "$url/sandbox.yaml"
     quiet k apply --server-side -f "$url/extensions.yaml"
     quiet k wait --for=condition=Established --timeout=120s crd --all
     quiet k -n agent-sandbox-system rollout status deploy --timeout=300s
-    quiet helm upgrade --install vibed oci://ghcr.io/vibed-project/charts/vibed --version "$VIBED_VERSION" \
-      --kube-context "kind-$CLUSTER" -n vibed-system --create-namespace -f "$DEMO_DIR/config/vibed.yaml" --wait --timeout 10m
+    local values=(-f "$DEMO_DIR/config/vibed.yaml")
+    if [[ "$flavour" == identity ]]; then
+      # Helm installs CRDs only once; an older install lacks VibedJob.
+      helm show crds "$chart" --version "$VIBED_VERSION" >"$STATE/vibed-crds.yaml" 2>/dev/null
+      quiet k apply --server-side -f "$STATE/vibed-crds.yaml"
+      [[ -s "$STATE/keys/vibed-api-key" ]] || (umask 077; head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$STATE/keys/vibed-api-key")
+      k create namespace vibed-system --dry-run=client -o yaml | quiet k apply -f -
+      k -n vibed-system create secret generic vibed-demo-api-key --from-file=api-key="$STATE/keys/vibed-api-key" \
+        --dry-run=client -o yaml | quiet k apply -f -
+      values+=(-f "$DEMO_DIR/config/vibed-identity.yaml"
+        --set-json "auth.hived.hives=[{\"name\":\"$HIVE\",\"keys\":[\"$(<"$STATE/keys/keeper.pub")\"]}]")
+    fi
+    quiet helm upgrade --install vibed "$chart" --version "$VIBED_VERSION" \
+      --kube-context "kind-$CLUSTER" -n vibed-system --create-namespace "${values[@]}" --wait --timeout 10m
+    echo "$flavour" >"$STATE/vibed-flavour"
+    # After an upgrade the new controller waits until the old one's lease runs
+    # out; until then a deploy stays "deploying".
+    local i holder
+    for ((i = 0; i < 90; i++)); do
+      holder=$(k -n vibed-system get lease vibed-controller.vibed.dev -o jsonpath='{.spec.holderIdentity}' 2>/dev/null || true)
+      [[ -n "$holder" && "$(k -n vibed-system get pod "${holder%%_*}" -o jsonpath='{.metadata.deletionTimestamp}{.status.phase}' 2>/dev/null)" == Running ]] && break
+      sleep 1
+    done
   fi
   wait_url vibeD "$VIBED_URL/healthz"
 }
@@ -213,11 +244,13 @@ mindd_token() { # tenant agent ns ops
   mindctl token issue --secret-key-hex "$(<"$STATE/keys/mindd.key")" --tenant "$1" --agent "$2" --ns "$3" --ops "$4" --ttl 10m
 }
 
+# HIVED_KEEPER picks the Keeper container: chapters/identity.sh uses its own.
 hived() {
+  local keeper=${HIVED_KEEPER:-vibed-demo-keeper}
   if [[ -z "${HIVED_OPERATOR_TOKEN:-}" ]]; then
-    HIVED_OPERATOR_TOKEN=$("$ENGINE" exec vibed-demo-keeper hived-keeper token issue --subject demo --all-colonies --ttl 1h)
+    HIVED_OPERATOR_TOKEN=$("$ENGINE" exec "$keeper" hived-keeper token issue --subject demo --all-colonies --ttl 1h)
   fi
-  "$ENGINE" exec vibed-demo-keeper hived --token "$HIVED_OPERATOR_TOKEN" "$@"
+  "$ENGINE" exec "$keeper" hived --token "$HIVED_OPERATOR_TOKEN" "$@"
 }
 
 run_json() { hived --colony "$1" get run "$2" -o json; }  # colony run
@@ -318,4 +351,95 @@ mcp_call() { # url tool arguments-json [bearer]
 app_get() { # url
   local host=${1#http://}; host=${host%%[:/]*}
   curl -fsS --max-time 5 --resolve "$host:$APPS_PORT:127.0.0.1" "$1"
+}
+
+# ---- the identity chapter ------------------------------------------------------
+# A second Keeper whose Cells are vibeD jobs, routeD that wants a Run token,
+# and StewarD in shared mode with a demo sign-in service (compose profile
+# identity).
+kind_ip() { # container: its address on kind's network, which the node shares
+  "$ENGINE" inspect "$1" | jq -r '.[0].NetworkSettings.Networks.kind.IPAddress // empty'
+}
+
+# A Service in the namespace hived whose Pod passes connections on to a
+# container of the demo (services/forward.py), so a Cell reaches it as
+# <name>.hived. vibeD opens a job's NetworkPolicy to the Pods a Service selects.
+forward() { # name port ip
+  k -n hived create configmap forward --from-file="$DEMO_DIR/services/forward.py" --dry-run=client -o yaml | quiet k apply -f -
+  k -n hived delete pod "fwd-$1" --ignore-not-found --wait >/dev/null
+  k apply -f - >/dev/null <<YAML
+apiVersion: v1
+kind: Pod
+metadata: { name: fwd-$1, namespace: hived, labels: { app: $1 } }
+spec:
+  containers:
+    - name: forward
+      image: docker.io/library/python:3.13-alpine
+      command: [python, -u, /app/forward.py, "$2", "$3", "$2"]
+      ports: [{ containerPort: $2 }]
+      readinessProbe: { tcpSocket: { port: $2 }, periodSeconds: 1 }
+      securityContext: { runAsUser: 65534, runAsNonRoot: true, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+      volumeMounts: [{ name: app, mountPath: /app }]
+  volumes: [{ name: app, configMap: { name: forward } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: $1, namespace: hived }
+spec: { selector: { app: $1 }, ports: [{ port: $2, targetPort: $2 }] }
+YAML
+  quiet k -n hived wait --for=condition=Ready "pod/fwd-$1" --timeout=180s
+}
+
+pymint() { # mint.py arguments, in a throwaway container
+  "$ENGINE" run --rm --user 0:0 -v "$DEMO_DIR/services:/app:ro,z" -v "$STATE/keys:/keys:ro,z" \
+    docker.io/library/python:3.13-alpine python /app/mint.py "$@"
+}
+
+identity_up() {
+  say "starting the identity chapter … (the first time, this pulls images)"
+  mkdir -p "$STATE/identity"
+  "$ENGINE" image inspect docker.io/library/python:3.13-alpine >/dev/null 2>&1 || quiet "$ENGINE" pull docker.io/library/python:3.13-alpine
+  # StewarD's configuration names the Keeper's public key and its ID.
+  local pub kid; pub=$(<"$STATE/keys/keeper.pub"); kid=$(pymint kid "$pub")
+  echo demo-only-not-a-secret >"$STATE/identity/steward-client-secret"
+  cat >"$STATE/identity/steward.yaml" <<YAML
+mode: shared
+listen: ":8915"
+public_url: http://localhost:8915
+database: { url_env: STEWARD_DB }
+oidc: { issuer: "http://127.0.0.1:8916", client_id: steward, client_secret_file: /cfg/steward-client-secret }
+roles: { org_admin: [steward-admins] }
+trusted_issuers:
+  - hive: $HIVE
+    keys: [{ kid: "$kid", public_key_hex: "$pub" }]
+YAML
+  chmod 755 "$STATE/identity"; chmod 644 "$STATE/identity"/*
+  quiet compose --profile identity up -d identity-postgres mindd-postgres mindd model steward-idp
+  # The Keeper asks vibeD on the kind node at startup, so it joins kind's
+  # network first. Cells call the Keeper and mindD on that network.
+  quiet compose --profile identity create keeper-id
+  "$ENGINE" network connect kind vibed-demo-keeper-id >/dev/null 2>&1 || true
+  "$ENGINE" network connect kind vibed-demo-mindd >/dev/null 2>&1 || true
+  quiet compose --profile identity start keeper-id
+  wait_url "the identity Keeper" "$KEEPER_ID_URL/readyz"
+  local keeper_ip mind_ip
+  keeper_ip=$(kind_ip vibed-demo-keeper-id); mind_ip=$(kind_ip vibed-demo-mindd)
+  [[ -n "$keeper_ip" && -n "$mind_ip" ]] || die "could not connect the Keeper and mindD to kind's network"
+  # The node pulls the Drone now, so the first Run does not wait for it.
+  quiet "$ENGINE" exec "$CLUSTER-control-plane" crictl pull "ghcr.io/vibed-project/hived-drone:$HIVED_VERSION"
+  quiet "$ENGINE" exec "$CLUSTER-control-plane" crictl pull docker.io/library/python:3.13-alpine
+  k create namespace hived --dry-run=client -o yaml | quiet k apply -f -
+  forward hived-keeper 8080 "$keeper_ip"
+  forward mind 7777 "$mind_ip"
+  quiet compose --profile identity up -d routed-id
+  wait_url "routeD (Run tokens)" "$ROUTED_ID_URL/readyz"
+  wait_url "the model" "$MODEL_URL/healthz"
+}
+
+# A new, empty StewarD: its database is dropped and made again.
+steward_id_fresh() {
+  quiet compose --profile identity rm -sf steward-id
+  quiet compose --profile identity exec -T identity-postgres psql -U hived -d hived -q -c 'DROP DATABASE IF EXISTS steward' -c 'CREATE DATABASE steward'
+  quiet compose --profile identity up -d steward-id
+  wait_url "StewarD (shared mode)" "$STEWARD_ID_URL/readyz"
 }
