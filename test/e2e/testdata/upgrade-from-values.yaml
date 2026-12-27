@@ -2,8 +2,9 @@
 # upgrade E2E (.github/workflows/e2e-cluster.yaml, job "upgrade"). It mirrors
 # deploy/helm/vibed/values-kind.yaml but keeps the chart's default images, so
 # every component runs the release's published ghcr.io images at the chart's
-# appVersion. Only the static-nginx pool is enabled to keep pulls small (the
-# previous release's name for the pool this chart calls static).
+# appVersion. Only the static-site pool is enabled to keep pulls small; the
+# workflow enables it under the release's name for it (static-nginx before
+# v0.8.0, static since); v0.8.0's chart refuses the old name.
 service:
   type: NodePort
   nodePort: 31808
@@ -30,7 +31,6 @@ workerd:
   enabled: false
 
 warmPools:
-  static-nginx: { enabled: true,  replicas: 3, resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { cpu: 200m, memory: 128Mi } } }
   node-24:      { enabled: false }
   python-313:   { enabled: false }
   go-123:       { enabled: false }

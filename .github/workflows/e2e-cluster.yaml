@@ -299,7 +299,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: ["0.7.0"]
+        # pool: the release's name for the static-site pool (static-nginx
+        # before v0.8.0).
+        include:
+          - { from: "0.7.0", pool: static-nginx }
+          - { from: "0.8.0", pool: static }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -356,15 +360,16 @@ jobs:
             --version "${{ matrix.from }}" \
             -n vibed-system --create-namespace \
             -f test/e2e/testdata/upgrade-from-values.yaml \
+            --set-json 'warmPools.${{ matrix.pool }}={"enabled":true,"replicas":3,"resources":{"requests":{"cpu":"50m","memory":"32Mi"},"limits":{"cpu":"200m","memory":"128Mi"}}}' \
             --wait --timeout 8m
           kubectl get deploy -n vibed-system -o wide
 
-      - name: Wait for the static-nginx warm pool
-        # The previous release still calls the static pool static-nginx; the
+      - name: Wait for the ${{ matrix.pool }} warm pool
+        # A release before v0.8.0 calls the static pool static-nginx; the
         # upgrade renames it to static (apps keep their claimed sandboxes).
         run: |
           for i in $(seq 1 100); do
-            ready=$(kubectl get sandboxwarmpool static-nginx -n vibed-apps \
+            ready=$(kubectl get sandboxwarmpool ${{ matrix.pool }} -n vibed-apps \
               -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo 0)
             echo "warm pool readyReplicas=${ready:-0}"
             [ "${ready:-0}" -ge 2 ] && exit 0
