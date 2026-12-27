@@ -1,0 +1,13 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+# The cluster E2E (.github/workflows/e2e-cluster.yaml). Like kind-config.yaml,
+# but it maps only host port 80, to Caddy, which the tests use to open apps at
+# http://<label>.localhost; they reach everything else with port-forwards. On
+# the hosted runners another process sometimes holds port 443 already, and
+# kind then fails to create the cluster.
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 31080
+        hostPort: 80
+        protocol: TCP
