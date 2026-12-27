@@ -6,6 +6,14 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+### New
+
+- **Demo: an identity chapter.** `demo/demo.sh up identity` runs a Run's Cell
+  as a vibeD job with the Keeper's own token, shows routeD refusing a model
+  call without a Run token, and StewarD in shared mode giving a profile only
+  to a token for StewarD. It needs vibeD 0.9.0 (jobs, Keeper tokens). See
+  [Try the stack](https://vibed.run/docs/getting-started/try-the-stack#identity-across-the-stack).
+
 ## v0.9.0 — 2026-12-27
 
 This release is about identity and authorization across the stack

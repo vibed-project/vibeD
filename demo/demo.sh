@@ -4,6 +4,8 @@
 #   ./demo.sh up all        start everything and run the connected story
 #   ./demo.sh up routed     start one project and run its chapter
 #                           (routed, mindd, steward, hived, vibed)
+#   ./demo.sh up identity   the stack's identity features: Cells as vibeD
+#                           jobs, Run tokens at routeD and StewarD
 #   ./demo.sh run <part>    run it again, without starting anything
 #   ./demo.sh status        what is running
 #   ./demo.sh down          remove everything the demo created
@@ -13,7 +15,7 @@
 DEMO_ROOT="$(cd "$(dirname "$0")" && pwd)"
 . "$DEMO_ROOT/lib.sh"
 
-usage() { sed -n '2,13p' "$DEMO_ROOT/demo.sh" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,15p' "$DEMO_ROOT/demo.sh" | sed 's/^# \{0,1\}//'; exit 2; }
 
 args=()
 for a in "$@"; do
@@ -23,7 +25,7 @@ action="${args[0]:-}" part="${args[1]:-}"
 
 case "$action" in
   up|run)
-    case "$part" in all|routed|mindd|steward|hived|vibed) ;; *) usage ;; esac
+    case "$part" in all|routed|mindd|steward|hived|vibed|identity) ;; *) usage ;; esac
     need "$ENGINE" "https://podman.io or https://docs.docker.com/engine/"; need curl https://curl.se; need jq https://jqlang.org
     if [[ "$action" == up ]]; then engine_up; part_up "$part"; fi
     "$DEMO_ROOT/chapters/$part.sh"
@@ -38,9 +40,10 @@ case "$action" in
     engine_up
     say "removing the demo …"
     # Cells are the Keeper's, not compose's: stop the Keeper, then remove them by label.
-    "$ENGINE" rm -f vibed-demo-keeper >/dev/null 2>&1 || true
+    # The identity Keeper's Cells are vibeD jobs, which go with the cluster.
+    "$ENGINE" rm -f vibed-demo-keeper vibed-demo-keeper-id >/dev/null 2>&1 || true
     for c in $("$ENGINE" ps -aq --filter "label=hived.hive=$HIVE"); do "$ENGINE" rm -f -v "$c" >/dev/null 2>&1 || true; done
-    quiet compose --profile all down -v --remove-orphans
+    quiet compose --profile all --profile identity down -v --remove-orphans
     for n in $("$ENGINE" network ls -q --filter "label=hived.hive=$HIVE"); do "$ENGINE" network rm -f "$n" >/dev/null 2>&1 || "$ENGINE" network rm "$n" >/dev/null 2>&1 || true; done
     if cluster_exists; then quiet kind delete cluster --name "$CLUSTER"; fi
     if [[ -s "$STATE/podman-service.pid" ]]; then kill "$(<"$STATE/podman-service.pid")" 2>/dev/null || true; rm -f "$PODMAN_SOCKET"; fi

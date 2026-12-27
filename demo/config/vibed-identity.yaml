@@ -1,0 +1,18 @@
+# vibeD for chapters/identity.sh, on top of vibed.yaml: jobs for hiveD's
+# Cells, and trust in the hive's Keeper key, which lib.sh adds with
+# --set-json auth.hived.hives. Keeper tokens need auth on, so API keys are on
+# too; the key is in .state/keys/vibed-api-key.
+auth:
+  enabled: true
+  mode: apikey
+  existingSecret: vibed-demo-api-key
+jobs:
+  enabled: true
+  allowedImages: ["ghcr.io/vibed-project/hived-drone"]
+  requireDigest: false
+  # The Services lib.sh creates in the namespace hived, for the Keeper and
+  # mindD. A job may reach only these and the hosts it names.
+  allowedServices: ["hived/hived-keeper:8080", "hived/mind:7777"]
+# hiveD's Keeper refuses a vibeD whose jobs can reach anything: it needs both.
+networkPolicy: { enabled: true }
+egressControl: { enabled: true }
