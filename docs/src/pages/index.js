@@ -15,7 +15,7 @@ const PROJECTS = [
     role: 'Sandboxes',
     accent: 'var(--stack-vibed)',
     logo: '/img/vibed-logo.webp',
-    status: 'v0.8.0',
+    status: 'v0.9.0',
     docs: '/docs/',
     repo: 'vibeD',
     body: 'An AI agent deploys a small web app over MCP and gets a URL back in seconds. Each app runs in a hardware-isolated sandbox on your own Kubernetes cluster.',
@@ -26,10 +26,10 @@ const PROJECTS = [
     role: 'Agent control plane',
     accent: 'var(--stack-hived)',
     logo: '/img/stack/hived-logo.png',
-    status: 'v0.4.0, pre-alpha',
+    status: 'v0.5.0, pre-alpha',
     docs: '/hived/',
     repo: 'hiveD',
-    body: 'Defines, schedules, governs and observes AI agents per tenant (a Colony). Each run lives in its own sandbox, a Cell, with scoped memory in mindD. Cells run in local Docker today; vibeD Cells are next.',
+    body: 'Defines, schedules, governs and observes AI agents per tenant (a Colony). Each run lives in its own sandbox, a Cell, with scoped memory in mindD. Cells run in local Docker or as vibeD jobs.',
   },
   {
     id: 'mindd',
@@ -37,7 +37,7 @@ const PROJECTS = [
     role: 'Agent memory',
     accent: 'var(--stack-mindd)',
     logo: '/img/stack/mindd-logo.png',
-    status: 'v0.3.0',
+    status: 'v0.4.0',
     docs: '/mindd/',
     repo: 'mindD',
     body: 'A framework-agnostic memory sidecar. Agents use one gRPC API for kv, episodic, semantic, artifact, lease and graph memory over pluggable backends.',
@@ -48,7 +48,7 @@ const PROJECTS = [
     role: 'Model routing',
     accent: 'var(--stack-routed)',
     logo: '/img/stack/routed-logo.png',
-    status: 'v0.1.8',
+    status: 'v0.1.9',
     docs: '/routed/',
     repo: 'routeD',
     body: 'A Kubernetes-native semantic router that decides which model serves a request. Data sovereignty and cost come first, and every decision is explained. Works in front of any OpenAI-compatible gateway.',
@@ -59,7 +59,7 @@ const PROJECTS = [
     role: 'Profile and consent',
     accent: 'var(--stack-steward)',
     logo: '/img/stack/steward-logo.png',
-    status: 'v0.1.0, pre-alpha',
+    status: '0.3.0, pre-alpha',
     docs: '/steward/',
     repo: 'StewarD',
     body: 'A user-owned profile and consent layer for AI agents. You state once how agents should work with you and what they must never do; every agent read is approved and recorded in a hash-chained ledger.',
@@ -169,10 +169,10 @@ function Flow() {
       <div className="container">
         <h2 className={styles.sectionTitle}>One agent run, end to end</h2>
         <p className={styles.sectionLead}>
-          Since hiveD v0.3.0 a Run goes end to end, with mindD for its memory. Two pieces are still
-          missing: Cells run as local Docker containers until the vibeD Executor lands in hiveD's
-          current milestone, and routeD is not wired in (see the{' '}
-          <Link to="/hived/roadmap">hiveD roadmap</Link>).
+          Since hiveD v0.3.0 a Run goes end to end, with mindD for its memory. Since hiveD v0.5.0 a
+          Cell can run as a vibeD job, and each Run gets its own short-lived tokens that vibeD,
+          routeD, mindD and StewarD check themselves (see{' '}
+          <Link to="/docs/adr/ADR-0003-identity-across-the-stack">ADR-0003</Link>).
         </p>
         <ol className={styles.steps}>
           <li style={step('var(--stack-hived)')}>
@@ -181,8 +181,8 @@ function Flow() {
           </li>
           <li style={step('var(--stack-vibed)')}>
             <strong>Isolate.</strong> The Scheduler asks an Executor for a Cell and the hiveD Drone
-            starts in it. Today that is a hardened local Docker container; with the vibeD Executor
-            it becomes a warm vibeD sandbox with egress denied by default.
+            starts in it: a hardened local Docker container, or with the vibeD Executor a vibeD job
+            that reaches only the Keeper, mindD and the hosts its Policy allows.
           </li>
           <li style={step('var(--stack-mindd)')}>
             <strong>Remember.</strong> The Drone saves a checkpoint to mindD after every model

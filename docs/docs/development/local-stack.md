@@ -70,13 +70,13 @@ Images are built with podman and loaded into the kind node with `kind load` (`sc
 Pass Tilt arguments through `stack.sh`:
 
 ```bash
-testbed/stack/stack.sh up -- --prebuilt routed,mindd,hived   # use released images, skip those builds
+testbed/stack/stack.sh up -- --prebuilt routed,mindd,hived,steward   # use released images, skip those builds
 testbed/stack/stack.sh up -- --pools static-nginx            # fewer warm pools, faster start
 testbed/stack/stack.sh up -- --parallel 3                    # image builds at once (default 1)
 tilt up -f testbed/stack/Tiltfile vibed routed               # only some services (deps come along)
 ```
 
-`--prebuilt` pins routeD v0.1.8, mindD v0.3.0 and hiveD v0.3.0. vibeD always builds from your checkout, and so does StewarD, which has no released image yet. On a running Tilt, `tilt args -- --prebuilt mindd` switches without a restart.
+`--prebuilt` pins routeD v0.1.9, mindD v0.4.0, hiveD v0.5.0 and StewarD 0.3.0. vibeD always builds from your checkout. On a running Tilt, `tilt args -- --prebuilt mindd` switches without a restart.
 
 ## Demo
 

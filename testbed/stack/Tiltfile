@@ -45,11 +45,11 @@ STEWARD_PORT = 8805
 
 ALL_POOLS = ['static', 'node-24', 'python-313']
 PREBUILT_TAGS = {
-    'routed': 'v0.1.8',
-    'mindd': 'v0.3.0',
-    'hived': 'v0.3.0',
+    'routed': 'v0.1.9',
+    'mindd': 'v0.4.0',
+    'hived': 'v0.5.0',
+    'steward': '0.3.0',  # StewarD's images are tagged without a "v"
 }
-# StewarD has no released image yet, so it always builds from its checkout.
 
 # Source checkouts. This file lives in vibeD/testbed/stack; the sibling
 # projects are expected next to the vibeD checkout (vibeD-project/{vibeD,
@@ -288,10 +288,16 @@ k8s_resource('hived-keeper', resource_deps=['hived-postgres'],
 # StewarD (local mode: one user, SQLite in an emptyDir; see k8s/steward.yaml)
 # ----------------------------------------------------------------------------
 
-kind_image('localhost/stewardd', STEWARD, STEWARD + '/Containerfile',
-           deps=[STEWARD + '/cmd', STEWARD + '/internal', STEWARD + '/go.mod', STEWARD + '/go.sum', STEWARD + '/Containerfile'],
-           ignore=TEST_GO)
-k8s_yaml('k8s/steward.yaml')
+steward_yaml = read_file('k8s/steward.yaml')
+if 'steward' in prebuilt:
+    steward_yaml = blob(str(steward_yaml).replace(
+        'image: localhost/stewardd',
+        'image: ghcr.io/vibed-project/stewardd:' + PREBUILT_TAGS['steward']))
+else:
+    kind_image('localhost/stewardd', STEWARD, STEWARD + '/Containerfile',
+               deps=[STEWARD + '/cmd', STEWARD + '/internal', STEWARD + '/go.mod', STEWARD + '/go.sum', STEWARD + '/Containerfile'],
+               ignore=TEST_GO)
+k8s_yaml(steward_yaml)
 k8s_resource('steward', objects=['steward:namespace'],
              port_forwards=['%d:7474' % STEWARD_PORT], labels=['steward'],
              links=[link('http://localhost:%d/readyz' % STEWARD_PORT, 'readyz')])
