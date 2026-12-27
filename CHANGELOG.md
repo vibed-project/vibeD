@@ -6,6 +6,20 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+### Upgrading from v0.8
+
+1. **Jobs need their CRD.** `helm upgrade` does not update the chart's
+   `crds/`, so before turning on `jobs.enabled` on an upgraded install,
+   apply it: `kubectl apply --server-side -f
+   deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml`. With jobs off nothing
+   changes, and vibed-controller starts without the CRD.
+2. **New status value:** an app that is `Ready` but stopped serving now
+   reports `unavailable`. Clients that match an exact list of status values
+   (MCP tools, `artifact.status_changed` events) should add it.
+3. **workerd image:** if you set only `workerd.image.repository`, also set
+   `workerd.image.tag`. Its default changed from `dev` to the chart's
+   version.
+
 ### Added
 
 - **App health checks**: vibeD keeps checking apps after they are `Ready` and
@@ -61,16 +75,6 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   workerd rejects; workerd exited while a replica had no apps; and the loader
   was unreachable while its pod wasn't Ready, so a replaced pod never got its
   workers back.
-
-### Fixed
-
-- **workerd fast lane works with a real workerd.** Four defects kept worker
-  apps (`worker.js`) from ever serving on a Helm install: the loader had no
-  writable `/tmp`, so every deploy failed; the generated config used names
-  workerd rejects; workerd exited while a replica had no apps; and the loader
-  was unreachable while its pod wasn't Ready, so a replaced pod never got its
-  workers back. The docs now say that you have to build the workerd image
-  yourself: the chart's default is a placeholder.
 
 ## v0.8.0 — 2026-12-13
 
