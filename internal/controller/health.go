@@ -453,6 +453,12 @@ func (r *Reconciler) healthCheckFor(app *vibedv1.VibedApp) (string, func(context
 	if err != nil {
 		return name, nil
 	}
+	if _, ok := b.(builtinBackend); ok {
+		if r.AgentStatus == nil {
+			return name, nil
+		}
+		return name, r.sandboxHealth
+	}
 	h, ok := b.(HealthReporter)
 	if !ok {
 		return name, nil

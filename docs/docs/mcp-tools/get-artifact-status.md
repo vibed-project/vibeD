@@ -52,7 +52,7 @@ dashboard's event stream, and the dashboard itself.
 | `Pending`, `Claiming` | `pending` | Waiting for a sandbox. |
 | `Starting` | `deploying` | Sandbox bound, source being injected. |
 | `Ready` | `running` | Serving at `url`. |
-| `Ready` | `unavailable` | Deployed, but its runtime is not serving it right now; `error` says why. It recovers by itself once the cause is gone, so wait and check again instead of redeploying. See [Availability](../concepts/app-lifecycle.md#availability). |
+| `Ready` | `unavailable` | Deployed, but its runtime is not serving it right now; `error` says why. If the app's process exited or failed, deploy it again. Otherwise the runtime is down and the app recovers by itself: wait and check again. See [Availability](../concepts/app-lifecycle.md#availability). |
 | `Suspended` | `suspended` | Compute released. `url` is kept but does not serve until the app is resumed or redeployed. |
 | `Failed` | `failed` | See `error`. |
 

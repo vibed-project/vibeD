@@ -8,6 +8,15 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ### Added
 
+- **Health checks for sandbox apps** (off by default): with
+  `controller.appHealth.builtin`, apps on the built-in sandbox backend (Node,
+  Python, Go, static, ...) also show `unavailable` when their process exited
+  (`ProcessExited`, `ProcessFailed`), runs without accepting connections
+  (`NotListening`), or the sandbox doesn't answer (`AgentUnreachable`). The
+  controller asks each sandbox's vibed-agent with a token for that sandbox
+  and the status action only. It doesn't restart the process: a redeploy
+  does. The MCP tool description now tells agents to redeploy when the
+  process stopped, and to wait otherwise.
 - **App health checks**: vibeD keeps checking apps after they are `Ready` and
   reports one that stopped serving as `unavailable`, with the cause, instead
   of `running`. It covers the workerd fast lane and runtime backend plugins

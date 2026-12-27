@@ -228,6 +228,9 @@ type Reconciler struct {
 	// health and maintains their Available condition (see health.go). nil
 	// turns the checks off.
 	Health *HealthMonitor
+	// AgentStatus, when set, lets Health check apps on the built-in
+	// agent-sandbox backend through vibed-agent's /status.
+	AgentStatus AgentStatusReader
 
 	// staleWorkers holds, per fast-lane app (types.NamespacedName), the
 	// staleWorker a redeploy left on its former route target, until

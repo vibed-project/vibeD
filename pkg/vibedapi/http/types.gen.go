@@ -160,7 +160,7 @@ func (e TemplateLane) Valid() bool {
 type App struct {
 	AppId string `json:"app_id"`
 
-	// Available Whether a Ready app is serving right now, from regular health checks. False means it is deployed but not serving; reason and message then carry the cause, and it recovers without a redeploy. Absent when the phase is not Ready or the app's runtime can't report health.
+	// Available Whether a Ready app is serving right now, from regular health checks. False means it is deployed but not serving; reason and message then carry the cause. A runtime outage recovers by itself; an app process that exited (ProcessExited, ProcessFailed) needs a redeploy. Absent when the phase is not Ready or the app's runtime can't report health.
 	Available      *bool      `json:"available,omitempty"`
 	LastDeployedAt *time.Time `json:"last_deployed_at,omitempty"`
 

@@ -347,6 +347,10 @@ controller:
     successThreshold: 2
     timeout: 2s                # per check
     concurrency: 16            # checks running at once
+    # -- Also check apps on the built-in sandbox backend (Node, Python,
+    #    static, ...): is the app's process running and accepting
+    #    connections. Off for now; planned to be on by default later.
+    builtin: false
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits:   { cpu: 500m, memory: 256Mi }

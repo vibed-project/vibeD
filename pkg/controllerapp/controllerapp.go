@@ -73,7 +73,7 @@ func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
 func Main() {
 	var laneBackends stringList
 	appHealth := controller.DefaultHealthConfig()
-	var appHealthEnabled bool
+	var appHealthEnabled, appHealthBuiltin bool
 	var (
 		metricsAddr          string
 		probeAddr            string
@@ -142,6 +142,8 @@ func Main() {
 		"How often each Ready fast-lane app is checked against its workerd loader and redeployed if its worker is gone (e.g. after the loader pod was replaced). Must be > 0.")
 	flag.BoolVar(&appHealthEnabled, "app-health", true,
 		"Keep checking Ready apps and report those that stopped serving as unavailable. Covers the workerd fast lane and runtime backends that report health.")
+	flag.BoolVar(&appHealthBuiltin, "app-health-builtin", false,
+		"Also check apps on the built-in agent-sandbox backend, through vibed-agent's /status: is the app's process running and accepting connections. Needs --app-health.")
 	flag.DurationVar(&appHealth.Interval, "app-health-interval", appHealth.Interval,
 		"Time between health checks of an app that is available.")
 	flag.DurationVar(&appHealth.SuspectInterval, "app-health-suspect-interval", appHealth.SuspectInterval,
@@ -377,6 +379,18 @@ func Main() {
 			fatal(logger, "flags", err)
 		}
 		reconciler.Health = controller.NewHealthMonitor(appHealth)
+		if appHealthBuiltin {
+			creds := injectCreds
+			if pc, ok := creds.(*controller.PerSandboxCredentials); ok {
+				c := *pc
+				c.Caller = "health"
+				creds = &c
+			}
+			reconciler.AgentStatus = controller.HTTPAgentStatus{Creds: creds}
+			logger.Info("health checks of agent-sandbox apps enabled")
+		}
+	} else if appHealthBuiltin {
+		fatal(logger, "flags", fmt.Errorf("--app-health-builtin needs --app-health"))
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		fatal(logger, "reconciler setup", err)
