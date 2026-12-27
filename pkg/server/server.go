@@ -28,6 +28,7 @@ import (
 	"github.com/vibed-project/vibeD/internal/audit"
 	vibedauth "github.com/vibed-project/vibeD/internal/auth"
 	"github.com/vibed-project/vibeD/internal/authz"
+	"github.com/vibed-project/vibeD/internal/authz/authzen"
 	"github.com/vibed-project/vibeD/internal/classifier"
 	"github.com/vibed-project/vibeD/internal/config"
 	"github.com/vibed-project/vibeD/internal/deploy"
@@ -221,7 +222,22 @@ func Run(cfg *config.Config, logger *slog.Logger) {
 		logger.Error("failed to build authorizer", "error", aerr)
 		os.Exit(1)
 	}
-	if authorizer != nil {
+	if cfg.Authz.PDP.Enabled() {
+		// A central PDP narrows the built-in checks; it can't be combined
+		// with an out-of-tree authorizer that replaces them.
+		if authorizer != nil {
+			logger.Error("authz.pdp is set, but an out-of-tree authorizer is registered too; use one of them")
+			os.Exit(1)
+		}
+		pdp, perr := authzen.New(cfg.Authz.PDP, logger)
+		if perr != nil {
+			logger.Error("failed to build the PDP authorizer", "error", perr)
+			os.Exit(1)
+		}
+		authorizer = pdp
+		logger.Info("PDP authorizer enabled (AuthZEN; narrows the built-in checks, fails closed)",
+			"url", cfg.Authz.PDP.URL, "cacheTTL", cfg.Authz.PDP.CacheTTL)
+	} else if authorizer != nil {
 		logger.Info("per-action authorizer enabled")
 	}
 

@@ -35,6 +35,14 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   whose SPIFFE ID becomes the user ID. SVIDs and bundles come from the SPIFFE
   Workload API and rotate without a restart. The chart mounts the socket into
   the API server only, through the SPIFFE CSI driver: sandboxes get no SVID.
+- **A central PDP for access decisions** (`authz.pdp`, off by default): vibeD
+  asks a policy decision point through the OpenID AuthZEN Authorization API
+  about the app.* and job.* actions, lists in one batch evaluation. The PDP
+  only narrows: the owner and admin checks still apply, and it can deny what
+  they allow but never allow what they deny. No answer within the timeout is
+  a denial; decisions can be cached for `cacheTTL`; every decision is logged
+  and counted. Out-of-tree authorizers can opt into the same narrowing
+  (`Narrows()`); without it they replace the built-in checks as before.
 - **Health checks for sandbox apps** (off by default): with
   `controller.appHealth.builtin`, apps on the built-in sandbox backend (Node,
   Python, Go, static, ...) also show `unavailable` when their process exited

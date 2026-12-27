@@ -360,6 +360,19 @@ controller:
 #    runtime.nodeSelector and runtime.tolerations. Off by default. On an
 #    upgrade from a release without jobs, install the CRD first:
 #      kubectl apply -f deploy/helm/vibed/crds/vibed.dev_vibedjobs.yaml
+# -- A central policy decision point (PDP), asked through the OpenID AuthZEN
+#    Authorization API for the app.* and job.* actions. Off while url is
+#    empty. It only narrows: the owner and admin checks still apply, and the
+#    PDP can deny what they allow, never allow what they deny. No answer
+#    within the timeout is a denial. See docs/configuration/authorization.md.
+authz:
+  pdp:
+    url: ""                   # e.g. "https://pdp.example.com" (posts to /access/v1/evaluation)
+    timeout: 1s
+    cacheTTL: 0s              # how long a decision is reused; bounds revocation
+    cacheSize: 10000
+    tokenSecret: ""           # Secret with key "token": the bearer token vibeD sends
+
 jobs:
   enabled: false
   # -- Image reference prefixes a job may run, such as "ghcr.io/acme/". End

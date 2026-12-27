@@ -143,6 +143,19 @@ data:
     audit:
       failClosed: {{ .failClosed | default false }}
     {{- end }}
+    {{- with .Values.authz.pdp }}
+    {{- if .url }}
+    authz:
+      pdp:
+        url: {{ .url | quote }}
+        timeout: {{ .timeout | default "1s" | quote }}
+        cacheTTL: {{ .cacheTTL | default "0s" | quote }}
+        cacheSize: {{ .cacheSize | default 10000 }}
+        {{- if .tokenSecret }}
+        token: "env:VIBED_AUTHZ_PDP_TOKEN"
+        {{- end }}
+    {{- end }}
+    {{- end }}
     {{- if .Values.jobs.enabled }}
     jobs:
       enabled: true

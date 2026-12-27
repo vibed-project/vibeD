@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -28,6 +29,7 @@ type Config struct {
 	Tracing      TracingConfig      `yaml:"tracing"`
 	Egress       EgressConfig       `yaml:"egress"`
 	Jobs         JobsConfig         `yaml:"jobs"`
+	Authz        AuthzConfig        `yaml:"authz"`
 }
 
 // JobsConfig controls VibedJobs, container images run to completion once
@@ -759,6 +761,9 @@ func validate(cfg *Config) error {
 	if err := validateSPIFFE(cfg.Auth); err != nil {
 		return err
 	}
+	if err := validatePDP(cfg.Authz.PDP); err != nil {
+		return err
+	}
 
 	// Validate TLS config
 	if cfg.Auth.TLS.Enabled {
@@ -848,3 +853,47 @@ func validateHived(h HivedAuthConfig) error {
 
 // hivedName is a valid label value, so a hive's name can label its jobs.
 var hivedName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`)
+
+// AuthzConfig configures access decisions beyond the built-in owner/admin
+// checks.
+type AuthzConfig struct {
+	// PDP asks a central policy decision point. Off while URL is empty.
+	PDP PDPConfig `yaml:"pdp,omitempty"`
+}
+
+// PDPConfig is an OpenID AuthZEN Authorization API endpoint (ADR-0003,
+// C.11). It only narrows: the built-in checks still apply, and the PDP can
+// deny what they allow but never allow what they deny. No answer in time is
+// a denial.
+type PDPConfig struct {
+	// URL is the PDP's base URL; vibeD posts to URL/access/v1/evaluation and
+	// URL/access/v1/evaluations.
+	URL string `yaml:"url,omitempty"`
+	// Timeout bounds one request to the PDP. Default 1s.
+	Timeout time.Duration `yaml:"timeout,omitempty"`
+	// CacheTTL keeps a decision for this long, keyed by the whole request.
+	// It bounds how long a revocation takes. 0 (default): no cache.
+	CacheTTL time.Duration `yaml:"cacheTTL,omitempty"`
+	// CacheSize bounds the cached decisions. Default 10000.
+	CacheSize int `yaml:"cacheSize,omitempty"`
+	// Token is the bearer token vibeD sends to the PDP: a value, or
+	// "env:NAME" or "file:/path". Empty: none.
+	Token string `yaml:"token,omitempty"`
+}
+
+// Enabled reports whether a PDP is configured.
+func (p PDPConfig) Enabled() bool { return p.URL != "" }
+
+func validatePDP(p PDPConfig) error {
+	if !p.Enabled() {
+		return nil
+	}
+	u, err := url.Parse(p.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("authz.pdp.url %q: want an http or https URL", p.URL)
+	}
+	if p.Timeout < 0 || p.CacheTTL < 0 || p.CacheSize < 0 {
+		return fmt.Errorf("authz.pdp: timeout, cacheTTL and cacheSize must not be negative")
+	}
+	return nil
+}

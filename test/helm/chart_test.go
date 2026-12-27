@@ -454,6 +454,22 @@ func TestSPIFFEAuthRendering(t *testing.T) {
 	}
 }
 
+// authz.pdp renders into a config the server loads, with the token from a
+// Secret; off by default.
+func TestPDPRendering(t *testing.T) {
+	if out := helmTemplate(t); strings.Contains(out, "pdp:") || strings.Contains(out, "VIBED_AUTHZ_PDP_TOKEN") {
+		t.Error("PDP rendered by default")
+	}
+	out := helmTemplate(t, "authz.pdp.url=https://pdp.example.com", "authz.pdp.cacheTTL=15s", "authz.pdp.tokenSecret=pdp-token")
+	containsAll(t, "pdp", out, "name: VIBED_AUTHZ_PDP_TOKEN", "name: pdp-token")
+	t.Setenv("VIBED_AUTHZ_PDP_TOKEN", "x")
+	cfg := loadRenderedConfig(t, out)
+	p := cfg.Authz.PDP
+	if p.URL != "https://pdp.example.com" || p.CacheTTL != 15*time.Second || p.Timeout != time.Second || p.Token != "env:VIBED_AUTHZ_PDP_TOKEN" {
+		t.Fatalf("authz.pdp = %+v", p)
+	}
+}
+
 // loadRenderedConfig extracts vibed.yaml from the rendered ConfigMap and loads
 // it as the server would (environment overrides and validation included).
 func loadRenderedConfig(t *testing.T, render string) *config.Config {

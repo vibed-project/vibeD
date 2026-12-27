@@ -51,13 +51,22 @@ spec:
                 name: {{ .s3.credentialsSecret }}
           {{- end }}
           {{- end }}
-          {{- if .Values.auth.enabled }}
+          {{- if or .Values.auth.enabled (and .Values.authz.pdp.url .Values.authz.pdp.tokenSecret) }}
           env:
+            {{- if .Values.auth.enabled }}
             - name: VIBED_AUTH_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ default (printf "%s-auth" (include "vibed.fullname" .)) .Values.auth.existingSecret }}
                   key: api-key
+            {{- end }}
+            {{- if and .Values.authz.pdp.url .Values.authz.pdp.tokenSecret }}
+            - name: VIBED_AUTHZ_PDP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.authz.pdp.tokenSecret }}
+                  key: token
+            {{- end }}
           {{- end }}
           ports:
             - name: http

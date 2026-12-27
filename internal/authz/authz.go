@@ -66,19 +66,43 @@ type Authorizer interface {
 	Authorize(ctx context.Context, req Request) error
 }
 
+// Narrower is an optional interface for an Authorizer that only narrows: the
+// built-in owner/admin checks stay in force and the Authorizer is asked in
+// addition, so it can deny what they allow but never allow what they deny.
+// A central PDP (ADR-0003, C.11) is one. An Authorizer that does not
+// implement it, or reports false, replaces the built-in checks, as before.
+type Narrower interface {
+	Narrows() bool
+}
+
+// Replaces reports whether a replaces the built-in checks: it is set and does
+// not narrow. Call sites keep their built-in rule unless Replaces(a), and ask
+// a (when set) on top of it.
+func Replaces(a Authorizer) bool {
+	if a == nil {
+		return false
+	}
+	n, ok := a.(Narrower)
+	return !ok || !n.Narrows()
+}
+
 // AuthorizeAdmin decides an administrative action (ActionUserManage,
-// ActionAuditRead). When an Authorizer is registered it decides, exactly as it
-// replaces the inline owner/admin check for app actions; with none registered
-// the built-in rule applies: only the admin role is allowed. A denial is a
-// *DeniedError (IsDenied reports true).
+// ActionAuditRead). When an Authorizer that replaces the built-in checks is
+// registered it decides, exactly as it does for app actions; otherwise the
+// built-in rule applies, only the admin role is allowed, and a narrowing
+// Authorizer is asked in addition. A denial is a *DeniedError (IsDenied
+// reports true).
 func AuthorizeAdmin(ctx context.Context, a Authorizer, req Request) error {
+	if Replaces(a) {
+		return a.Authorize(ctx, req)
+	}
+	if req.Role != "admin" {
+		return &DeniedError{Action: req.Action, Reason: "admin role required"}
+	}
 	if a != nil {
 		return a.Authorize(ctx, req)
 	}
-	if req.Role == "admin" {
-		return nil
-	}
-	return &DeniedError{Action: req.Action, Reason: "admin role required"}
+	return nil
 }
 
 // DeniedError marks an authorization denial. The API detects it via Forbidden()
