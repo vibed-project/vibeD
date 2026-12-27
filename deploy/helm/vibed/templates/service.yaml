@@ -14,6 +14,12 @@ spec:
       {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
       nodePort: {{ .Values.service.nodePort }}
       {{- end }}
+    {{- if and .Values.auth.spiffe.trustDomain .Values.auth.spiffe.mtls.enabled }}
+    - port: {{ .Values.auth.spiffe.mtls.port }}
+      targetPort: spiffe-mtls
+      protocol: TCP
+      name: spiffe-mtls
+    {{- end }}
   selector:
     {{- include "vibed.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: server

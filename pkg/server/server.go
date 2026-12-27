@@ -315,7 +315,24 @@ func Run(cfg *config.Config, logger *slog.Logger) {
 
 	// Initialize authentication middleware and any public login routes the
 	// selected provider contributes (e.g. a SAML SP's /saml/metadata + /saml/acs).
-	authMiddleware, authRoutes, err := vibedauth.Build(cfg.Auth, userStore, logger)
+	var buildOpts []vibedauth.BuildOption
+	var spiffeSrc *vibedauth.SPIFFE
+	if cfg.Auth.SPIFFE.Enabled() {
+		// Fails closed: a configured Workload API that doesn't deliver an SVID
+		// or bundles within the start timeout stops the server.
+		spiffeSrc, err = vibedauth.NewSPIFFE(context.Background(), cfg.Auth.SPIFFE, logger)
+		if err != nil {
+			logger.Error("failed to initialize SPIFFE", "error", err)
+			os.Exit(1)
+		}
+		defer func() { _ = spiffeSrc.Close() }()
+		buildOpts = append(buildOpts, vibedauth.WithSPIFFE(spiffeSrc))
+	}
+	var mtlsConfig *tls.Config
+	if spiffeSrc != nil && cfg.Auth.SPIFFE.MTLS.Addr != "" {
+		mtlsConfig = spiffeSrc.MTLSServerConfig()
+	}
+	authMiddleware, authRoutes, err := vibedauth.Build(cfg.Auth, userStore, logger, buildOpts...)
 	if err != nil {
 		logger.Error("failed to initialize authentication", "error", err)
 		os.Exit(1)
@@ -352,9 +369,9 @@ func Run(cfg *config.Config, logger *slog.Logger) {
 		}
 
 	case "http":
-		runHTTPServer(ctx, cfg, mcpServer, deploySvc, auditRec, m, checker, bus, authMiddleware, authRoutes, tlsConfig, userStore, k8sClients, authorizer, logger)
+		runHTTPServer(ctx, cfg, mcpServer, deploySvc, auditRec, m, checker, bus, authMiddleware, authRoutes, tlsConfig, mtlsConfig, userStore, k8sClients, authorizer, logger)
 	case "both":
-		go runHTTPServer(ctx, cfg, mcpServer, deploySvc, auditRec, m, checker, bus, authMiddleware, authRoutes, tlsConfig, userStore, k8sClients, authorizer, logger)
+		go runHTTPServer(ctx, cfg, mcpServer, deploySvc, auditRec, m, checker, bus, authMiddleware, authRoutes, tlsConfig, mtlsConfig, userStore, k8sClients, authorizer, logger)
 		logger.Info("starting MCP server on stdio")
 		if err := mcpServer.Run(ctx, &mcp.StdioTransport{}); err != nil {
 			logger.Error("stdio server error", "error", err)
@@ -367,7 +384,7 @@ func Run(cfg *config.Config, logger *slog.Logger) {
 	}
 }
 
-func runHTTPServer(ctx context.Context, cfg *config.Config, mcpServer *mcp.Server, deploySvc *deploy.Service, auditRec *audit.Recorder, m *metrics.Metrics, checker *health.Checker, bus *events.EventBus, authMiddleware func(http.Handler) http.Handler, authRoutes []vibedauth.Route, tlsConfig *tls.Config, userStore store.UserStore, k8sClients *k8s.Clients, authorizer authz.Authorizer, logger *slog.Logger) {
+func runHTTPServer(ctx context.Context, cfg *config.Config, mcpServer *mcp.Server, deploySvc *deploy.Service, auditRec *audit.Recorder, m *metrics.Metrics, checker *health.Checker, bus *events.EventBus, authMiddleware func(http.Handler) http.Handler, authRoutes []vibedauth.Route, tlsConfig, mtlsConfig *tls.Config, userStore store.UserStore, k8sClients *k8s.Clients, authorizer authz.Authorizer, logger *slog.Logger) {
 	mux := http.NewServeMux()
 
 	// Mount the auth provider's public login routes (e.g. a SAML SP's
@@ -520,6 +537,33 @@ func runHTTPServer(ctx context.Context, cfg *config.Config, mcpServer *mcp.Serve
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// WriteTimeout not set — SSE streams need long-lived writes
+	}
+
+	if mtlsConfig != nil {
+		// The same API, with the same authentication, for services that
+		// present an allowed X.509-SVID. A bearer token is still needed: the
+		// SVID says which service calls, the token for whom.
+		mtlsServer := &http.Server{
+			Addr:              cfg.Auth.SPIFFE.MTLS.Addr,
+			Handler:           handler,
+			TLSConfig:         mtlsConfig,
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
+		go func() {
+			<-ctx.Done()
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_ = mtlsServer.Shutdown(shutdownCtx)
+		}()
+		go func() {
+			logger.Info("starting SPIFFE mTLS server", "addr", cfg.Auth.SPIFFE.MTLS.Addr, "allowedIDs", len(cfg.Auth.SPIFFE.MTLS.AllowedIDs))
+			if err := mtlsServer.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+				fmt.Fprintf(os.Stderr, "SPIFFE mTLS server error: %v\n", err)
+				os.Exit(1)
+			}
+		}()
 	}
 
 	go func() {

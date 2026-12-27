@@ -37,6 +37,25 @@ data:
           - {{ . | quote }}
         {{- end }}
       {{- end }}
+      {{- with .Values.auth.spiffe }}
+      {{- if .trustDomain }}
+      spiffe:
+        trustDomain: {{ .trustDomain | quote }}
+        workloadAPIAddr: {{ printf "unix://%s/%s" .socketDir .socketName | quote }}
+        {{- if .mtls.enabled }}
+        mtls:
+          addr: {{ printf ":%v" .mtls.port | quote }}
+          allowedIDs:
+            {{- toYaml .mtls.allowedIDs | nindent 12 }}
+        {{- end }}
+        {{- if .jwt.audience }}
+        jwt:
+          audience: {{ .jwt.audience | quote }}
+          allowed:
+            {{- toYaml .jwt.allowed | nindent 12 }}
+        {{- end }}
+      {{- end }}
+      {{- end }}
       {{- if .Values.auth.tls.enabled }}
       tls:
         enabled: true

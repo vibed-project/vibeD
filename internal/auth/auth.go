@@ -41,7 +41,11 @@ import (
 // The core registers apikey/oauth/oidc (see providers.go); an out-of-tree module
 // can register additional modes via RegisterProvider. An empty mode defaults to
 // apikey.
-func Build(cfg config.AuthConfig, userStore store.UserStore, logger *slog.Logger) (func(http.Handler) http.Handler, []Route, error) {
+func Build(cfg config.AuthConfig, userStore store.UserStore, logger *slog.Logger, opts ...BuildOption) (func(http.Handler) http.Handler, []Route, error) {
+	var bo buildOptions
+	for _, o := range opts {
+		o(&bo)
+	}
 	passthrough := func(next http.Handler) http.Handler { return next }
 	if !cfg.Enabled {
 		return passthrough, nil, nil
@@ -59,8 +63,18 @@ func Build(cfg config.AuthConfig, userStore store.UserStore, logger *slog.Logger
 		return nil, nil, fmt.Errorf("auth provider %q returned no verifier", cfg.Mode)
 	}
 
-	opts := &mcpauth.RequireBearerTokenOptions{}
-	tokenMiddleware := mcpauth.RequireBearerToken(prov.Verifier, opts)
+	verifier := prov.Verifier
+	spiffeJWT := cfg.SPIFFE.Enabled() && cfg.SPIFFE.JWT.Audience != ""
+	if spiffeJWT {
+		if bo.spiffe == nil {
+			return nil, nil, fmt.Errorf("auth.spiffe.jwt is configured but the server has no SPIFFE source")
+		}
+		verifier = withSPIFFE(bo.spiffe, verifier, logger)
+		logger.Info("JWT-SVIDs accepted", "audience", cfg.SPIFFE.JWT.Audience, "services", len(cfg.SPIFFE.JWT.Allowed))
+	}
+
+	bearerOpts := &mcpauth.RequireBearerTokenOptions{}
+	tokenMiddleware := mcpauth.RequireBearerToken(verifier, bearerOpts)
 	logger.Info("authentication enabled", "mode", cfg.Mode, "loginRoutes", len(prov.Routes))
 
 	// Resolve the caller's identity ONCE per request (with a bounded TTL cache
@@ -76,6 +90,13 @@ func Build(cfg config.AuthConfig, userStore store.UserStore, logger *slog.Logger
 			// Let token auth run first (sets user identity in context)
 			// We intercept by wrapping next with a status checker
 			statusChecker := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if spiffeJWT {
+					if _, ok := spiffeAuthFromContext(r.Context()); ok {
+						// A service is not a user: no user record to resolve.
+						next.ServeHTTP(w, r)
+						return
+					}
+				}
 				userID := UserIDFromContext(r.Context())
 				if userID != "" {
 					ident := IdentityFromContext(r.Context())
@@ -569,6 +590,11 @@ func RoleMiddleware(roleMap map[string]string, userStore store.UserStore) func(h
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			userID := UserIDFromContext(r.Context())
+			if a, ok := spiffeAuthFromContext(r.Context()); ok {
+				// The role auth.spiffe.jwt.allowed gives the service.
+				next.ServeHTTP(w, r.WithContext(WithRole(r.Context(), a.role)))
+				return
+			}
 			if userID != "" {
 				var role string
 				if userID == staticKeyUserID(r.Context()) {
@@ -855,3 +881,12 @@ func extractRoleClaims(claims map[string]interface{}, path string) []string {
 	}
 	return nil
 }
+
+// BuildOption adds to what Build is given.
+type BuildOption func(*buildOptions)
+
+type buildOptions struct{ spiffe *SPIFFE }
+
+// WithSPIFFE gives Build the server's SPIFFE sources, which auth.spiffe.jwt
+// needs.
+func WithSPIFFE(s *SPIFFE) BuildOption { return func(o *buildOptions) { o.spiffe = s } }

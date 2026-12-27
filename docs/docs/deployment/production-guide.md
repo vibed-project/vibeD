@@ -141,6 +141,7 @@ For shared/enterprise installs, enable the governance controls (each has a dedic
 ## Security checklist
 
 - [ ] `auth.enabled: true` before exposing the API
+- [ ] (SPIFFE) services in other namespaces or clusters call the API over the mTLS listener (`auth.spiffe.mtls`), with `allowedIDs` limited to those services; plain HTTP to the API server across a host boundary only behind a TLS-terminating gateway
 - [ ] Image tags pinned to a release (not `latest`)
 - [ ] `runtime.sandboxNetworkPolicy: Unmanaged` + `networkPolicy.enabled: true`
 - [ ] `storage.tarball.backend: s3` (never `served`)

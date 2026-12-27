@@ -8,6 +8,12 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ### Added
 
+- **SPIFFE workload identity for the API server** (`auth.spiffe`, off by
+  default): an mTLS listener that serves the API with the server's
+  X.509-SVID to the listed SPIFFE IDs only, and JWT-SVIDs as bearer tokens,
+  whose SPIFFE ID becomes the user ID. SVIDs and bundles come from the SPIFFE
+  Workload API and rotate without a restart. The chart mounts the socket into
+  the API server only, through the SPIFFE CSI driver: sandboxes get no SVID.
 - **Health checks for sandbox apps** (off by default): with
   `controller.appHealth.builtin`, apps on the built-in sandbox backend (Node,
   Python, Go, static, ...) also show `unavailable` when their process exited

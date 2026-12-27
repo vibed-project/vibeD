@@ -11,11 +11,16 @@ package helm
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/vibed-project/vibeD/internal/config"
 )
 
 // chartPath returns the absolute path to the vibeD chart, derived from this
@@ -403,4 +408,54 @@ func TestWorkerdImagesFollowChartVersion(t *testing.T) {
 	}
 	out = helmTemplate(t, "workerd.enabled=true", "workerd.image.tag=4.5.6")
 	containsAll(t, "workerd image tag override", out, `"ghcr.io/vibed-project/workerd:4.5.6"`)
+}
+
+// auth.spiffe mounts the Workload API socket on the API server only, opens
+// the mTLS port, and renders a config the server loads. Off by default.
+func TestSPIFFEAuthRendering(t *testing.T) {
+	if out := helmTemplate(t); strings.Contains(out, "spiffe") {
+		t.Error("SPIFFE rendered by default")
+	}
+	out := helmTemplate(t, "auth.enabled=true", "auth.mode=apikey",
+		"auth.spiffe.trustDomain=example.org",
+		"auth.spiffe.mtls.enabled=true", "auth.spiffe.mtls.allowedIDs[0]=spiffe://example.org/hived/prod/keeper",
+		"auth.spiffe.jwt.audience=vibed", "auth.spiffe.jwt.allowed[0].id=spiffe://example.org/ci/deployer",
+		"auth.spiffe.jwt.allowed[0].role=admin")
+	containsAll(t, "spiffe", out, "driver: \"csi.spiffe.io\"", "name: spiffe-mtls", "containerPort: 8443", "targetPort: spiffe-mtls")
+	if n := strings.Count(out, "name: spiffe-workload-api"); n != 2 {
+		t.Errorf("Workload API volume and mount: %d mentions, want 2 (the API server only)", n)
+	}
+	cfg := loadRenderedConfig(t, out)
+	s := cfg.Auth.SPIFFE
+	if s.TrustDomain != "example.org" || s.WorkloadAPIAddr != "unix:///spiffe-workload-api/spire-agent.sock" ||
+		s.MTLS.Addr != ":8443" || len(s.MTLS.AllowedIDs) != 1 || s.JWT.Audience != "vibed" ||
+		len(s.JWT.Allowed) != 1 || s.JWT.Allowed[0].Role != "admin" {
+		t.Fatalf("auth.spiffe = %+v", s)
+	}
+}
+
+// loadRenderedConfig extracts vibed.yaml from the rendered ConfigMap and loads
+// it as the server would (environment overrides and validation included).
+func loadRenderedConfig(t *testing.T, render string) *config.Config {
+	t.Helper()
+	for _, doc := range strings.Split(render, "\n---") {
+		var cm struct {
+			Kind string            `yaml:"kind"`
+			Data map[string]string `yaml:"data"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &cm); err != nil || cm.Kind != "ConfigMap" || cm.Data["vibed.yaml"] == "" {
+			continue
+		}
+		path := filepath.Join(t.TempDir(), "vibed.yaml")
+		if err := os.WriteFile(path, []byte(cm.Data["vibed.yaml"]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Load(path)
+		if err != nil {
+			t.Fatalf("rendered config does not load: %v\n%s", err, cm.Data["vibed.yaml"])
+		}
+		return cfg
+	}
+	t.Fatal("no ConfigMap with vibed.yaml in the render")
+	return nil
 }

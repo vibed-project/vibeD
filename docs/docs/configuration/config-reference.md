@@ -41,6 +41,11 @@ auth:
   # oidc: { issuer, audience, usernameClaim, roleClaim, adminRole, ... }
   # tls:  { enabled, certFile, keyFile, autoTLS }
   # options: {}                # extra keys read by out-of-tree auth providers
+  # spiffe:                    # SPIFFE workload identity (see authentication)
+  #   trustDomain: ""          # empty: off
+  #   workloadAPIAddr: ""      # default $SPIFFE_ENDPOINT_SOCKET
+  #   mtls: { addr: ":8443", allowedIDs: [] }
+  #   jwt:  { audience: "", allowed: [{ id, role }] }
 
 deployment:
   preferredTarget: "auto"      # auto | kubernetes
