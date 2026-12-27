@@ -14,7 +14,8 @@
 # DEMO_ENGINE=docker runs it on Docker; the default is Podman. Docs:
 # https://vibed.run/docs/development/auth-e2e
 # Images: set MINDD_IMAGE, STEWARD_IMAGE, HIVED_KEEPER_IMAGE, HIVED_DRONE_IMAGE
-# and ROUTED_IMAGE, or let up build/pull the defaults below.
+# and ROUTED_IMAGE (and VIBED_TAG) to test other builds; the defaults are the
+# releases.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 HERE=$(pwd)
@@ -24,16 +25,12 @@ PROJECT=vibed-auth
 NET=${PROJECT}_default
 PY=${AUTH_PY_IMAGE:-localhost/vibed-auth-e2e-py:dev}
 
-: "${HIVED_KEEPER_IMAGE:=ghcr.io/vibed-project/hived-keeper:1d87b853710f17c30ea51a4688b6d9edba3d84bb}"
-: "${HIVED_DRONE_IMAGE:=ghcr.io/vibed-project/hived-drone:1d87b853710f17c30ea51a4688b6d9edba3d84bb}"
-: "${ROUTED_IMAGE:=ghcr.io/vibed-project/routed:27eeca7d0a9734bf31878173ba1c01b3c24fd878}"
-: "${MINDD_IMAGE:=localhost/mindd:e2e-221805a}"
-: "${STEWARD_IMAGE:=localhost/stewardd:e2e-6f7034b}"
-# mindD and StewarD publish images only for releases; these are the commits on
-# main whose images the defaults above name, built if the engine lacks them.
-MINDD_SRC=(https://github.com/vibed-project/mindD 221805a4662f1768a61949ae4d940bfd5363bcfe Dockerfile)
-STEWARD_SRC=(https://github.com/vibed-project/StewarD 6f7034b5956a343b484f7acb9afd2360ba99395e Containerfile)
-: "${VIBED_TAG:=sha-0f7e4d3}"          # vibeD from main
+: "${HIVED_KEEPER_IMAGE:=ghcr.io/vibed-project/hived-keeper:v0.5.0}"
+: "${HIVED_DRONE_IMAGE:=ghcr.io/vibed-project/hived-drone:v0.5.0}"
+: "${ROUTED_IMAGE:=ghcr.io/vibed-project/routed:v0.1.9}"
+: "${MINDD_IMAGE:=ghcr.io/vibed-project/mindd:v0.4.0}"
+: "${STEWARD_IMAGE:=ghcr.io/vibed-project/stewardd:0.3.0}"
+: "${VIBED_TAG:=0.9.0}"
 : "${AGENT_SANDBOX_VERSION:=v0.5.2}"
 : "${SPIRE_SERVER_IMAGE:=ghcr.io/spiffe/spire-server:1.13.3}"
 : "${SPIRE_AGENT_IMAGE:=ghcr.io/spiffe/spire-agent:1.13.3}"
@@ -101,22 +98,9 @@ steward_login() {
 steward() { local u=$1; shift; cx curl -sS -b "/tmp/$u.jar" -H 'Content-Type: application/json' "$@"; }
 
 has_image() { "$ENGINE" image inspect "$1" >/dev/null 2>&1; }
-build_from() { # image repo commit dockerfile
-  has_image "$1" && return 0
-  local src
-  src="${XDG_CACHE_HOME:-$HOME/.cache}/vibed-auth-e2e/$(basename "$2")-$3"
-  if [[ ! -d "$src/.git" ]]; then
-    info "building $1 from $2 at ${3:0:7} (once) …"
-    rm -rf "$src"; mkdir -p "$src"
-    git -C "$src" init -q && git -C "$src" fetch -q --depth 1 "$2" "$3" && git -C "$src" checkout -q FETCH_HEAD
-  fi
-  "$ENGINE" build -q -t "$1" -f "$src/$4" "$src" >/dev/null
-}
 cmd_up() {
   mkdir -p "$ST"
   has_image "$PY" || "$ENGINE" build -q -t "$PY" -f Containerfile . >/dev/null
-  [[ "$MINDD_IMAGE" == localhost/mindd:e2e-221805a ]] && build_from "$MINDD_IMAGE" "${MINDD_SRC[@]}"
-  [[ "$STEWARD_IMAGE" == localhost/stewardd:e2e-6f7034b ]] && build_from "$STEWARD_IMAGE" "${STEWARD_SRC[@]}"
   AUTH_PY_IMAGE=$PY DEMO_ENGINE=$ENGINE bash setup.sh >/dev/null
   engine_up
   cat >"$ST/env" <<EOF

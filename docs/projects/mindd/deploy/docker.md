@@ -11,7 +11,7 @@ tag.
 ## Pull the published image
 
 ```bash
-docker pull ghcr.io/vibed-project/mindd:v0.3.0
+docker pull ghcr.io/vibed-project/mindd:v0.4.0
 docker pull ghcr.io/vibed-project/mindd:latest
 ```
 
@@ -23,18 +23,18 @@ semver tag and `:latest`. Images carry `org.opencontainers.image.*` labels
 ## Build it yourself
 
 ```bash
-make docker DOCKER_TAG=v0.3.0
-# -> mindd:v0.3.0
+make docker DOCKER_TAG=v0.4.0
+# -> mindd:v0.4.0
 ```
 
 Or directly:
 
 ```bash
 docker build \
-  --build-arg VERSION=v0.3.0 \
+  --build-arg VERSION=v0.4.0 \
   --build-arg COMMIT=$(git rev-parse --short HEAD) \
   --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
-  -t mindd:v0.3.0 .
+  -t mindd:v0.4.0 .
 ```
 
 The build stage is `golang:1.27-alpine` with `CGO_ENABLED=0` and `-trimpath`.
@@ -47,8 +47,8 @@ The runtime stage is `gcr.io/distroless/static:nonroot`, which runs as UID/GID
 |---|---|
 | `/usr/local/bin/mindd` | server binary |
 | `/usr/local/bin/mindctl` | CLI (token issue, gen-keypair, MCP, data plane) |
-| `/usr/local/bin/mindd-ingest` | [ingest](../ops/ingest.md) worker; images built from `main`, and released images from the next release on |
-| `/usr/local/bin/mindd-context` | [context](../ops/context.md) service; images built from `main`, and released images from the next release on |
+| `/usr/local/bin/mindd-ingest` | [ingest](../ops/ingest.md) worker; released images since v0.4.0 |
+| `/usr/local/bin/mindd-context` | [context](../ops/context.md) service; released images since v0.4.0 |
 | `/etc/mindd/config.yaml` | **expected to be mounted**; no default ships |
 | `/tmp` | writable for the UDS socket and tmp files |
 
@@ -63,12 +63,11 @@ To run the ingest worker from the same image, override the entrypoint:
 docker run --rm -e MINDD_INGEST_TOKEN \
   -v "$(pwd)/ingest.yaml:/etc/mindd-ingest/ingest.yaml:ro" \
   --entrypoint /usr/local/bin/mindd-ingest \
-  mindd:dev --config /etc/mindd-ingest/ingest.yaml run
+  ghcr.io/vibed-project/mindd:v0.4.0 --config /etc/mindd-ingest/ingest.yaml run
 ```
 
-`mindd:dev` stands for an image you built from `main`; released images carry
-`mindd-ingest` from the next release on. See [Ingest](../ops/ingest.md) for the
-config.
+Released images carry `mindd-ingest` since v0.4.0. See
+[Ingest](../ops/ingest.md) for the config.
 
 The context service runs the same way. It needs no token of its own (each
 caller sends theirs), but its listeners must bind beyond loopback inside a
@@ -78,7 +77,7 @@ container:
 docker run --rm -p 7780:7780 -p 7781:7781 \
   -v "$(pwd)/context.yaml:/etc/mindd-context/context.yaml:ro" \
   --entrypoint /usr/local/bin/mindd-context \
-  mindd:dev --config /etc/mindd-context/context.yaml serve
+  ghcr.io/vibed-project/mindd:v0.4.0 --config /etc/mindd-context/context.yaml serve
 ```
 
 with `listen: { grpc: "0.0.0.0:7780", http: "0.0.0.0:7781" }` and, outside a
@@ -104,7 +103,7 @@ TCP listener always binds: leaving `server.grpc.tcp` empty falls back to
 docker run --rm \
   -p 7777:7777 -p 8080:8080 -p 9090:9090 \
   -v "$(pwd)/configs/compose.yaml:/etc/mindd/config.yaml:ro" \
-  ghcr.io/vibed-project/mindd:v0.3.0
+  ghcr.io/vibed-project/mindd:v0.4.0
 ```
 
 `configs/compose.yaml` binds `0.0.0.0` but expects the compose stack's Postgres
@@ -127,7 +126,7 @@ per-platform values are not shadowed, which means one `docker buildx`
 invocation can target multiple architectures correctly:
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 -t my-registry/mindd:v0.3.0 --push .
+docker buildx build --platform linux/amd64,linux/arm64 -t my-registry/mindd:v0.4.0 --push .
 ```
 
 `make docker-multiarch` wraps the same thing (`DOCKER_PLATFORMS` defaults to
@@ -151,6 +150,6 @@ These show up in `mindd --version`, in `mindctl ns ls`, in the Admin block's
 - The Helm chart applies `readOnlyRootFilesystem: true` and
   `runAsNonRoot: true` on top, matching the restricted Pod Security Standard.
 - The image does **not** make the sidecar safe to expose. gRPC reflection is
-  unauthenticated unless `server.grpc.reflection: false`, and the HTTP gateway
-  has no TLS. See
+  unauthenticated unless `server.grpc.reflection: false`, and both listeners
+  are plaintext unless `server.grpc.tls` and `server.http.tls` are set. See
   [Security](../security.md).

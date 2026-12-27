@@ -306,6 +306,7 @@ jobs:
         include:
           - { from: "0.7.0", pool: static-nginx }
           - { from: "0.8.0", pool: static }
+          - { from: "0.9.0", pool: static }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

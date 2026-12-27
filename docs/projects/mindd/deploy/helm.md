@@ -56,7 +56,7 @@ multi-arch image. Override only if you mirror it:
 helm install mindd deploy/helm/mindd \
   --set config.auth.paseto.public_key_hex=<hex> \
   --set image.repository=registry.internal/mindd \
-  --set image.tag=v0.3.0
+  --set image.tag=v0.4.0
 ```
 
 ## What gets rendered
@@ -171,12 +171,18 @@ config:
       tls:
         cert_file: /etc/mindd/tls/tls.crt
         key_file:  /etc/mindd/tls/tls.key
+    http:
+      addr: "0.0.0.0:8080"
+      tls:                            # the HTTP/JSON gateway, same files
+        cert_file: /etc/mindd/tls/tls.crt
+        key_file:  /etc/mindd/tls/tls.key
 ```
 
 The chart mounts the named Secret at `/etc/mindd/tls/`. cert-manager produces
 Secrets in exactly the same `kubernetes.io/tls` shape. Both `cert_file` and
 `key_file` must be set; a `tls:` block with only `client_ca_file` is ignored and
-the listener stays plaintext.
+the listener stays plaintext. mindD reads the files again when cert-manager
+renews the Secret, so a new certificate needs no restart.
 
 ### Multiple replicas
 
@@ -189,6 +195,10 @@ replicaCount: 3
 The in-memory drivers shipped as defaults are **per-replica**. Multiple
 replicas reading the same in-memory namespace will not see each other's data;
 point those namespaces at Postgres or S3.
+
+Replicas that start at the same time against one Postgres database take turns
+creating and upgrading tables (an advisory lock), so a rollout or a scale-up
+needs no init job for migrations.
 
 ### Ingest worker
 
@@ -214,8 +224,8 @@ the CA that signed mindd's certificate.
 | `ingest.config.listen.http` | unset | where `push` sources receive pushes; adds a container port, a readiness probe and the ingest Service |
 | `ingest.service.type`, `ingest.service.port` | `ClusterIP`, `8082` | the ingest Service |
 
-The chart's default image (v0.3.0) does not contain `mindd-ingest`; it ships
-in the next release. Until then set `image.tag` to an image built from `main`.
+The ingest worker runs from the chart's `mindd` image, which carries
+`mindd-ingest` since v0.4.0. If you set `image.tag`, use v0.4.0 or later.
 
 ### Context service
 
@@ -255,7 +265,7 @@ context:
 With `context.config.mindd.addr` empty it reaches this release's `mindd`
 Service, in plaintext unless `tls.enabled`; then set
 `context.config.mindd.tls.ca_file` to the CA that signed mindd's certificate.
-Like `mindd-ingest`, it ships in the next release's image.
+Like `mindd-ingest`, it runs from the `mindd` image, v0.4.0 or later.
 
 ### Prometheus operator scrape
 
@@ -281,14 +291,34 @@ is also required for anything `SIGHUP` cannot swap: listeners, backends,
 namespaces, exporters and encryption keys. See
 [Hot reload](../config/hot-reload.md).
 
+### SPIFFE
+
+Mount the SPIRE agent's socket with `extraVolumes` and `extraVolumeMounts`,
+and set `config.server.spiffe`; see
+[SPIFFE workload identity](../ops/spiffe.md).
+
+```yaml
+extraVolumes:
+  - name: spire
+    hostPath: { path: /run/spire/agent-sockets, type: Directory }
+extraVolumeMounts:
+  - name: spire
+    mountPath: /run/spire/agent-sockets
+    readOnly: true
+config:
+  server:
+    spiffe:
+      trust_domain: example.org
+      socket: unix:///run/spire/agent-sockets/api.sock
+      allowed_peers: ["spiffe://example.org/hived/*/keeper"]
+```
+
 ## What the chart does NOT do
 
 - **Provision certificates.** Use cert-manager, external-secrets, or whatever
   you already run; the chart only references Secrets.
 - **Run Postgres, an object store or anything else.** Bring your own backends; the chart
   injects connection strings via env from your existing Secrets.
-- **Configure the gateway with TLS.** The HTTP gateway has no TLS option in
-  this release. Terminate at your ingress.
 - **Restrict network reach.** The gRPC reflection service is unauthenticated
   (see [Security](../security.md)); keep the Service `ClusterIP`, add a
   NetworkPolicy, and set `config.server.grpc.reflection: false` on a shared

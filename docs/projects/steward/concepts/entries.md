@@ -57,7 +57,7 @@ Scopes, from weakest to strongest:
 | Scope | In the UI | Applies to |
 |---|---|---|
 | `org` | Organization tab (shared mode) | every member's agents |
-| `team` | Team tab (shared mode) | the agents of the team's members |
+| `team` | Team tab (shared mode) | the agents of the team's members; a member of several teams gets each team's |
 | `user` | All my agents | every agent of yours |
 | `workspace:<id>` | One workspace | agents started with that workspace, for example `--workspace billing` |
 | `agent:<id>` | One agent | one agent id, for example `agent:codex` |

@@ -12,14 +12,14 @@ and an OIDC provider; the chart deploys StewarD only.
 ## The image
 
 The chart runs `ghcr.io/vibed-project/stewardd` at its own
-`appVersion` (0.1.0 for this chart) unless you set `image.repository`
+`appVersion` (0.3.0 for this chart) unless you set `image.repository`
 and `image.tag`. Each release publishes it for linux/amd64 and
 linux/arm64, signed with cosign
 ([check the signature](../install.md#container-image)). Install the
 chart from the same release's tag:
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/vibed-project/StewarD.git
+git clone --branch v0.3.0 --depth 1 https://github.com/vibed-project/StewarD.git
 ```
 
 To run your own build instead, `make image` builds
@@ -129,9 +129,13 @@ All values, with comments:
 |---|---|
 | `publicURL` | The URL people and agents use. Requests for another host are refused, and the ingress uses its host. |
 | `database.existingSecret`, `database.key` | Secret and key holding the Postgres URL. |
+| `encryption.existingSecret`, `encryption.key` | Secret and key holding the master key for [encryption at rest](../guides/encryption-at-rest.md). Off when empty. `encryption.additionalKeys` names more keys of the same Secret while you change it. |
 | `oidc.*` | Issuer, client id, the client secret's Secret, groups claim, allowed groups, extra scopes. |
 | `roles.orgAdmin`, `roles.teams` | Groups that make org admins and team members or admins. |
-| `trustedIssuers` | hiveD Keepers whose run tokens are accepted: `hive` and `keys` (`kid`, `publicKeyHex`). |
+| `trustedIssuers` | hiveD Keepers whose run tokens are accepted: `hive` and `keys` (`kid`, `publicKeyHex`), and optionally `spiffeID`. |
+| `spiffe.enabled`, `spiffe.trustDomain`, `spiffe.port` | Off by default. The [SPIFFE mTLS listener](../reference/configuration.md#spiffe-workload-identity) for hiveD Keepers, on its own Service port (default 8444). |
+| `spiffe.csiDriver`, `spiffe.hostPath`, `spiffe.socketName` | Where the Workload API socket comes from: the SPIFFE CSI driver (`csi.spiffe.io`, default), or with `csiDriver: ""` a host path. |
+| `spiffe.ingressFrom` | Peers allowed to reach the mTLS port in the NetworkPolicy; empty allows any. |
 | `gateway.*` | A Gateway API HTTPRoute for `publicURL`'s host, attached to your Gateway or to one the chart creates. See [Expose StewarD](#expose-steward). |
 | `ingress.*` | An Ingress for `publicURL`'s host, with an optional TLS Secret. |
 | `tls.existingSecret` | Let the pod serve TLS itself from a `kubernetes.io/tls` Secret, instead of a Gateway or an ingress. |
@@ -321,8 +325,13 @@ new pods start; they are forward only, so take a database backup first
 
 `make kind-smoke` builds the image and installs the chart in a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster, next to Postgres
-and Dex. It signs in through Dex, writes an entry, issues a key and
-resolves over `/mcp`, all with `curl`. It then checks the NetworkPolicy
-from a probe pod: Postgres and Dex reachable, the Kubernetes API not. `KEEP=1 make kind-smoke` keeps
-the cluster afterwards. Its values are a working example:
+and Dex, first with the last release's image. It signs in through Dex,
+writes an entry, issues a key and resolves over `/mcp`, all with `curl`.
+It then checks the NetworkPolicy from a probe pod: Postgres and Dex
+reachable, the Kubernetes API not. Last, it upgrades to the new image
+with a master key Secret, as in
+[Encrypt profiles at rest](encryption-at-rest.md), and checks that the
+entry is still delivered and no longer readable in Postgres.
+`KEEP=1 make kind-smoke` keeps the cluster afterwards; `FROM=` installs
+the new image directly. Its values are a working example:
 [`examples/kind-values.yaml`](https://github.com/vibed-project/StewarD/blob/main/deploy/helm/steward/examples/kind-values.yaml).

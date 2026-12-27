@@ -6,6 +6,7 @@ const sidebars: SidebarsConfig = {
     'quickstart',
     'architecture',
     'resources',
+    'authentication',
     'cli',
     'roadmap',
   ],

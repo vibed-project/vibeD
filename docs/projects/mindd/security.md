@@ -8,8 +8,37 @@ sidebar_position: 4
 mindD stores an agent's memory: cached tool results, conversation history,
 embeddings, blobs and locks. A compromised sidecar therefore exposes everything
 the agents around it have read or written. This page is the deployment
-checklist, the list of weaknesses we already know about in v0.3.0, and how to
+checklist, the list of weaknesses we already know about in v0.4.0, and how to
 report one we do not.
+
+## Turn on tenant isolation if you are multi-tenant
+
+`tenant_isolation` defaults to `false`. With it off, every tenant shares one
+physical partition of each namespace, and only the token's namespace pattern
+separates them: two tenants holding tokens for `kv/scratchpad` read and write
+the same data.
+
+```yaml
+tenant_isolation: true
+```
+
+Set it to `true` for any deployment serving more than one trust domain, and set
+it **before** the first write. Enabling it later changes where data is
+addressed, so anything written under the un-prefixed namespace stops being
+visible to tenant-scoped reads. See
+[Tenant isolation](./concepts/tenant-isolation.md).
+
+mindD checks this at startup. When `tenant_isolation` is off and `auth.issuers`
+trusts tokens for more than one tenant (an issuer whose `tenants` holds a
+pattern such as `"*"` or `acme-*`, or issuers that between them name two
+tenants), it logs a warning. With `tenant_isolation_required: true` it refuses
+to start instead. The built-in issuer can sign a token for any tenant, which no
+config shows, so mindD also logs a warning, once, when a token for a second
+tenant arrives while isolation is off.
+
+```yaml
+tenant_isolation_required: true   # refuse to start a shared config without isolation
+```
 
 ## Generate your own signing keypair
 
@@ -56,32 +85,18 @@ is off by default so that existing tokens keep working; the default turns on at
 `--ops '*'`, which every example on this site uses for convenience, is a
 development shortcut, not a production scope.
 
+When an issuer mints tokens for several services, set `audience` on it (and
+`auth.audience` for the built-in issuer) so mindD refuses tokens meant for
+another service. See [Audience](./concepts/capabilities.md#audience).
+
 Namespace patterns are enforced on **every** RPC inside each service, before
 the driver is touched, so the token's `--ns` pattern is the boundary you can
 rely on most. See [Capability tokens](./concepts/capabilities.md).
 
 Below the namespace, `key_prefixes` confines a token to one run's or one
-user's keys, so a leaked token cannot read a sibling's state. It is enforced on
-every block except `graph`, which refuses a token confined in its namespaces
-for now. See
+user's keys, so a leaked token cannot read a sibling's state. Every block
+enforces it. See
 [Key-prefix scope](./concepts/capabilities.md#key-prefix-scope).
-
-## Turn on tenant isolation if you are multi-tenant
-
-`tenant_isolation` defaults to `false`. With it off, every tenant shares one
-physical partition of each namespace, and only the token's namespace pattern
-separates them: two tenants holding tokens for `kv/scratchpad` read and write
-the same data.
-
-```yaml
-tenant_isolation: true
-```
-
-Set it to `true` for any deployment serving more than one trust domain, and set
-it **before** the first write. Enabling it later changes where data is
-addressed, so anything written under the un-prefixed namespace stops being
-visible to tenant-scoped reads. See
-[Tenant isolation](./concepts/tenant-isolation.md).
 
 ## Do not expose the sidecar
 
@@ -95,10 +110,23 @@ callers. Set `server.grpc.reflection: false` on a shared deployment.
 :::
 
 - Bind the gRPC listener to loopback, a UDS, or a private network.
-- The HTTP/JSON gateway has **no TLS option** in this release. Terminate TLS at
-  an ingress if you need it remotely.
-- Turn on TLS or mTLS on the gRPC TCP listener when it crosses a host boundary.
-  See [TLS and mTLS](./ops/tls.md).
+- Turn on TLS or mTLS on the gRPC TCP listener and on the HTTP/JSON gateway
+  (`server.http.tls`) when either crosses a host boundary. Without it, tokens
+  cross the network in clear text. See [TLS and mTLS](./ops/tls.md).
+- On a platform with SPIRE, `server.spiffe` serves both over mTLS with
+  X.509-SVIDs and admits only the SPIFFE IDs you list. An SVID names the calling
+  service; data calls still need a capability token. See
+  [SPIFFE workload identity](./ops/spiffe.md).
+- Callers that must not hold an SVID, such as hiveD Cells, get their own port
+  with `server.spiffe.token_only`: TLS without a client certificate, a
+  capability token on every call, and no admin access by SVID. Keep that port
+  apart from the mTLS one with a NetworkPolicy or firewall. See
+  [Callers without an SVID](./ops/spiffe.md#callers-without-an-svid).
+
+:::warning Plain HTTP across hosts
+Both listeners are plaintext by default. Do not reach either from another host
+without TLS, here or at a proxy in front.
+:::
 
 ## Encrypt values at rest when the substrate is not trusted
 
@@ -119,6 +147,17 @@ wait out the longest live token TTL, then drop the old key. On a suspected
 compromise, skip the overlap and remove the old key in one `SIGHUP`. See
 [Key rotation](./ops/key-rotation.md).
 
+## Fixed since v0.3.0
+
+v0.4.0 fixes three ways a token or a policy reached further than it should.
+Policy rules that match on `namespace` now apply to artifact uploads; up to
+v0.3.0 they never matched one. PASETO tokens are refused before their `nbf`.
+A bare `inspect` grant no longer reaches `admin.inspect`. It also updates
+`golang.org/x/net` for GO-2026-7051. Read the **Upgrading from 0.3.0**
+section of
+[CHANGELOG.md](https://github.com/vibed-project/mindD/blob/main/CHANGELOG.md)
+before you upgrade: rules and tokens that did nothing before now take effect.
+
 ## Fixed since v0.2.0
 
 v0.3.0 updates gRPC, `golang.org/x/net`, `golang.org/x/text` and
@@ -136,22 +175,19 @@ The **Security** and **Upgrading from 0.1.0** sections of
 [CHANGELOG.md](https://github.com/vibed-project/mindD/blob/main/CHANGELOG.md)
 list every fix and what to check before upgrading.
 
-## Known limitations in v0.3.0
+## Known limitations in v0.4.0
 
-These are the weaknesses we have found and documented. They are listed under
-**Known limitations** in
-[CHANGELOG.md](https://github.com/vibed-project/mindD/blob/main/CHANGELOG.md)
-as well.
+These are the weaknesses we have found and documented.
 
 | Limitation | Impact | What to do instead |
 |---|---|---|
 | Capability ops still match on the bare verb for the ops that predate v0.2.0. | A token minted with `--ops get` can read in every block that has `get`. | Mint fully-qualified ops or block wildcards, and set `auth.strict_ops: true`. |
-| `tenant_isolation` defaults to `false`. | Every tenant shares one physical store; only the namespace pattern separates them. | Set `tenant_isolation: true` from the start of a multi-tenant deployment. |
-| The access log and traces carry no principal. | The observability interceptor runs above auth, so no request is attributed to a tenant, agent or token id. | Correlate at the client, or in front of the sidecar, until this is fixed. |
+| `tenant_isolation` defaults to `false`. | Every tenant shares one physical store; only the namespace pattern separates them. mindD warns at startup when `auth.issuers` trusts several tenants. | Set `tenant_isolation: true` from the start of a multi-tenant deployment, and `tenant_isolation_required: true` to refuse to start without it. |
 | Leases compare an application-clock expiry against the database clock. | Skew between the two can expire or extend a lease. | Keep NTP running on both, and renew comfortably ahead of `expires_at`. |
 | Expired leases are never reclaimed from storage. | Rows accumulate in the `leases` table. Correctness is unaffected: expired leases are not honoured. | Prune out of band if the table grows. |
 | The check against two semantic namespaces sharing a Postgres table compares connection strings. | Two different strings for one database, or a second server on it, are not checked. | Keep table names distinct yourself. See [Semantic](./blocks/semantic.md). |
 | The gRPC reflection service is on by default and is exempt from auth. | An exposed sidecar reveals its schema to anonymous callers. | Set `server.grpc.reflection: false`, and do not expose the sidecar. |
+| Access logs and spans name the caller: `tenant`, `agent`, `subject`, `token_id` and `issuer`. | If your tokens name people, logs and traces hold personal data. | Limit who can read them and how long they are kept, or mint tokens whose agent and subject do not name people. See [Observability](./ops/observability.md#logs). |
 
 ## Supported versions
 
@@ -162,7 +198,7 @@ the next tagged release; there are no backports to earlier tags.
 | Version | Supported |
 |---------|-----------|
 | `main` | yes |
-| `v0.3.x` (latest tag) | yes |
+| `v0.4.x` (latest tag) | yes |
 | Older tags | no |
 
 ## Reporting a vulnerability

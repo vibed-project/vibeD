@@ -5,9 +5,15 @@ sidebar_position: 1
 
 # Transport security
 
-The gRPC TCP listener supports TLS and mTLS. UDS connections are always
-plaintext. Filesystem permissions are the authz boundary, and TLS on a
+The gRPC TCP listener and the HTTP/JSON gateway support TLS and mTLS, with
+the same settings. UDS connections are always plaintext. Filesystem permissions are the authz boundary, and TLS on a
 unix socket is just overhead.
+
+:::tip SPIFFE
+On a platform with SPIRE, `server.spiffe` serves both listeners with X.509-SVIDs
+from the Workload API instead of certificate files. See
+[SPIFFE workload identity](./spiffe.md).
+:::
 
 ## Modes
 
@@ -39,6 +45,47 @@ server:
 `MinVersion` is forced to TLS 1.3. `NextProtos` is set to `["h2"]` so
 grpc-go's ALPN check is satisfied (without it the handshake fails with
 "missing selected ALPN property"; see grpc/grpc-go#434).
+
+## The HTTP/JSON gateway
+
+`server.http.tls` takes the same keys as `server.grpc.tls`:
+
+```yaml
+server:
+  http:
+    addr: "0.0.0.0:8080"
+    tls:
+      cert_file: /etc/mindd/tls/server.crt
+      key_file:  /etc/mindd/tls/server.key
+      client_ca_file: /etc/mindd/tls/client-ca.crt
+      require_client_cert: true
+```
+
+It offers HTTP/2 and HTTP/1.1, and logs its mode on the `listening` line
+(`"purpose":"gateway","security":"mtls"`). A plain HTTP request to it gets
+`400`.
+
+The gateway turns each request into a gRPC call. With `server.grpc.tls` set it
+makes that call in process, not through the TCP listener, so it needs no client
+certificate even when the gRPC listener requires one; the call passes the same
+auth and policy checks as any other.
+
+```bash
+curl --cacert ca.crt --cert client.crt --key client.key \
+  -H "x-mindd-capability: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"namespace":"scratchpad","key":"hello"}' \
+  https://mindd.example:8080/mindd.kv.v1.KV/Get
+```
+
+## Rotating certificates
+
+Both listeners read the certificate, key and client CA again when one of the
+files changes (looked at no more than once a second, on a new connection), so
+cert-manager or a renewed Secret takes effect without a restart. Connections
+already open keep the certificate they started with. A change that does not
+load, such as a certificate written before its key, keeps the previous
+certificate and logs `tls certificate not reloaded`; it is tried again on the
+next connection.
 
 ## Generating a self-signed cert for dev
 
@@ -103,7 +150,8 @@ tls:
 ```
 
 The Deployment mounts that Secret at `/etc/mindd/tls`, where the
-referenced `cert_file` / `key_file` live.
+referenced `cert_file` / `key_file` live. Point `config.server.grpc.tls`
+and `config.server.http.tls` at them; see [Helm](../deploy/helm.md#tls-with-cert-manager).
 
 ## TLS and capability tokens are orthogonal
 
@@ -114,9 +162,6 @@ auth interceptor.
 
 ## Known limits
 
-- The HTTP/JSON gateway runs on its own listener; chart support for
-  terminating TLS on the gateway itself is not built in. Terminate at
-  the ingress.
 - The OTLP exporter to a remote collector uses its own TLS settings under
   `observability.tracing.otlp`; the server-side TLS config above doesn't
   affect outbound exports.

@@ -52,6 +52,20 @@ enabling it lives under the un-prefixed namespace and won't be visible to
 tenant-scoped reads afterward, which is the point (it was previously shared).
 Enable it from the start of a multi-tenant deployment, or migrate deliberately.
 
+### The startup check
+
+mindD checks this at startup. When `tenant_isolation` is off and `auth.issuers`
+trusts tokens for more than one tenant (an issuer whose `tenants` holds a
+pattern such as `"*"` or `acme-*`, or issuers that between them name two
+tenants), it logs a warning. With `tenant_isolation_required: true` it refuses
+to start instead. The built-in issuer can sign a token for any tenant, which no
+config shows, so mindD also logs a warning, once, when a token for a second
+tenant arrives while isolation is off.
+
+```yaml
+tenant_isolation_required: true
+```
+
 The `tenant` comes from the capability token, so issue every token with one:
 
 ```bash

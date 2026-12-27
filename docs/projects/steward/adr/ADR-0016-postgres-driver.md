@@ -1,7 +1,9 @@
 # ADR-0016: Postgres driver for shared mode
 
 ## Status
-Accepted (2026-12-12). Implements the storage part of
+Accepted (2026-12-12). Amended by
+[ADR-0020](ADR-0020-encryption-at-rest.md): the encryption columns and
+keys exist only in the Postgres schema. Implements the storage part of
 [ADR-0001](ADR-0001-stack.md) for M4.
 
 ## Context

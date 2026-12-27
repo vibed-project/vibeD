@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1120" role="img" aria-labelledby="steward-arch-title steward-arch-desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1082" role="img" aria-labelledby="steward-arch-title steward-arch-desc">
 <title id="steward-arch-title">StewarD architecture</title>
 <desc id="steward-arch-desc">One stewardd binary serves a web UI, a REST API under /v1 and an MCP server over stdio or HTTP. People edit entries, approve agents, set grants, decide suggestions and see who read what. Agents call resolve, request_access, propose_update and check_outcome. Identity checks client keys, and in shared mode OIDC sessions, roles from groups and hiveD run tokens. Resolve decides on key and grant, merges user, team and org entries and appends a hash-chained ledger event in one transaction. Data lives in SQLite in local mode or Postgres in shared mode. stewardd ledger verify recomputes the chain. A container image and Helm chart deploy shared mode.</desc>
 <style>
@@ -11,7 +11,6 @@ text { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe
 .line { font-size: 12.5px; fill: var(--ifm-color-emphasis-800, #444950); }
 .caption { font-size: 12px; font-style: italic; fill: var(--ifm-color-emphasis-700, #606770); }
 .edge { fill: none; stroke: var(--ifm-color-emphasis-700, #606770); stroke-width: 1.8; }
-.dashed { stroke-dasharray: 7 5; }
 .head { fill: var(--ifm-color-emphasis-700, #606770); }
 .elabel { font-size: 11.5px; font-weight: 600; fill: var(--ifm-color-emphasis-800, #444950); paint-order: stroke; stroke: var(--ifm-background-color, #ffffff); stroke-width: 4px; stroke-linejoin: round; }
 </style>
@@ -149,7 +148,7 @@ text { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe
 <polygon class="head" points="605.0,265 615.0,265 610,272"/>
 <text class="elabel" x="618" y="152" text-anchor="start">stdio, or HTTP</text>
 <text class="elabel" x="618" y="166" text-anchor="start">+ issued key</text>
-<path class="edge dashed" d="M760,116 L760,267"/>
+<path class="edge solid" d="M760,116 L760,267"/>
 <polygon class="head" points="755.0,265 765.0,265 760,272"/>
 <text class="elabel" x="768" y="152" text-anchor="start">run token</text>
 <text class="elabel" x="768" y="166" text-anchor="start">(PASETO v4)</text>
@@ -199,8 +198,4 @@ text { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe
 <path class="edge solid" d="M845,912 L845,867"/>
 <polygon class="head" points="840.0,869 850.0,869 845,862"/>
 <text class="elabel" x="853" y="892" text-anchor="start">runs shared mode</text>
-<path class="edge" d="M300,1090 L350,1090"/>
-<text class="line" x="360" y="1094">works today</text>
-<path class="edge dashed" d="M480,1090 L530,1090"/>
-<text class="line" x="540" y="1094">designed, not wired on the hiveD side yet</text>
 </svg>

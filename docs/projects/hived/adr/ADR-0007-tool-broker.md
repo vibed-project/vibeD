@@ -2,7 +2,8 @@
 
 ## Status
 Draft. Implemented in `internal/broker` (M1): MCP tools, the built-in
-`spawn_run` and `wait_run`, and the `AGENT` Tool type.
+`spawn_run` and `wait_run`, and the `AGENT` Tool type. Per-Tool credentials
+(hiveD#72) shipped in v0.5.0: see "Update: credentials".
 
 ## Context
 
@@ -88,9 +89,10 @@ either.
 - A tool server that is down at the moment of a call makes that call id fail
   for good. The model's next call has a new id.
 - The Keeper sends the request, so Cells need no route to tool servers, and no
-  tool credentials are in a Cell. The Broker sends none either yet: a tool
-  server must accept the Keeper without a credential, and its network must
-  allow only the Keeper.
+  tool credentials are in a Cell. Until hiveD#72 the Broker sent none either:
+  a tool server had to accept the Keeper without a credential, and its
+  network had to allow only the Keeper. A Tool without `spec.credential`
+  still gets none.
 - Every call opens a new MCP session. That costs round trips and keeps no state
   between calls.
 - One Keeper replica is assumed: the check for a call that is running is in
@@ -99,6 +101,33 @@ either.
   its children running until they finish or time out.
 - No per-tool risk class. A `BUILTIN` Tool whose `spec.builtin` is neither
   `spawn_run` nor `wait_run` is left out of the list and denied.
+
+## Update: credentials (hiveD#72)
+
+A Tool's `spec.credential` chooses what the Broker attaches to every request
+to its server, following the stack-wide vibeD ADR-0003 (decision 8):
+
+- `runToken`: a Run token of the calling Run (ADR-0002), minted for each
+  request with a 5 minute lifetime, for the Tool's own audience
+  `tool:<colony>/<tool>` or for one service audience (`routed`, `vibed`,
+  `steward`, `mindd`). It carries `onBehalfOf` when the Run has it, so a
+  server such as StewarD knows whose data to return. The attempt is the
+  Run's stored current one, never a field of the request.
+- `secret`: a named secret from the Keeper's tool credentials file
+  (`HIVED_TOOL_CREDENTIALS_FILE`), with the header and scheme the file gives.
+
+The file is the Keeper operator's, like `HIVED_TOOL_ENDPOINTS`, and decides
+where each credential may go: a service audience and a secret are each
+allowed for listed endpoints only, and a secret optionally for listed
+Colonies only. A Colony's operators therefore cannot send a secret to, or
+have a token for mindD or StewarD minted for, a server they control. The
+Tool's own audience needs no entry: such a token is good only at that Tool.
+
+The check is made before a call is recorded, so a refused call is not
+"started" and can go through once the configuration allows it. The
+credential is set on each HTTP request of the operation, redirects are not
+followed, and its value is in no Event, call record, log line or answer to
+the Cell. The Keeper's own audience, `hived`, is never sent to a tool server.
 
 ## Starting and waiting for child Runs
 

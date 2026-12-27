@@ -11,6 +11,20 @@ Lease, and Graph, over gRPC and HTTP, in a couple of minutes. Two paths:
 rather grab a released binary or the published image, see
 [Install](./install.md).
 
+:::tip See it work first
+The [stack demo](https://vibed.run/docs/getting-started/try-the-stack)
+has a chapter for mindD. Tokens limited to one scope, two tenants that cannot see each other, and
+memory that survives a restart. It generates its own keypair.
+
+```bash
+git clone https://github.com/vibed-project/vibeD.git
+vibeD/demo/demo.sh up mindd
+vibeD/demo/demo.sh down    # removes it again
+```
+
+It needs Podman or Docker with Compose, curl and jq.
+:::
+
 :::danger This page uses a publicly known keypair
 The PASETO keypair below is a **development key whose private half is
 committed to this repository**. It appears in `configs/example.yaml`,
@@ -62,8 +76,8 @@ The `token` helper signs with the dev private key set in `docker-compose.yml`
 The `context` profile adds the [context plane](./concepts/architecture.md):
 [`mindd-ingest`](./ops/ingest.md) reads the bucket `docs` every five seconds,
 and [`mindd-context`](./ops/context.md) recalls from what it stored, over
-HTTP/JSON and [MCP](./ops/context.md#mcp). Both are on `main` and not yet
-released, so this builds them from your checkout.
+HTTP/JSON and [MCP](./ops/context.md#mcp). Both are previews. Like the rest
+of the stack, they are built from your checkout.
 
 ```bash
 # The ingest worker's own token, limited to what it writes.
@@ -129,7 +143,7 @@ You'll see structured JSON logs on stderr reporting each listener:
 ```json
 {"msg":"listening","transport":"tcp","addr":"127.0.0.1:7777","security":"plaintext"}
 {"msg":"listening","transport":"unix","addr":"/tmp/mindd.sock"}
-{"msg":"mindd ready","version":"v0.3.0","commit":"..."}
+{"msg":"mindd ready","version":"v0.4.0","commit":"..."}
 ```
 
 ### Mint a capability token
@@ -167,7 +181,7 @@ mindctl episodic tail events --historical      # live stream; Ctrl-C to stop
 mindctl ns ls                                  # namespaces + live item counts
 ```
 
-That is the whole data-plane surface of the CLI in v0.3.0: `kv get`, `kv put`,
+That is the whole data-plane surface of the CLI in v0.4.0: `kv get`, `kv put`,
 `semantic search`, `episodic tail`, `graph neighbors` and `ns ls`. Everything
 else (artifact, lease, kv scan and delete, episodic append and range) goes
 through the SDKs, raw gRPC, or the HTTP gateway.

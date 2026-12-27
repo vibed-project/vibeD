@@ -26,6 +26,7 @@ observability: {...}
 auth: {...}
 policy: {...}
 tenant_isolation: false   # optional; see below
+tenant_isolation_required: false  # optional; see below
 encryption: {...}         # optional; see below
 backends: [...]
 namespaces: [...]
@@ -48,6 +49,18 @@ episodic, lease, graph, artifact, semantic). Restart required to change.
 Enabling it changes where data is addressed, so set it before the first write.
 See [Tenant isolation](../concepts/tenant-isolation.md) and
 [Security](../security.md).
+
+```yaml
+tenant_isolation_required: true   # default false
+```
+
+mindD checks this at startup. When `tenant_isolation` is off and `auth.issuers`
+trusts tokens for more than one tenant (an issuer whose `tenants` holds a
+pattern such as `"*"` or `acme-*`, or issuers that between them name two
+tenants), it logs a warning. With `tenant_isolation_required: true` it refuses
+to start instead. The built-in issuer can sign a token for any tenant, which no
+config shows, so mindD also logs a warning, once, when a token for a second
+tenant arrives while isolation is off.
 
 ## encryption
 
@@ -88,6 +101,22 @@ server:
       require_client_cert: true
   http:
     addr: "127.0.0.1:8080"        # grpc-gateway; unset/empty = disabled
+    tls:                          # optional; the same keys as server.grpc.tls
+      cert_file: /etc/.../server.crt
+      key_file:  /etc/.../server.key
+      client_ca_file: /etc/.../client-ca.crt   # set -> mTLS
+      require_client_cert: true
+  spiffe:                         # optional; replaces both tls blocks
+    trust_domain: example.org
+    socket: unix:///run/spire/agent/public/api.sock
+    allowed_peers: ["spiffe://example.org/hived/*/keeper"]
+    admins: ["spiffe://example.org/ops/mindctl"]
+    token_only:                   # optional; for callers without an SVID
+      grpc_tcp: "0.0.0.0:7778"    # TLS, no client certificate, token on every call
+      http_addr: "0.0.0.0:8081"   # the same for the HTTP/JSON gateway
+      tls:                        # optional; unset serves mindD's SVID
+        cert_file: /etc/.../token.crt
+        key_file:  /etc/.../token.key
   shutdown_timeout: 10s           # default 10s
 ```
 
@@ -98,6 +127,9 @@ server:
 | `server.grpc.tls` | absent (plaintext) |
 | `server.grpc.reflection` | `true` (switch off on a shared deployment) |
 | `server.http.addr` | empty (gateway disabled) |
+| `server.http.tls` | absent (plaintext) |
+| `server.spiffe` | absent (no SPIFFE); see [SPIFFE workload identity](../ops/spiffe.md) |
+| `server.spiffe.token_only` | absent (no token-only listener); see [Callers without an SVID](../ops/spiffe.md#callers-without-an-svid) |
 | `server.shutdown_timeout` | `10s` |
 
 :::note The TCP listener cannot be turned off
@@ -113,9 +145,17 @@ stays plaintext. `MinVersion` is forced to TLS 1.3 and ALPN is `h2`. With
 `RequireAndVerifyClientCert`; with `require_client_cert: false` it uses
 `VerifyClientCertIfGiven`.
 
-Setting `server.http.addr` with no gRPC listener is a startup error. The
-gateway dials the local gRPC listener with **insecure** credentials, so
-enabling `server.grpc.tls` breaks the gateway's own dial. The gateway mirrors
+`server.http.tls` takes the same keys with the same meaning; its ALPN is `h2`
+and `http/1.1`. On it, a `tls:` block with any key set but `cert_file` or
+`key_file` missing is a startup error, and so is one without
+`server.http.addr`. Both listeners read their certificate, key and client CA
+again when the files change (checked at most once a second), so a rotated
+certificate is served without a restart; a change that does not load keeps the
+previous certificate and logs a warning.
+
+The gateway reaches the gRPC server over the local gRPC listener in plaintext.
+When `server.grpc.tls` is set it reaches it in process instead, so it needs no
+certificate even when the gRPC listener requires one. The gateway mirrors
 `kv`, `episodic`, `semantic`, `artifact` and `lease` only; `graph` and `admin`
 have no HTTP route. See [HTTP / JSON gateway](../clients/http-gateway.md).
 
@@ -139,6 +179,7 @@ observability:
     prometheus:                   # only when exporter=prometheus
       addr: ":9090"               # default ":9090"
       path: /metrics              # default "/metrics"
+    tenant_label: false           # true adds a tenant label to mindd.op.duration
     otlp:                         # only when exporter=otlp (push; no /metrics endpoint)
       endpoint: localhost:4317    # same shape as tracing.otlp
       insecure: true
@@ -160,6 +201,7 @@ provider and no `/metrics` server. In `otlp` metrics mode there is no
 auth:
   verifier: paseto                # paseto | jwt; default paseto
   strict_ops: false               # true rejects tokens that grant a bare verb; default false until 1.0
+  audience: ""                    # aud the built-in issuer's tokens must carry; default empty (not checked)
   paseto:
     public_key_hex: "..."         # singular; back-compat
     public_key_hexes:             # rotation list; all keys are trusted
@@ -172,9 +214,15 @@ auth:
     public_pems:                        # RS256 rotation
       - /etc/.../jwt-new.pem
       - /etc/.../jwt-old.pem
+  issuers:                        # further trusted issuers; default none
+    - name: hived-keeper          # the iss claim its tokens carry
+      paseto: { public_key_hexes: ["<keeper-public-key>"] }   # or jwt: {...}
+      tenants: ["colony-*"]       # tenants it may assert
+      max_ttl: 1h                 # longest token lifetime
+      audience: mindd             # optional; aud its tokens must carry
 ```
 
-Only one verifier is active at a time. `verifier: paseto` requires at least one
+Only one verifier is active at a time for the built-in issuer. `verifier: paseto` requires at least one
 PASETO public key; `verifier: jwt` requires `alg`, and an unrecognised `alg`
 fails later, when the verifier is built. `public_key_hexes` is consulted first,
 then `public_key_hex` if not already present; `public_pem`/`public_pems` are
@@ -184,6 +232,13 @@ mindD only verifies, so it never needs a private key. `auth.paseto` has a
 `private_key_hex` field in the struct that nothing reads; `mindctl token issue`
 takes the signing key from `--secret-key-hex` or `$MINDD_PASETO_SECRET_HEX`
 instead. Do not put a private key in this file.
+
+Each entry in `issuers` needs a `name` (unique, not `mindd`), exactly one of
+`paseto` and `jwt` with the same fields as above, `tenants` and `max_ttl`. None
+has a default. Two issuers cannot share a key. `audience`, on `auth` and on
+each issuer, is optional: when set, a token must carry that `aud` (or a list
+holding it). See [Token issuers](../concepts/capabilities.md#token-issuers) and
+[Audience](../concepts/capabilities.md#audience).
 
 :::danger Do not use the example key
 `configs/example.yaml`, `configs/compose.yaml` and the quickstart all set
@@ -243,10 +298,12 @@ typo in `effect` or a missing `bucket.rate_per_second` fails at startup with a
 The whole `policy` block is reloaded on `SIGHUP`. See
 [Hot reload](./hot-reload.md).
 
-:::warning Namespace rules and streaming RPCs on v0.1.0
+:::warning Namespace rules and streaming RPCs before v0.4.0
 On v0.1.0, `match.namespace` and `cap` rules did not apply to `KV/Scan`,
 `Episodic/Range`, `Episodic/Tail`, `Artifact/Put`, `Artifact/Get` or
-`Artifact/List`. Fixed in v0.2.0. See [Security](../security.md).
+`Artifact/List`. v0.2.0 fixed this for every method but `Artifact/Put`: up to
+v0.3.0, rules that match on `namespace` never applied to an upload. Fixed in
+v0.4.0. See [Security](../security.md).
 :::
 
 ## backends
@@ -305,6 +362,10 @@ stores nodes and edges in shared `graph_*` tables and runs the bounded walk in
 Go inside a read transaction.
 
 Postgres migrations always run at startup; there is no config key to skip them.
+Every driver makes its schema changes under one Postgres advisory lock, so
+replicas that start together against one database wait for each other instead
+of failing. The lock is held only while a driver checks and changes its
+schema, and is released when that connection closes, even if mindD crashes.
 
 ## namespaces
 
@@ -387,9 +448,10 @@ differ, so one can be encrypted while another stays plaintext. See
 
 | Section | Hot-reloadable? |
 |---|---|
-| `auth.verifier`, keys and `strict_ops` | yes |
+| `auth.verifier`, keys, `issuers`, `strict_ops` and `audience` | yes |
 | `policy.*` | yes |
 | `observability.logging.level` | yes |
+| TLS certificate, key and client CA files (`server.grpc.tls`, `server.http.tls`) | read again when the files change |
 | `server.*`, `observability.tracing`/`metrics`, `backends`, `namespaces`, `encryption`, `tenant_isolation` | restart required |
 
 See [Hot reload](./hot-reload.md) for the contract.

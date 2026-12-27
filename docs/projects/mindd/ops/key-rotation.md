@@ -91,6 +91,12 @@ Rotation there means changing the secret, which invalidates every token
 in one step (no overlap is possible with symmetric keys without
 coordination).
 
+## Other issuers
+
+Each entry in [`auth.issuers`](../concepts/capabilities.md#token-issuers) has
+its own key list and rotates the same way. Its `max_ttl` is the longest overlap
+window it can need.
+
 ## See also
 
 - [Capability tokens](../concepts/capabilities.md): what's in a token.

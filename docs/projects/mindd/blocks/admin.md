@@ -9,13 +9,15 @@ Read-only server introspection: which namespaces exist, how they're configured,
 and their live item counts. Unlike the building blocks, `Admin` is
 **cross-namespace**: it answers "what is this sidecar serving?" rather than
 operating on one namespace's data. It's a prerequisite for backup and export
-tooling, and for discovering contents without an external registry.
+tooling, and for discovering contents without an external registry. It also
+tells a caller [what its own token allows](#whoami).
 
 ## API
 
 ```proto
 service Admin {
   rpc ListNamespaces(ListNamespacesRequest) returns (ListNamespacesResponse);
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse);
 }
 
 message NamespaceInfo {
@@ -39,9 +41,45 @@ message NamespaceInfo {
 - `embedder` (provider, model, dimensions) is populated for semantic namespaces
   only.
 
+## WhoAmI
+
+`WhoAmI` returns what the caller's own token allows, as the server verified it:
+`tenant`, `agent`, `subject`, `issuer`, `token_id`, `expires_at`, `namespaces`,
+`ops` and `key_prefixes` (one entry per namespace pattern, `*` when every
+namespace is confined alike, none when the token is not confined). Two fields
+describe the server:
+
+- `tenant_isolation`: whether each tenant's data is kept apart.
+- `features`: the token restrictions the server enforces at present:
+  `key_prefixes`, and `strict_ops` while `auth.strict_ops` is on.
+
+A server ignores a claim it does not know, so a confined token sent to a server
+that predates `key_prefixes` is not confined there. Whatever mints restricted
+tokens should check `features` first, and treat `Unimplemented` as a server
+that enforces none of them.
+
+It needs a valid token and nothing else: no op, and [policy
+rules](../concepts/policy.md) do not apply to it, rate limits included.
+
+```bash
+$ mindctl whoami
+tenant             acme
+agent              drone
+subject            run:42
+issuer             mindd
+expires            2026-12-15T11:00:00Z
+namespaces         kv/*, lease/*
+ops                kv.*, lease.*
+key prefixes       * = run/42/
+tenant isolation   false
+server enforces    key_prefixes
+```
+
+In Python it is `m.admin.who_am_i()`, in TypeScript `m.admin.whoAmI()`.
+
 ## Authorization
 
-`Admin` is gated on a single **cross-namespace** op, `admin.inspect`. It does
+`ListNamespaces` is gated on a single **cross-namespace** op, `admin.inspect`. It does
 **not** check a per-namespace scope, so a token grants it purely through
 `AllowedOps`:
 
@@ -105,3 +143,4 @@ for ns in resp.namespaces:
 | Op | Method |
 |---|---|
 | `admin.inspect` | `Admin/ListNamespaces` |
+| none | `Admin/WhoAmI` |

@@ -4,6 +4,10 @@
 Draft. Decision (a) below applies from M1 regardless of whether the proposal in
 Decision (b) is accepted. M1 implements it as described in "M1 implementation".
 The context section records what was true when this ADR was written.
+The proposal in (b) shipped in mindD v0.4.0, and the Keeper uses it since
+hiveD v0.5.0: see
+"Update: key prefixes" (hiveD#66), which closes the gap that (a) records for
+every mindD that enforces the claim.
 
 ## Context
 
@@ -138,6 +142,31 @@ Status when mindD's maintainers respond.
   Cell that survived replacement could write until its token expired, so the
   Scheduler never creates the next Cell before the old one is gone.
 
+## Update: key prefixes (hiveD#66)
+
+mindD#64, released in mindD v0.4.0, added an optional `key_prefixes`
+claim, enforced on kv, lease, artifact, episodic, semantic and graph. The
+Keeper now confines every Run's mindD token with it, in the object form:
+
+- `kv/<kv namespace>` to `run/<uid>/`, the Run's key prefix;
+- `episodic/<episodic namespace>` to `run/<uid>`, its session id. mindD
+  confines episodic events by `session_id`; the id has no trailing slash,
+  and since Run UIDs have a fixed length no other Run's session starts with
+  it. mindD also refuses a `dedup_key` another session's event holds.
+
+With a mindD that enforces the claim, the `run/<uid>/` convention of (a) is
+an access boundary: a Run's token cannot read, overwrite or list another
+Run's checkpoint, or read or append to its transcript, in the same Colony.
+The key layout is unchanged, as (a) intended, so no data moves.
+
+mindD v0.3.0 and older ignore claims they do not know, so against them a
+token keeps reaching the whole Colony, as before; the Keeper cannot tell the
+difference. The boundary therefore needs mindD v0.4.0 or later, the first
+release with the claim (mindD `main` from commit `ea51967`). Until hiveD pins that release,
+`deploy/compose` keeps v0.3.0 and the acceptance test of the boundary,
+`TestMindSeparatesRunsOfAColony`, runs only when `scripts/test-mind.sh` is
+given a newer image (`HIVED_MIND_IMAGE`).
+
 ## Consequences
 
 - No mindD Go client code and no real mindD integration ships in M0. The
@@ -177,3 +206,15 @@ Status when mindD's maintainers respond.
   relevant to hiveD's threat model (a compromised agent's tool-calling
   code should not be able to read another Run's memory by default), so
   this is worth pursuing via (b) rather than accepting permanently.
+
+## Update: mindD with SPIFFE (vibeD ADR-0003)
+
+A Cell never holds an SVID, so with SPIFFE on mindD it calls mindD's
+token-only port, where the capability token alone decides, as it always
+has. The Keeper tells the Drone, in the Bootstrap manifest's memory config,
+how to check mindD's certificate: the trust anchors (`ca_pem`, from
+`HIVED_MIND_CA_FILE` or the Keeper's own SPIFFE bundle) and, for an
+X.509-SVID, the SPIFFE ID it must carry (`server_id`), checked instead of
+the host name. Both are public. The Drone still makes no decision: it
+verifies the server it was told to trust.
+

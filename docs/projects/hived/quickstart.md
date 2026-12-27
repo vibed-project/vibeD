@@ -6,12 +6,26 @@ title: Quickstart
 # Quickstart
 
 This page takes you from nothing to a running Keeper with a Colony, an Agent
-and a Run. Everything here works against v0.4.0.
+and a Run. Everything here works against v0.5.0.
 
 Read the honest ending first: the Run you create at the end will sit in
 `RUN_PHASE_PENDING` and never execute, because the compose stack configures
 no Executor. To run Cells, add the overlay in `deploy/compose/cells.yaml`; see
 `deploy/compose/README.md`. See [Roadmap](./roadmap.md).
+
+:::tip See it work first
+The [stack demo](https://vibed.run/docs/getting-started/try-the-stack)
+has a chapter for hiveD. A Cell is killed and its Run resumes, a Policy denies one tool, and another
+waits for your approval. It also starts mindD, which keeps the checkpoints.
+
+```bash
+git clone https://github.com/vibed-project/vibeD.git
+vibeD/demo/demo.sh up hived
+vibeD/demo/demo.sh down    # removes it again
+```
+
+It needs Podman or Docker with Compose, curl and jq.
+:::
 
 ## Prerequisites
 
@@ -66,14 +80,14 @@ make build       # produces bin/hived-keeper
 The Keeper ships as a container image:
 
 ```bash
-docker pull ghcr.io/vibed-project/hived-keeper:v0.4.0
+docker pull ghcr.io/vibed-project/hived-keeper:v0.5.0
 ```
 
 The image is multi-arch (linux amd64 and arm64). The Drone, which runs inside
 each Cell, has its own image, published with every release since v0.3.0:
 
 ```bash
-docker pull ghcr.io/vibed-project/hived-drone:v0.4.0
+docker pull ghcr.io/vibed-project/hived-drone:v0.5.0
 ```
 
 Pin a version tag. `:latest` is republished on every push to `main`, not only
@@ -125,6 +139,20 @@ The Keeper is configured entirely through environment variables.
 | `HIVED_TRUSTED_KEYS_FILE` | none | More public keys to accept, one hex key per line, for rotation (since v0.2.0) |
 | `HIVED_HIVE_NAME` | `default` | Written into every token and checked on verification (since v0.2.0) |
 | `HIVED_INSECURE_DEV_AUTH` | `false` | Accept every request without a token. Local development only; the compose stack sets it (since v0.2.0) |
+| `HIVED_OIDC_ISSUER` | none | Since v0.5.0. Also accept OIDC tokens from this issuer, so people sign in with `hived login`. See [People and automation](./authentication.md#people-and-automation-at-the-keeper). It cannot be combined with insecure dev auth |
+| `HIVED_OIDC_CLIENT_ID` | none | Since v0.5.0. The public OAuth client `hived login` uses, with the device grant |
+| `HIVED_OIDC_AUDIENCE` | `HIVED_OIDC_CLIENT_ID` | Since v0.5.0. What an OIDC token's `aud` must contain. Set it when the CLI sends access tokens for an API audience instead of ID tokens |
+| `HIVED_OIDC_COLONIES_CLAIM` | `hived_colonies` | Since v0.5.0. The claim naming the one Colony a person manages, or `*` for all |
+| `HIVED_OIDC_SCOPES` | `openid,profile,offline_access` | Since v0.5.0. The scopes `hived login` asks for |
+| `HIVED_SPIFFE_TRUST_DOMAIN` | none | Since v0.5.0. Turns on SPIFFE workload identity: the Keeper takes its SVID from the Workload API and calls listed peers over mTLS. See [SPIFFE workload identity](./authentication.md#spiffe-workload-identity) |
+| `HIVED_SPIFFE_SOCKET` | `$SPIFFE_ENDPOINT_SOCKET` | Since v0.5.0. The Workload API address, such as `unix:///run/spire/agent/public/api.sock` |
+| `HIVED_SPIFFE_ID` | `spiffe://<trust-domain>/hived/<hive>/keeper` | Since v0.5.0. The SPIFFE ID the Keeper's SVID must have |
+| `HIVED_SPIFFE_PEERS_FILE` | none | Since v0.5.0. YAML or JSON listing the endpoints called over mTLS and the SPIFFE IDs their servers may have |
+| `HIVED_PDP_URL` | none | Since v0.5.0. A central PDP's base URL. Tool and model decisions the Policies allow are then asked of it over AuthZEN, and no answer denies. See [A central PDP](./authentication.md#a-central-pdp) |
+| `HIVED_PDP_NAME` | the URL's host | Since v0.5.0. How Events name the PDP: `pdp:<name>` |
+| `HIVED_PDP_TOKEN_FILE` | none | Since v0.5.0. A bearer token for the PDP |
+| `HIVED_PDP_TIMEOUT` | `2s` | Since v0.5.0. How long one PDP request may take before it counts as a denial |
+| `HIVED_PDP_CACHE_TTL` | `0` | Since v0.5.0. How long a PDP decision is kept. `0` keeps none |
 
 ### Running Cells
 
@@ -152,7 +180,7 @@ hived --colony demo logs hello-1
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HIVED_EXECUTOR` | none | `local-docker` turns the Scheduler on. Needs `HIVED_SIGNING_KEY_FILE` and cannot be combined with insecure dev auth. |
+| `HIVED_EXECUTOR` | none | `local-docker` or `vibed` turns the Scheduler on. Needs `HIVED_SIGNING_KEY_FILE` and cannot be combined with insecure dev auth. `vibed` since v0.5.0; see [Running Cells in vibeD](#running-cells-in-vibed). |
 | `HIVED_ENGINE_SOCKET` | `/var/run/docker.sock` | Docker or Podman socket. **Access to it is equivalent to root on the engine host.** |
 | `HIVED_KEEPER_CONTAINER` | none | Name of the Keeper's own container. The Keeper must run as a container on that engine. |
 | `HIVED_CELL_KEEPER_URL` | none | How a Cell reaches the Keeper, such as `http://keeper:8080`. The host name becomes the Keeper's name on Cell networks. |
@@ -175,6 +203,7 @@ must name a configured provider.
 | `HIVED_MODEL_BASE_URL` | none | An OpenAI-compatible API, such as `https://api.openai.com/v1` or `http://ollama:11434/v1`. The Keeper must be able to reach it; Cells never do. |
 | `HIVED_MODEL_PROVIDER` | `openai` | Name of that API in `spec.model.provider`. |
 | `HIVED_MODEL_API_KEY_FILE` | none | File holding its API key. Needs `https`, except to loopback. |
+| `HIVED_MODEL_AUTH` | `key` | Since v0.5.0. `routed` sends the provider, which must then be routeD, a Run token for `routed` on every call instead of a key, for routeD's run-token mode. `HIVED_MODEL_API_KEY_FILE` must be unset; routeD holds the upstream key. See [Run tokens at routeD](./authentication.md#run-tokens-at-routed). |
 | `HIVED_MODEL_MAX_TOKENS_FIELD` | `max_tokens` | Field used to cap replies. Some models need `max_completion_tokens`. |
 | `HIVED_MODEL_FAKE` | `false` | Adds the provider `fake`, which calls no model. For tests and demos. |
 | `HIVED_MODEL_FAKE_SCRIPT` | none | Path to a file of scripted replies for `fake`, which needs `HIVED_MODEL_FAKE=true`: a JSON list such as `[{"content":"hi"}]`, or an object of lists keyed by model name with `"*"` as the default. Replies may set `delay_ms` and use `{{tool.<path>}}` from the latest tool result; see `examples/hello-agent`. |
@@ -186,26 +215,75 @@ this no tool server is contacted.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HIVED_TOOL_ENDPOINTS` | none | Comma-separated URLs of MCP servers, such as `http://tools:9000/mcp`. A Tool whose endpoint is not inside one of them is never contacted. The Keeper sends no credentials, so the server must accept it, and only it. |
+| `HIVED_TOOL_ENDPOINTS` | none | Comma-separated URLs of MCP servers, such as `http://tools:9000/mcp`. A Tool whose endpoint is not inside one of them is never contacted. Unless a Tool asks for a credential, the Keeper sends none, so the server must accept it, and only it. |
+| `HIVED_TOOL_CREDENTIALS_FILE` | none | Since v0.5.0. Which credentials a Tool's `spec.credential` may ask for, and for which servers: Run tokens for a service's audience, and secrets. See [Tool credentials](./resources.md#tool-credentials). Without it, a Tool may only ask for a Run token for its own audience. |
 | `HIVED_TOOL_CALL_TIMEOUT` | `60s` | How long one call may take. After it the outcome is unknown. |
 | `HIVED_TOOL_CALL_RETENTION` | `720h` | How long call records, which hold tool arguments and results, are kept. |
 
 See [Tool Broker](./architecture.md#tool-broker).
 
-To give Runs memory, set the first three of these together. Without them
-Drones get no mindD access.
+To give Runs memory, set the first three of these together (the first two
+with `vibed`). Without them Runs still run, but Drones get no mindD access:
+no checkpoint or transcript is kept, and a Cell that is lost starts its Run
+again from the beginning, so its tools may run a second time.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HIVED_MIND_ENDPOINT` | none | How a Cell reaches mindD, such as `http://mind:7777`. The host name becomes mindD's name on Cell networks and must differ from the Keeper's. |
+| `HIVED_MIND_ENDPOINT` | none | How a Cell reaches mindD, such as `http://mind:7777`. With `local-docker` the host name becomes mindD's name on Cell networks; with `vibed` it names mindD's Service. It must differ from the Keeper's. |
 | `HIVED_MIND_SIGNING_KEY_FILE` | none | Key that signs mindD tokens. mindD is configured with its public half. It must not be a key the Keeper trusts. |
-| `HIVED_MIND_CONTAINER` | none | Name of the mindD container on the same engine. **Cells can reach every port it listens on.** |
+| `HIVED_MIND_CONTAINER` | none | `local-docker` only: name of the mindD container on the same engine. **Cells can reach every port it listens on.** |
 | `HIVED_MIND_KV_NAMESPACE` | `hived-state` | `kv` namespace declared in mindD's configuration. |
 | `HIVED_MIND_EPISODIC_NAMESPACE` | `hived-transcripts` | `episodic` namespace declared there. |
+| `HIVED_MIND_CA_FILE` | none | Since v0.5.0. PEM certificates Cells trust for an `https` `HIVED_MIND_ENDPOINT` instead of the system roots, re-read for every new Cell. Public certificates only. |
+| `HIVED_MIND_SERVER_ID` | none | Since v0.5.0. The SPIFFE ID Cells require of mindD's certificate instead of its host name, for mindD's token-only port with SPIFFE. Needs `HIVED_MIND_CA_FILE`, or SPIFFE on the Keeper, whose trust bundle Cells then get. See [mindD with SPIFFE](./authentication.md#mindd-with-spiffe). |
 
 mindD must run with `tenant_isolation: true`, or Colonies can read each
 other's memory. Even then, **Runs of one Colony can read and write each
 other's memory.** `deploy/compose/mind.yaml` is a working configuration.
+
+### Running Cells in vibeD
+
+Since v0.5.0. `HIVED_EXECUTOR=vibed` runs each Cell as a
+[vibeD](https://vibed.run) job: one Pod that runs once, in a Kata microVM when
+the vibeD operator configures a RuntimeClass, with no inbound route. It needs
+vibeD v0.9.0 or later, the first vibeD release with jobs. The Keeper, mindD
+and the Cells all run in the same Kubernetes cluster.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HIVED_VIBED_URL` | none | vibeD's API, such as `https://vibed.example.com`. |
+| `HIVED_VIBED_TOKEN_FILE` | none | File holding the token the Keeper uses with vibeD, such as a vibeD API key. Every Cell's job belongs to that identity. Required unless `HIVED_VIBED_AUTH=keeper`. |
+| `HIVED_VIBED_AUTH` | `token` | Since v0.5.0. `keeper` makes the Keeper present its own tokens to vibeD instead of `HIVED_VIBED_TOKEN_FILE`, which must then be unset. vibeD must trust the hive (`auth.hived`). See [Keeper tokens at vibeD](./authentication.md#keeper-tokens-at-vibed). |
+| `HIVED_VIBED_STOP_GRACE` | `10s` | Time between SIGTERM and SIGKILL when a Cell is stopped, at most `5m`. vibeD has no separate kill, so a kill takes this long too. |
+| `HIVED_CELL_KEEPER_URL` | none | Must name the Keeper's Service, such as `http://hived-keeper.hived:8080` (`service.namespace`, optionally with `.svc` or `.svc.cluster.local`). |
+
+`HIVED_MIND_ENDPOINT` must name mindD's Service the same way. The
+`local-docker` settings `HIVED_KEEPER_CONTAINER`, `HIVED_MIND_CONTAINER` and
+`HIVED_ENGINE_ALLOW_HOST_ACCESS` are refused with `vibed`, and
+`HIVED_ENGINE_SOCKET` is ignored.
+
+The Keeper refuses to start unless vibeD reports jobs with their egress,
+exit code, labels, logs after exit, secret environment and stop features, and
+an egress allowlist (vibeD's chart with `networkPolicy.enabled` and
+`egressControl.enabled`). A Cell reaches the Keeper's and mindD's Services, and
+the external hosts a [Policy grants it](./resources.md#egress) from its
+AgentVersion's `spec.runtime.egress` (through vibeD's egress proxy, over
+HTTP(S)), and nothing else. So vibeD's `jobs.allowedServices` must list both
+Services, such as `hived/hived-keeper:8080` and `hived/mind:7777`, and
+`jobs.allowedImages` must allow the Drone image. The bootstrap token goes to vibeD as a secret,
+which vibeD keeps in a Kubernetes Secret owned by the job, never in its spec.
+
+Limits:
+
+- vibeD ends a job after its `jobs.maxActiveDeadline` (24h by default). A Run
+  that runs longer loses its Cell and retries from its last checkpoint, so
+  raise that limit for longer Runs.
+- A Run or Colony name longer than 63 characters cannot be a Kubernetes label
+  value, so such a Run fails with the reason.
+- `executorHint: fast` (vibeD's fast lane, which runs JavaScript and
+  WebAssembly, not a Drone image) fails the Run. `general`, or no hint, runs it.
+- There is no per-Cell process limit; the cluster's kubelet `podPidsLimit`
+  applies.
 
 `hived-keeper` has five subcommands: `serve`, `migrate <up|down|status>`,
 `key`, `token` (see [Authentication](#authentication)) and `version`. `key`
@@ -421,9 +499,28 @@ To rotate without cutting access, also list the old public key in
 `HIVED_TRUSTED_KEYS_FILE` until its tokens expire. The Keeper does not
 terminate TLS, so put TLS in front of it before sending tokens over a network.
 
+People can sign in with the deployment's OIDC identity provider instead (since
+v0.5.0). Set `HIVED_OIDC_ISSUER` and `HIVED_OIDC_CLIENT_ID`
+on the Keeper, give people the `hived_colonies` claim, and then:
+
+```bash
+hived --server https://keeper.example.internal login
+hived --server https://keeper.example.internal --colony acme get agents
+```
+
+Operator tokens keep working alongside, for automation. See
+[People and automation](./authentication.md#people-and-automation-at-the-keeper).
+
+Every token the Keeper issues names the one service it is for in `aud`, and
+the Keeper refuses a token meant for another service (since
+v0.5.0). [Authentication and the token contract](./authentication.md)
+describes the tokens for services that verify them.
+
 ## Next
 
 - [Resource reference](./resources.md) for every spec field you can put in a
   manifest.
 - [CLI reference](./cli.md) for every command and flag.
+- [Authentication and the token contract](./authentication.md) for what the
+  Keeper's tokens contain and how other services verify them.
 - [Architecture](./architecture.md) for what the Keeper is doing underneath.

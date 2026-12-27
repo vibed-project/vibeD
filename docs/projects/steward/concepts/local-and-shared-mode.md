@@ -45,7 +45,8 @@ One StewarD serves a whole organization:
   member's entry can override an org style, but never remove an org
   boundary.
 - **Roles come from your identity provider's groups:** member, team
-  admin and org admin.
+  admin and org admin. A person can be in several teams; their agents
+  get every team's entries.
 - **hiveD agents** can read their user's profile with the run token
   hiveD signs for each Run.
 
@@ -57,6 +58,11 @@ team expectation and her own entries, filtered by the grant Mara gave
 it. Mara's colleague on another team never sees the platform team's
 entries, and neither sees the other's personal entries or ledger.
 
+If Mara also joins the data team, her agents get both teams' entries.
+When both teams set the same style or preference, her agents get both,
+marked as a conflict, until Mara adds her own entry for it
+([Several teams](../guides/shared-mode.md#several-teams)).
+
 Shared mode does not change local mode. To set it up, see
 [Run shared mode](../guides/shared-mode.md) and
 [Deploy on Kubernetes](../guides/deploy-kubernetes.md). To bring a
@@ -65,6 +71,7 @@ local profile along, see
 
 ## Not in shared mode yet
 
-Several organizations per deployment, several teams per user, several
-users per hiveD agent (planned), SPIFFE identities, and
-automatic approval rules.
+Several organizations per deployment (planned) and several users per
+hiveD agent: a binding is one user's, and a Run that hiveD marks as
+acting for someone else gets nothing
+([One user per agent](../guides/hived-agents.md#one-user-per-agent)).

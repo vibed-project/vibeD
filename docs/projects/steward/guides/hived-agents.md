@@ -69,16 +69,27 @@ hive that is not in `trusted_issuers` is refused with 400 `invalid`.
 
 ## 3. What happens on each Run
 
+The Keeper must send StewarD a token minted for it, with `aud:
+steward`. hiveD Keepers send `aud` from hiveD v0.5.0; StewarD
+refuses tokens of older Keepers, so upgrade the Keeper to v0.5.0 before
+or with StewarD. In hiveD, StewarD is a Tool with the credential
+`runToken: {audience: steward}`.
+
 The Run calls `<public_url>/mcp` with `Authorization: Bearer
 v4.public.…`. StewarD accepts the token if all of these hold:
 
 - the `kid` in its footer names a configured key of that hive, and the
   signature verifies;
 - issuer `hived-keeper`, `use` is `run`, and `hive` matches;
+- its audience `aud` is the single value `steward`. A token hiveD minted
+  for another service (the Keeper itself, vibeD, mindD, a Tool) is
+  refused, and so is a token without `aud`;
 - it is not expired and already valid (60 seconds of clock skew
   allowed);
 - an approved binding exists for its colony and agent;
-- if it carries `onBehalfOf`, that equals the bound user's OIDC subject.
+- if it names the person the Run acts for, with `onBehalfOf` and
+  `onBehalfOfIss`, those equal the bound user's OIDC subject and
+  issuer. One of the two without the other is refused.
 
 The read then works like any other agent's: it gets the bound user's
 profile under the binding's grant, and the user's ledger records the
@@ -86,12 +97,43 @@ client as `hived:<agent>@<version>` with the Run id as session. A token
 that fails a check is treated as an unknown credential and gets
 nothing.
 
-## Limitation
+## Over SPIFFE mTLS
 
-Without an `onBehalfOf` claim, a bound hiveD agent reads its binding
-user's profile on every Run, whoever started the Run. A colony agent
-that works for many users needs hiveD to send that claim; until then,
-bind such an agent only if its Runs really act for you.
+If your platform runs SPIRE, or another SPIFFE implementation, the
+operator can require that a hive's Runs reach StewarD only from its
+Keeper's workload identity. Add the Keeper's SPIFFE ID to the hive and
+turn on the mTLS listener
+([configuration](../reference/configuration.md#spiffe-workload-identity)):
+
+```yaml
+spiffe:
+  trust_domain: example.org
+  listen: ":7475"
+trusted_issuers:
+  - hive: acme
+    spiffe_id: spiffe://example.org/hived/acme/keeper
+    keys:
+      - kid: k1
+        public_key_hex: 3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29
+```
+
+The Keeper then calls `https://<steward>:7475/mcp` with its X.509-SVID
+and the Run's token, as before. Users bind the agent the same way. From
+then on that hive's tokens get nothing on the main listener, so move the
+Keeper to the new address in the same change. hiveD's Keeper calls
+this listener from hiveD v0.5.0, once StewarD's mTLS address is a peer
+in its `HIVED_SPIFFE_PEERS_FILE`.
+
+## One user per agent
+
+A binding belongs to one user. From hiveD v0.5.0, a Run that acts for a
+person carries `onBehalfOf` and `onBehalfOfIss`: if they name the
+binding user, the Run reads that user's profile; if they name someone
+else, it gets nothing. A Run without the claim acts for nobody (no
+signed-in person started it, and the hiveD agent names no person) and
+reads the binding user's profile. So bind a colony agent that works for
+many users only if its Runs that act for nobody really act for you.
+Several users per hiveD agent are not built.
 
 ## mindD
 
@@ -100,6 +142,6 @@ but not built in mindD: once it is, it will read your profile the same
 way, forwarding the Run's token to StewarD, so the read needs your
 binding of that agent and follows its grant, and each read is in your
 ledger with the purpose `mindd recall: …`. mindD will not store your
-entries, and the limitation above will apply: bind a mindD-backed agent
+entries, and the rule above will apply: bind a mindD-backed agent
 only if it acts for you alone. How mindD maps entries is specified in
 [spec/mindd-profile-lane.md](https://github.com/vibed-project/StewarD/blob/main/spec/mindd-profile-lane.md).

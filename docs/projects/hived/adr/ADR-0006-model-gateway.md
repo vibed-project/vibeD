@@ -92,3 +92,13 @@ Keeper's connect services.
   for M1: input tokens are only known afterwards.
 - **A price table for `max_cost`.** Deferred: prices belong with
   `ModelBinding`, which does not exist yet.
+
+## Update: Run tokens for routeD (vibeD ADR-0003)
+
+routeD can require a Keeper-signed Run token on its model API (routeD
+ADR-0028). With `HIVED_MODEL_AUTH=routed` the Gateway sends one per call,
+for the audience `routed` and the Run that made the call, in place of a
+provider key. The provider key moves to routeD, which never forwards the Run
+token. The Gateway stays the only place a model call leaves the hive, and
+the Cell still holds only its token for the Keeper.
+

@@ -43,6 +43,29 @@ heuristics find (risk = max(model, heuristics), ADR-0016), and a degraded
 classifier triggers the policy fallback, never a permissive guess
 (ADR-0006).
 
+Optional: the forwarding path can require a hiveD Run token (ADR-0028),
+verified offline against the Keeper's public keys. It cuts off callers with
+no Run, names the hive, Colony and Run in each decision, and keeps the token
+from the gateway. Residual: tokens are bearer secrets valid until `exp`
+(there is no per-token revocation; remove the signing key to revoke), the
+policy hint headers `X-Routed-Tenant` / `X-Routed-Agent` are still chosen by
+the caller, and ext_proc mode does not verify tokens (authenticate at Envoy).
+
+Optional: a central PDP (OpenID AuthZEN, ADR-0030) can remove model tiers per
+Run, Colony or person. It only narrows, so a compromised or misconfigured PDP
+cannot route a request to a tier the policy excluded; it can deny service.
+No answer, an error or a malformed answer denies every tier (fail closed), and
+the PDP only ever sees identifiers from the verified token plus tier names,
+never prompts. Residual: with the PDP on, its availability is the router's
+availability, and cached answers delay a revocation by the cache TTL.
+
+Optional: with SPIFFE configured (ADR-0029) the listener is mTLS, and the
+decision API and the forwarded model API need an allowed SPIFFE ID, taken
+from a verified certificate or JWT-SVID and never from a header. Residual:
+the allowlist is static, a compromised allowed workload is trusted until it
+is removed, probes and metrics stay open on the same port, and ext_proc mode
+is not covered.
+
 Residual: a caller who can freely rephrase prompts can steer the *task*
 classification (e.g. phrase everything as "chat"); policies must not treat
 task labels as a security boundary. Data classes with header/PII detection
