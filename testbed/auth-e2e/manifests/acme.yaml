@@ -1,0 +1,69 @@
+# The auth chapter's hive: one agent that calls a tool of every kind.
+apiVersion: hived/v1alpha1
+kind: Colony
+metadata: { name: acme }
+spec: { displayName: Acme }
+---
+# StewarD verifies Keeper Run tokens itself: the Broker sends one with aud steward.
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata: { name: steward, colony: acme }
+spec:
+  type: TOOL_TYPE_MCP
+  description: the user's profile (StewarD)
+  endpoint: https://steward:7474/mcp
+  riskClass: read
+  credential: { runToken: { audience: steward } }
+---
+# A tool server that checks tokens for tool:acme/feedback.
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata: { name: feedback, colony: acme }
+spec:
+  type: TOOL_TYPE_MCP
+  description: customer feedback
+  endpoint: http://tool:9000/mcp/acme/feedback
+  riskClass: read
+  credential: { runToken: {} }
+---
+# The same server under another Tool name: its token says tool:acme/mislabeled,
+# so the server, which expects tool:acme/feedback, must refuse it.
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata: { name: mislabeled, colony: acme }
+spec:
+  type: TOOL_TYPE_MCP
+  description: the feedback server under another name
+  endpoint: http://tool:9000/mcp/acme/feedback
+  riskClass: read
+  credential: { runToken: {} }
+---
+# No credential declared: the Broker must send nothing.
+apiVersion: hived/v1alpha1
+kind: Tool
+metadata: { name: nocred, colony: acme }
+spec:
+  type: TOOL_TYPE_MCP
+  description: a tool without a credential
+  endpoint: http://tool:9000/mcp/acme/nocred
+  riskClass: read
+---
+apiVersion: hived/v1alpha1
+kind: Agent
+metadata: { name: reader, colony: acme }
+spec: { description: calls one tool of every kind and reports what each said }
+---
+apiVersion: hived/v1alpha1
+kind: AgentVersion
+metadata: { name: reader-v1, colony: acme }
+spec:
+  agent: reader
+  version: v1
+  instructions: Call every tool once, then report what each returned.
+  model: { provider: routed, name: auto }
+  tools:
+    - { name: steward, config: { tools: resolve } }
+    - { name: feedback, config: { tools: "whoami,list_feedback" } }
+    - { name: mislabeled, config: { tools: whoami } }
+    - { name: nocred, config: { tools: whoami } }
+  limits: { maxSteps: 12, timeout: 600s }
