@@ -63,6 +63,11 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+            {{- if and .Values.auth.spiffe.trustDomain .Values.auth.spiffe.mtls.enabled }}
+            - name: spiffe-mtls
+              containerPort: {{ .Values.auth.spiffe.mtls.port }}
+              protocol: TCP
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
@@ -96,6 +101,11 @@ spec:
               mountPath: /etc/vibed/tls
               readOnly: true
             {{- end }}
+            {{- if .Values.auth.spiffe.trustDomain }}
+            - name: spiffe-workload-api
+              mountPath: {{ .Values.auth.spiffe.socketDir }}
+              readOnly: true
+            {{- end }}
             {{- if .Values.persistence.enabled }}
             - name: data
               mountPath: /data/vibed
@@ -106,6 +116,14 @@ spec:
             name: {{ include "vibed.fullname" . }}-config
         - name: tmp
           emptyDir: {}
+        {{- if .Values.auth.spiffe.trustDomain }}
+        # The SPIFFE Workload API socket, for the API server only: sandboxes
+        # and the workerd loaders never get one (ADR-0001, option 3).
+        - name: spiffe-workload-api
+          csi:
+            driver: {{ .Values.auth.spiffe.csiDriver | quote }}
+            readOnly: true
+        {{- end }}
         {{- if .Values.auth.tls.enabled }}
         - name: tls-certs
           secret:

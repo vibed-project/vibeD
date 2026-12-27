@@ -660,6 +660,25 @@ auth:
     #   keys: ["<64 hex characters>"]    # Keeper public keys; and/or:
     #   keysURL: "http://hived-keeper.hived.svc:8080/.well-known/hived-keys.json"
     #   keysRefresh: 5m
+  # -- SPIFFE workload identity for the API server (off while trustDomain is
+  #    empty). Needs a SPIFFE Workload API on the nodes (SPIRE or another
+  #    implementation) and its CSI driver. See
+  #    docs/configuration/authentication.md.
+  spiffe:
+    trustDomain: ""           # e.g. "example.org"
+    csiDriver: "csi.spiffe.io"
+    socketDir: "/spiffe-workload-api"
+    socketName: "spire-agent.sock"
+    # -- A second listener with mTLS: only services with one of these
+    #    SPIFFE IDs can connect; they still send a bearer token.
+    mtls:
+      enabled: false
+      port: 8443
+      allowedIDs: []          # e.g. ["spiffe://example.org/hived/prod/keeper"]
+    # -- JWT-SVIDs as bearer tokens; the SPIFFE ID becomes the user ID.
+    jwt:
+      audience: ""            # e.g. "vibed"; empty: JWT-SVIDs are refused
+      allowed: []             # e.g. [{id: "spiffe://example.org/ci/deployer", role: user}]
   tls:
     enabled: false
     existingSecret: ""        # Use existing K8s Secret for TLS certs (tls.crt, tls.key)
