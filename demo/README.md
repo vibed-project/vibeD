@@ -21,8 +21,8 @@ engine's socket.
 | `demo.sh`, `lib.sh` | start, run, remove; shared functions |
 | `chapters/` | one script per project, and `all.sh` |
 | `compose.yaml` | everything but vibeD; one profile per chapter |
-| `config/` | routeD's rules, mindD's config, hiveD's manifests, vibeD's Helm values |
-| `services/` | the scripted model, the feedback tool server and the StewarD proxy (Python, standard library only) |
+| `config/` | routeD's rules, mindD's config, hiveD's manifests and tool credentials, vibeD's Helm values |
+| `services/` | the scripted model, the feedback tool server and the StewarD proxy, which only opens StewarD's loopback listener (Python, standard library only) |
 | `versions.env` | the releases it runs |
 
 Every `✓` is a check that can fail. `.github/workflows/demo.yaml` runs all

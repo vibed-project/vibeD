@@ -13,8 +13,14 @@ steward_fresh
 
 steward_profile
 step "…and approves the agent report-writer"
-(umask 022; steward_api -X POST "$STEWARD_URL/v1/agents" -d '{"agent_id":"report-writer"}' | jq -r '.key' >"$STATE/shared/steward-agent.key")
+KEY=$(steward_api -X POST "$STEWARD_URL/v1/agents" -d '{"agent_id":"report-writer"}' | jq -r '.key')
+[[ "$KEY" != "" && "$KEY" != null ]] || die "StewarD issued no key"
 ok "key issued; the salary note is restricted, so the agent will not get it"
+say "The key goes to hiveD's Keeper, which sends it to StewarD for report-writer. The Cell never sees it."
+(umask 077; printf '%s\n' "$KEY" >"$STATE/keys/steward-agent.key")
+# The Keeper reads its tool credentials at startup.
+quiet compose --profile all restart keeper
+wait_url hiveD "$HIVED_URL/readyz"
 
 step "The operator declares the agent and its Policy in hiveD, and starts a Run"
 cmd "hived apply -f config/hived/acme.yaml"

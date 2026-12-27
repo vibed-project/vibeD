@@ -1,27 +1,28 @@
 """Demo-only doors to StewarD. Standard library only.
 
-StewarD's local mode listens on loopback only, and hiveD's Tool Broker sends
-no credentials to tool servers yet (hiveD ADR-0007). This proxy shares
-StewarD's network namespace and bridges both:
+StewarD's local mode listens on loopback only. This proxy shares StewarD's
+network namespace and passes requests through on two ports:
 
-  :7476   for you: web UI and REST API, passed through unchanged
-  :7475   for hiveD's Keeper: /mcp only, with the client key the user issued
-          for report-writer added. Whoever can reach this port is that agent,
-          so it is never published to the host.
+  :7476   for you: web UI and REST API
+  :7475   for hiveD's Keeper: POST and DELETE /mcp only. It is never
+          published to the host.
+
+It holds no credentials. hiveD's Keeper sends the client key the user issued
+for report-writer itself: the Tool names the secret steward-report-writer,
+and config/hived/tool-credentials.yaml says where the Keeper finds it and that
+only this endpoint, for the Colony acme, may receive it.
 """
 
 import http.client
-import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-KEY_FILE = os.environ.get("KEY_FILE", "/run/demo/steward-agent.key")
 HOP = {"connection", "keep-alive", "transfer-encoding", "content-length", "te", "trailer", "upgrade"}
 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    as_agent = False
+    as_keeper = False
 
     def log_message(self, *args):
         pass
@@ -34,16 +35,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def forward(self):
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
-        if self.as_agent:
+        if self.as_keeper:
             if self.path != "/mcp" or self.command not in ("POST", "DELETE"):
                 return self.refuse(405, "only POST /mcp")
-            headers = {k: v for k, v in headers.items() if k.lower() not in ("host", "authorization")}
+            headers = {k: v for k, v in headers.items() if k.lower() != "host"}
             headers["Host"] = "127.0.0.1:7474"
-            try:
-                with open(KEY_FILE) as f:
-                    headers["Authorization"] = "Bearer " + f.read().strip()
-            except FileNotFoundError:
-                pass  # no key yet: StewarD answers "denied" and records it
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         upstream = http.client.HTTPConnection("127.0.0.1", 7474, timeout=60)
         try:
@@ -65,10 +61,10 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = forward
 
 
-class AgentHandler(Handler):
-    as_agent = True
+class KeeperHandler(Handler):
+    as_keeper = True
 
 
 if __name__ == "__main__":
-    threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", 7475), AgentHandler).serve_forever, daemon=True).start()
+    threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", 7475), KeeperHandler).serve_forever, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 7476), Handler).serve_forever()

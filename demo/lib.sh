@@ -64,8 +64,8 @@ PODMAN_SOCKET="${XDG_RUNTIME_DIR:-/tmp}/vibed-demo-podman.sock"
 # Linux with Podman the demo runs its own API service instead of enabling
 # podman.socket in your session; `demo.sh down` stops it.
 engine_up() {
-  mkdir -p "$STATE/keys" "$STATE/shared"
-  chmod 700 "$STATE/keys"; chmod 755 "$STATE/shared"
+  mkdir -p "$STATE/keys"
+  chmod 700 "$STATE/keys"
   if [[ "$ENGINE" == docker ]]; then
     DEMO_ENGINE_SOCKET="${DEMO_ENGINE_SOCKET:-/var/run/docker.sock}"
     DEMO_ALLOW_HOST_ACCESS=false
@@ -107,6 +107,9 @@ keys_up() {
     fi
   done
   DEMO_MINDD_PUBLIC_KEY=$(<"$STATE/keys/mindd.pub"); export DEMO_MINDD_PUBLIC_KEY
+  # The Keeper will not start without the StewarD key its tool credentials
+  # name. Until the user issues one (chapters/all.sh), StewarD refuses this.
+  [[ -s "$STATE/keys/steward-agent.key" ]] || (umask 077; echo not-issued >"$STATE/keys/steward-agent.key")
 }
 
 compose() {
@@ -276,7 +279,6 @@ steward_clear() {
 }
 
 steward_fresh() { # a new, empty StewarD; its proxy shares its network, so both
-  rm -f "$STATE/shared/steward-agent.key"
   steward_clear
   quiet compose --profile steward up -d
   wait_url StewarD "$STEWARD_URL/readyz"

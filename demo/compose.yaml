@@ -70,9 +70,7 @@ services:
     profiles: [steward, all]
     command: [python, -u, /app/steward_proxy.py]
     network_mode: service:steward
-    volumes:
-      - ./services/steward_proxy.py:/app/steward_proxy.py:ro,z
-      - ./.state/shared:/run/demo:ro,z
+    volumes: ["./services/steward_proxy.py:/app/steward_proxy.py:ro,z"]
     depends_on: [steward]
 
   # An MCP tool server with invented customer feedback.
@@ -119,6 +117,8 @@ services:
       HIVED_MODEL_PROVIDER: routed
       HIVED_MODEL_BASE_URL: http://routed:8080/v1
       HIVED_TOOL_ENDPOINTS: http://feedback:9000/mcp,http://steward:7475/mcp,http://vibed-demo-control-plane:31808/mcp
+      # The StewarD client key the Keeper sends for report-writer.
+      HIVED_TOOL_CREDENTIALS_FILE: /demo/tool-credentials.yaml
     volumes:
       - ${DEMO_ENGINE_SOCKET}:/run/engine.sock
       - ./.state/keys:/run/keys:ro,z

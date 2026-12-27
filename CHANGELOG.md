@@ -132,6 +132,9 @@ The new server features are off by default, except the app health checks.
 - The stack demo runs the releases of this round (mindD v0.4.0, StewarD
   0.3.0, routeD v0.1.9, hiveD v0.5.0, vibeD 0.9.0). The local stack's
   `--prebuilt` pins the same releases and now also takes `steward`.
+- In the demo, hiveD's Keeper sends the report-writer's StewarD key as a
+  per-Tool credential (hiveD v0.5.0); the StewarD proxy only bridges to
+  StewarD's loopback listener and reads no key.
 - CI: the upgrade E2E also starts from v0.8.0, next to v0.7.0, and the
   cluster E2E maps only port 80 on the kind node, so a taken port 443 on a
   runner no longer fails it.

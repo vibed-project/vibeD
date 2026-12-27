@@ -61,11 +61,11 @@ The output below is from a real run. Ids, times and URLs differ on yours.
   context     salary         restricted  My salary review is in March.
 ```
 
-Then the user approves the agent. [StewarD](/steward/) will give it the first three entries. The salary note is restricted, so the agent never learns that it exists.
+Then the user approves the agent. [StewarD](/steward/) will give it the first three entries. The salary note is restricted, so the agent never learns that it exists. The client key StewarD issues goes to hiveD's Keeper, which restarts to read it: `config/hived/tool-credentials.yaml` lets the Keeper send it to StewarD, and only there, for the Tool that names it.
 
 ### 2. The operator declares the agent, and it starts
 
-`config/hived/acme.yaml` holds a Colony, three Tools, an Agent and a Policy. The Policy says that `deploy_artifact` needs a person. `hived run` creates the Run, and [hiveD](/hived/) starts a Cell for it: a container with the Drone in it, which loops between the model and the tools. The Cell holds no API key and no tool credentials.
+`config/hived/acme.yaml` holds a Colony, three Tools, an Agent and a Policy. The Policy says that `deploy_artifact` needs a person. `hived run` creates the Run, and [hiveD](/hived/) starts a Cell for it: a container with the Drone in it, which loops between the model and the tools. The Cell holds no API key and no tool credentials: the Keeper's Tool Broker adds the StewarD key to each call.
 
 ### 3. We kill the agent
 
@@ -135,7 +135,7 @@ Every `✓` in the output is a check. If one fails, the demo stops and says what
 
 - **The model is scripted.** It shows that the parts work together, not how good a model is. It does read the profile it is given: change the preference in `lib.sh` and the page changes.
 - **Cells are local containers.** hiveD cannot start them as vibeD sandboxes yet; see [hiveD's roadmap](/hived/roadmap). On Podman, a Cell can reach services on your machine's network, which Docker 28 and newer prevents.
-- **A small proxy adds the agent's StewarD key.** hiveD's Tool Broker sends no credentials to tool servers yet. The proxy (`services/steward_proxy.py`) is part of the demo, not of StewarD.
+- **A small proxy opens StewarD to the other containers.** StewarD's local mode listens on loopback only, so a proxy in its network namespace (`services/steward_proxy.py`) passes the UI, the REST API and the Keeper's MCP calls through. It holds no key, and it is part of the demo, not of StewarD. A shared StewarD would verify hiveD's Run tokens instead of a client key.
 - **vibeD has no login here**, and runs static sites only. kind has no Kata, so sandboxes are ordinary pods.
 
 ## Change it
