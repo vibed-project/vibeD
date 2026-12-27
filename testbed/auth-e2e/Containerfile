@@ -1,0 +1,7 @@
+# Test-only helpers for the auth chapter: OIDC provider, AuthZEN PDP stub,
+# a tool server that checks Run tokens, and a token minting helper.
+FROM docker.io/library/python:3.13-alpine
+RUN apk add --no-cache curl jq && pip install --no-cache-dir cryptography==46.0.3
+COPY py/ /svc/
+WORKDIR /svc
+ENV PYTHONUNBUFFERED=1

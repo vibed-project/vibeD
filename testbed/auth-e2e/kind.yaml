@@ -1,0 +1,7 @@
+# The auth e2e's own kind cluster, only for vibeD. No host ports: the stack
+# reaches it on the compose network, which the node joins.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: vibed-auth
+nodes:
+  - role: control-plane

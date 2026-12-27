@@ -22,6 +22,8 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ### Added
 
+- `testbed/auth-e2e/`: an end-to-end test of identity and authorization across vibeD, hiveD, routeD, mindD and StewarD (ADR-0003), with an OIDC provider, a central AuthZEN PDP and SPIRE. It runs on Podman or Docker and nightly in CI (`.github/workflows/auth-e2e.yaml`). See the [docs](https://vibed.run/docs/development/auth-e2e).
+
 - **hiveD Keeper tokens** (`auth.hived`, off by default): vibeD verifies
   PASETO v4.public tokens a hiveD Keeper signed, offline, with audience
   `vibed`, next to any auth mode or alone (`mode: hived`). Jobs a Run creates
