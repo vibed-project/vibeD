@@ -34,6 +34,9 @@ just a kind config file plus thin shell wrappers around `kind create cluster` /
   | 8080      | 31808     | vibeD API + Dashboard |
   | 31888     | 31888     | Keycloak (`testbed/keycloak`) — same port both sides so the issuer URL `http://localhost:31888` resolves identically from host and pod |
 
+`kind-config-ci.yaml` is the cluster E2E's variant: only host port 80, no
+registry patch. Use `kind-config.yaml` for local work.
+
 ## Full testbed bring-up
 
 After bootstrap, install the layered charts top-to-bottom:
