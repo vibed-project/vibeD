@@ -63,7 +63,7 @@ they exist while Tilt runs.
 Pass Tilt arguments through `stack.sh`, or run Tilt directly:
 
 ```sh
-testbed/stack/stack.sh up -- --prebuilt routed,mindd,hived   # released images, skip those builds
+testbed/stack/stack.sh up -- --prebuilt routed,mindd,hived,steward   # released images, skip those builds
 testbed/stack/stack.sh up -- --pools static                  # fewer warm pools, faster start
 testbed/stack/stack.sh up -- --parallel 2                    # two builds at once (needs a roomy podman machine)
 tilt args -- --prebuilt mindd                                # switch a running Tilt, no restart
@@ -71,8 +71,8 @@ tilt up -f testbed/stack/Tiltfile vibed routed               # only some service
 ```
 
 `--prebuilt` takes a comma list or the flag once per project and pins routeD
-v0.1.8, mindD v0.3.0 and hiveD v0.3.0. vibeD always builds from this
-checkout, and so does StewarD, which has no released image yet.
+v0.1.9, mindD v0.4.0, hiveD v0.5.0 and StewarD 0.3.0. vibeD always builds
+from this checkout.
 
 ## Demo
 
@@ -137,8 +137,9 @@ Tilt tags each build uniquely, so no registry is involved.
 
 ## Limits
 
-- **hiveD runs without an executor.** Its only executor today (`local-docker`)
-  needs a Docker or Podman socket, which a kind node doesn't have, so Runs stay
+- **hiveD runs without an executor.** `local-docker` needs a Docker or Podman
+  socket, which a kind node doesn't have, and this stack does not turn on the
+  vibeD Executor (hiveD v0.5.0), which needs vibeD's jobs. So Runs stay
   `PENDING` and the hiveD to mindD and routeD wiring (which goes through Cells)
   isn't active. The Keeper API, CLI, storage and event log are real.
 - **StewarD runs in local mode** from `k8s/steward.yaml`: one user, SQLite in

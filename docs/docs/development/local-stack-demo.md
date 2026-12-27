@@ -181,7 +181,7 @@ curl -s http://localhost:8802/_control/requests | jq -c '.[] | {model, x_routed:
 
 ```
 ▸ Agent 'researcher' of tenant acme gets a read/write token for kv/scratchpad
-  $ mindctl token issue --tenant acme --agent researcher --ns kv/scratchpad --ops get,put --ttl 10m
+  $ mindctl token issue --tenant acme --agent researcher --ns kv/scratchpad --ops kv.get,kv.put --ttl 10m
 ▸ It remembers something
   $ mindctl kv put scratchpad customer-note "Customer prefers EU-hosted models; summary due Friday."
   ✓ ok version=1
@@ -339,10 +339,10 @@ Each resource has its build log, its pod log and its links (vibeD's dashboard an
 
 This stack shows each project on its own, not yet an agent run that goes through all of them. Specifically:
 
-- **hiveD runs no agents here.** Its only executor today, `local-docker`, starts Cells through a Docker or Podman socket, which a kind node does not have. Without one, the Keeper stores Runs and never schedules them. The vibeD Executor, which runs Cells as vibeD sandboxes, is planned in [hiveD's roadmap](/hived/roadmap).
+- **hiveD runs no agents here.** Its `local-docker` executor starts Cells through a Docker or Podman socket, which a kind node does not have. hiveD v0.5.0's vibeD Executor runs Cells as vibeD jobs instead, but this stack does not turn it on yet: vibeD's jobs are off here. Without an executor, the Keeper stores Runs and never schedules them.
 - **So hiveD does not use mindD or routeD here.** The Drone in a Cell is what writes checkpoints to mindD and sends model calls through the Keeper's Model Gateway (which routeD can sit behind). No Cell, no calls.
 - **StewarD's hiveD run tokens are not shown.** A hiveD agent reads its user's profile with a run token the Keeper signs, which StewarD accepts only in shared mode (Postgres and an OIDC provider). This stack runs StewarD in local mode, so the demo uses an issued client key instead.
-- **StewarD runs from a small manifest, not its Helm chart.** The chart deploys shared mode only. Local mode only listens on loopback, which Tilt's port-forward can reach but nothing else in the cluster can, and it has no released image yet, so it always builds from your checkout.
+- **StewarD runs from a small manifest, not its Helm chart.** The chart deploys shared mode only. Local mode only listens on loopback, which Tilt's port-forward can reach but nothing else in the cluster can. It builds from your checkout unless you pass `--prebuilt steward`.
 - **routeD talks to a mock gateway**, which answers every request with a canned reply. No model is called and no API key is needed.
 - **State is not durable.** mindD keeps memory in RAM and StewarD keeps its SQLite database in an `emptyDir`; a pod restart clears both. hiveD's Postgres has a volume.
 

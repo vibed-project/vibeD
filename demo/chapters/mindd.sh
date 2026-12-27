@@ -15,15 +15,15 @@ refused() { # description, then the mindctl arguments
 }
 
 step "Agent 'researcher' of tenant acme gets a token and remembers something"
-RW=$(mindd_token acme researcher kv/scratchpad get,put)
-cmd "mindctl token issue --tenant acme --agent researcher --ns kv/scratchpad --ops get,put --ttl 10m"
+RW=$(mindd_token acme researcher kv/scratchpad kv.get,kv.put)
+cmd "mindctl token issue --tenant acme --agent researcher --ns kv/scratchpad --ops kv.get,kv.put --ttl 10m"
 cmd "mindctl kv put scratchpad note \"$NOTE\""
 mindctl kv put --token "$RW" scratchpad note "$NOTE" >/dev/null
 expect "it reads back" "$(mindctl kv get --token "$RW" scratchpad note)" "$NOTE"
 
 step "A read-only token cannot change it"
-cmd "mindctl kv put scratchpad note overwritten      # token: get"
-refused "the write" kv put --token "$(mindd_token acme reviewer kv/scratchpad get)" scratchpad note overwritten
+cmd "mindctl kv put scratchpad note overwritten      # token: kv.get"
+refused "the write" kv put --token "$(mindd_token acme reviewer kv/scratchpad kv.get)" scratchpad note overwritten
 
 step "A token for one namespace does not open another"
 cmd "mindctl kv get hived-state anything             # token: kv/scratchpad"
@@ -31,7 +31,7 @@ refused "the read" kv get --token "$RW" hived-state anything
 
 step "Another tenant does not even learn that the note exists"
 cmd "mindctl kv get scratchpad note                  # tenant: globex"
-refused "the read" kv get --token "$(mindd_token globex researcher 'kv/*' get,put)" scratchpad note
+refused "the read" kv get --token "$(mindd_token globex researcher 'kv/*' kv.get,kv.put)" scratchpad note
 
 step "mindD restarts; the memory is still there"
 cmd "$ENGINE restart vibed-demo-mindd"

@@ -6,6 +6,18 @@ git tag, and the Helm chart's `appVersion` tracks the release.
 
 ## Unreleased
 
+## v0.9.0 — 2026-12-27
+
+This release is about identity and authorization across the stack
+(ADR-0003). vibeD accepts tokens a hiveD Keeper signed, can serve its API to
+SPIFFE workloads over mTLS, and can ask a central policy decision point over
+AuthZEN, which can only narrow what the built-in checks allow. Jobs
+(`VibedJob`) run a container image to completion; hiveD's vibeD Executor runs
+its Cells as jobs. vibeD now reports apps that stopped serving as
+`unavailable`, the workerd fast lane works with a real workerd and has a
+published image, and a demo takes one agent run through all five projects.
+The new server features are off by default, except the app health checks.
+
 ### Upgrading from v0.8
 
 1. **Jobs need their CRD.** `helm upgrade` does not update the chart's
@@ -20,10 +32,12 @@ git tag, and the Helm chart's `appVersion` tracks the release.
    `workerd.image.tag`. Its default changed from `dev` to the chart's
    version.
 
-### Added
+### New
 
-- `testbed/auth-e2e/`: an end-to-end test of identity and authorization across vibeD, hiveD, routeD, mindD and StewarD (ADR-0003), with an OIDC provider, a central AuthZEN PDP and SPIRE. It runs on Podman or Docker and nightly in CI (`.github/workflows/auth-e2e.yaml`). See the [docs](https://vibed.run/docs/development/auth-e2e).
-
+- **ADR-0003, identity and authorization across the stack** (accepted, docs
+  only): one rule for all five projects. Issuers decide, services enforce, and
+  services verify tokens offline. A central PDP and SPIFFE are options, each
+  behind one seam per project. The features below are vibeD's part.
 - **hiveD Keeper tokens** (`auth.hived`, off by default): vibeD verifies
   PASETO v4.public tokens a hiveD Keeper signed, offline, with audience
   `vibed`, next to any auth mode or alone (`mode: hived`). Jobs a Run creates
@@ -93,6 +107,11 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   vibeD, routeD, mindD, hiveD and StewarD, from released images; `./demo.sh up
   <project>` runs one project's chapter on its own. See
   [Try the stack](https://vibed.run/docs/getting-started/try-the-stack).
+- **Identity end-to-end test** (`testbed/auth-e2e/`): checks ADR-0003 across
+  vibeD, hiveD, routeD, mindD and StewarD with an OIDC provider, a central
+  AuthZEN PDP and SPIRE, on Podman or Docker, and nightly in CI
+  (`.github/workflows/auth-e2e.yaml`). See
+  [Identity end-to-end test](https://vibed.run/docs/development/auth-e2e).
 - **workerd image**: releases now publish `ghcr.io/vibed-project/workerd`
   (amd64 and arm64, signed), and the chart uses it at its own version. Before,
   the default `workerd.image` did not exist and you had to build one. If you
@@ -107,6 +126,20 @@ git tag, and the Helm chart's `appVersion` tracks the release.
   workerd rejects; workerd exited while a replica had no apps; and the loader
   was unreachable while its pod wasn't Ready, so a replaced pod never got its
   workers back.
+
+### Changed
+
+- The stack demo runs the releases of this round (mindD v0.4.0, StewarD
+  0.3.0, routeD v0.1.9, hiveD v0.5.0, vibeD 0.9.0). The local stack's
+  `--prebuilt` pins the same releases and now also takes `steward`.
+- CI: the upgrade E2E also starts from v0.8.0, next to v0.7.0, and the
+  cluster E2E maps only port 80 on the kind node, so a taken port 443 on a
+  runner no longer fails it.
+- Dependency updates: the AWS SDK, `golang.org/x/crypto` 0.62.0, workerd,
+  the base-al2023 image, the web dashboard's build tools (vite, TypeScript)
+  and the GitHub Actions. New dependencies for the features above:
+  `aidanwoods.dev/go-paseto` and `github.com/spiffe/go-spiffe/v2`. The
+  Kubernetes libraries stay at 0.37 until controller-runtime supports 0.38.
 
 ## v0.8.0 — 2026-12-13
 
