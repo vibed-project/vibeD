@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1090" width="1000" height="1090" role="img" class="hva-root">
 <title>hiveD architecture</title>
-<desc>The hived CLI calls the Keeper's API server. Inside the Keeper, the Scheduler drives Runs and asks an Executor (local-docker today, vibeD designed in ADR-0003) to create a Cell per attempt. The Drone inside the Cell bootstraps through DroneService, calls its model through the Model Gateway and its tools through the Tool Broker, all with its run token, and keeps checkpoints and its transcript in mindD. The Tool Broker reaches MCP servers; the Model Gateway reaches any OpenAI-compatible LLM gateway or provider, optionally through routeD. Resources, Events and tool call records live in Postgres. Policies, stored in Postgres and enforced by the Keeper since v0.4.0, decide which tools and models a Run may use, cap its limits and hold gated tool calls until an operator runs hived approve. StewarD accepts hiveD run tokens, but no hiveD component sends one to it yet.</desc>
+<desc>The hived CLI calls the Keeper's API server. Inside the Keeper, the Scheduler drives Runs and asks an Executor (local-docker, or since v0.5.0 vibeD, ADR-0003) to create a Cell per attempt. The Drone inside the Cell bootstraps through DroneService, calls its model through the Model Gateway and its tools through the Tool Broker, all with its run token, and keeps checkpoints and its transcript in mindD. The Tool Broker reaches MCP servers; the Model Gateway reaches any OpenAI-compatible LLM gateway or provider, optionally through routeD. Resources, Events and tool call records live in Postgres. Policies, stored in Postgres and enforced by the Keeper since v0.4.0, decide which tools and models a Run may use, cap its limits and hold gated tool calls until an operator runs hived approve. StewarD accepts hiveD run tokens; since v0.5.0 the Tool Broker can send it one as a Tool credential, but Cells do not call it.</desc>
 <style>
 .hva-root { font-family: var(--ifm-font-family-base, system-ui, -apple-system, Segoe UI, Roboto, sans-serif); }
 .hva-box { fill: var(--ifm-background-surface-color, #ffffff); stroke-width: 2; }
@@ -91,7 +91,7 @@
 <rect class="hva-box hva-hived" x="700" y="280" width="260" height="506" rx="14"/>
 <text class="hva-title" x="716" y="308">Cell</text>
 <text class="hva-line" x="760" y="308">one per Run attempt</text>
-<text class="hva-caption" x="716" y="330">a local-docker container today</text>
+<text class="hva-caption" x="716" y="330">a container or a vibeD job</text>
 <rect class="hva-box hva-hived" x="716" y="350" width="228" height="380" rx="10"/>
 <text class="hva-title" x="730" y="378">Drone</text>
 <text class="hva-line" x="788" y="378">hived-drone</text>
@@ -142,7 +142,7 @@
 <path class="hva-edge" d="M590,370 L692,370"/>
 <path class="hva-head" d="M698.0,370.0 L689.0,374.5 L689.0,365.5 Z"/>
 <text class="hva-label" x="650" y="362" text-anchor="middle">creates</text>
-<path class="hva-dashed" d="M590,318 L655,318 L655,57 L618,57"/>
+<path class="hva-edge" d="M590,318 L655,318 L655,57 L618,57"/>
 <path class="hva-head" d="M612.0,57.0 L621.0,52.5 L621.0,61.5 Z"/>
 <text class="hva-label" x="663" y="190" text-anchor="start">vibeD Executor</text>
 <text class="hva-label" x="663" y="204" text-anchor="start">(ADR-0003)</text>
@@ -178,7 +178,7 @@
 <path class="hva-head" d="M490.0,948.0 L485.5,939.0 L494.5,939.0 Z"/>
 <text class="hva-label" x="498" y="935" text-anchor="start">routes</text>
 <path class="hva-edge" d="M40,1066 L80,1066"/>
-<text class="hva-legend" x="88" y="1070">works on main</text>
+<text class="hva-legend" x="88" y="1070">works in v0.5.0</text>
 <path class="hva-dashed" d="M220,1066 L260,1066"/>
 <text class="hva-legend" x="268" y="1070">designed, contract in an ADR, not built yet</text>
 <path class="hva-dotted" d="M570,1066 L610,1066"/>

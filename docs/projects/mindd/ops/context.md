@@ -17,11 +17,10 @@ token of the caller who asked, so a bundle never holds anything the caller
 could not have read from mindD directly. A caller with a narrower token gets
 the part of the bundle that token may read, and a warning for the rest.
 
-:::note Preview, not yet released
-`mindd-context` is on `main` and not in any release yet: the next release's
-archives and container image will carry it; until then build it from source
-with `make build` (see [Install](../install.md)). The API (`mindd.context.v1`)
-and the MCP tools may change before a release.
+:::note Preview, since v0.4.0
+`mindd-context` is in the v0.4.0 release archives and container image and in
+later ones (see [Install](../install.md)). The API (`mindd.context.v1`) and
+the MCP tools may still change between minor versions.
 :::
 
 ## Commands
@@ -38,6 +37,7 @@ mindd-context --version
 mindd:
   addr: "dns:///mindd:7777"
   tls: { ca_file: /etc/mindd/ca.pem }   # or insecure: true for local development
+  # or tls: { spiffe: { server_id: spiffe://example.org/mindd/prod } }, see SPIFFE workload identity
   timeout: 10s
   # No token_env or token_file: the service sends each caller's own token.
 
@@ -82,6 +82,16 @@ A caller sends its own capability token, the one it would send to mindD, in
 the `x-mindd-capability` metadata key (or an `Authorization` header) as
 `Bearer <token>`. A token that reads is enough: `semantic.search`,
 `graph.query`, `episodic.range` and `kv.get` on the namespaces in question.
+
+Before it reads anything, the service checks the token with mindD's
+[`Admin/WhoAmI`](../blocks/admin.md#whoami), which needs no op. A token mindD
+refuses fails at once with `UNAUTHENTICATED`; while mindD cannot be reached the
+call fails with mindD's code, such as `UNAVAILABLE`. An accepted token is
+trusted for at most 60 seconds, and never past its expiry, before mindD is
+asked again, so a token mindD stops accepting (its issuer or key removed) can
+still start calls here for up to a minute. Every read is still authorized by
+mindD itself. Against a mindD older than `WhoAmI` the check is skipped, with
+one warning in the log.
 
 ```bash
 curl -s http://127.0.0.1:7781/mindd.context.v1.Context/Recall \
@@ -147,7 +157,9 @@ protocol revision from 2024-11-05 to 2026-07-28 is negotiated.
 
 Each request carries the caller's capability token as
 `Authorization: Bearer <token>`. A request without one gets `401` and a
-`WWW-Authenticate: Bearer` challenge. mindD checks the token on every read or
+`WWW-Authenticate: Bearer` challenge; one whose token mindD refuses gets `401`
+with `error="invalid_token"`, which tells the host to get a new token, and
+`503` while mindD cannot check it. mindD checks the token on every read or
 write a tool makes, so a tool can never do more than the token allows.
 
 | Tool | Does |
@@ -204,3 +216,4 @@ listener. With `observability.metrics.addr` set:
 | `mindd_context_recall_empty_total` | |
 | `mindd_context_lane_errors_total` | `lane`, `code` |
 | `mindd_context_budget_dropped_total` | |
+| `mindd_context_token_checks_total` | `result`: `cached`, `verified`, `rejected`, `error`, `unsupported` |

@@ -118,6 +118,20 @@ api http://127.0.0.1:7474/v1/requests?status=open
 
 Then `POST /v1/requests/{id}/approve` or `/reject`.
 
+## Let small suggestions through
+
+An agent's suggestions wait for you
+([Review suggestions](review-suggestions.md)). For small ones you can
+give the agent an approval rule instead: on the **Agents** tab, choose
+**Approve suggestions without asking…** under the agent, or use
+[`stewardd rules add`](../reference/cli.md#rules). A rule covers only
+new or changed `style`, `preference`, `context` or `expectation`
+entries that are not restricted, by default only in the agent's own
+scope, and at most 10 a day. Before you allow `user` entries, which
+every agent reads, the editor asks you to confirm. **Revoke rule**
+ends it; revoking the agent ends it too. The whole walkthrough is in
+[Let an agent keep small preferences up to date](approval-rules.md).
+
 ## Take access away
 
 All three take effect on the agent's very next read. A running client
@@ -127,14 +141,14 @@ does not need to restart.
 |---|---|---|---|
 | Stop reads but keep the key, so you can grant again later | **Revoke grant** | | `POST /v1/grants/{id}/revoke` |
 | Revoke one key, for example one machine | **revoke** next to the key | `stewardd agents revoke <agent> --key <fingerprint>` | `POST /v1/keys/{id}/revoke` |
-| Revoke the agent: all its keys and its grant | **Revoke agent…** | `stewardd agents revoke <agent>` | `POST /v1/agents/{agent}/revoke` |
+| Revoke the agent: all its keys, its grant and its approval rule | **Revoke agent…** | `stewardd agents revoke <agent>` | `POST /v1/agents/{agent}/revoke` |
 
 ```sh
 stewardd agents revoke codex
 ```
 
 ```
-Revoked all keys and the grant of "codex". Its next resolve gets nothing.
+Revoked all keys, the grant and any approval rule of "codex". Its next resolve gets nothing.
 ```
 
 Codex's next `resolve` is denied and recorded:

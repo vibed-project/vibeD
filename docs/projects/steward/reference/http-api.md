@@ -105,7 +105,7 @@ Body fields: `scope`, `category`, `key`, `value` (`text`, `data`),
 |---|---|
 | `GET /v1/agents` | Agents with keys, active grant and activity |
 | `POST /v1/agents` | `{"agent_id": "codex"}`: issue an approved key for an HTTP client; the key is in the answer, once |
-| `POST /v1/agents/{agent_id}/revoke` | Revoke all keys and the grant of an agent |
+| `POST /v1/agents/{agent_id}/revoke` | Revoke all keys, the grant and the approval rule of an agent |
 | `POST /v1/keys/{id}/approve` | Approve a waiting key, optionally with `{"grant": {...}}` |
 | `POST /v1/keys/{id}/revoke` | Revoke one key (final) |
 | `GET /v1/grants` | Grants (`?agent=`, `?include_inactive=true`) |
@@ -145,8 +145,69 @@ Issuing a key:
 | `GET /v1/proposals/{id}` | One suggestion with `base` (as the agent saw it) and `current` |
 | `POST /v1/proposals/{id}/approve` | Approve; optional body `{"draft": {...}, "rebase": true}` |
 | `POST /v1/proposals/{id}/reject` | Reject |
+| `POST /v1/proposals/{id}/undo` | Undo a change an approval rule made: a new version with the content before it, or the created entry deleted; answers `{"proposal", "entry"}` |
+
+A decided suggestion has `decided_by`: `user`, or `rule:<id>` when an
+approval rule approved it. Suggestions decided before version 0.2 have
+none.
+
+Undo writes as you (`source` `user`) and marks the suggestion `undone`;
+it keeps `decided_by`, `decided_at` and the result, so it still counts
+toward the rule's daily cap. It is 409 `stale` if the entry changed
+after the rule saved it, and 409 `invalid_state` for a suggestion you
+approved yourself, one that is not approved, or one already undone:
+
+```json
+{"error":{"code":"invalid_state","message":"undo proposal: invalid state for this operation: proposal 01M9RN43HK4RR3Q6902DTME1HG is already undone"}}
+```
 
 See [Review suggestions](../guides/review-suggestions.md).
+
+## Approval rules
+
+A rule approves an agent's future suggestions in advance, within the
+limits in the [CLI reference](cli.md#rules). A suggestion the rule
+covers is approved when the agent makes it, and has `decided_by`
+`rule:<id>`.
+
+| Route | Does |
+|---|---|
+| `GET /v1/rules` | Your rules, newest first, revoked and expired ones included (`?agent=`) |
+| `POST /v1/rules` | Create a rule; it replaces the agent's active rule |
+| `DELETE /v1/rules/{id}` | Revoke a rule |
+
+A rule body: `agent_id`, `kinds` (`create`, `update`), `categories`
+(`style`, `preference`, `context`, `expectation`) and `scopes`
+(`agent`, `workspace:*`, `user`) are required; `daily_cap` (1 to 50,
+default 10) and `expires_at` are optional. The agent needs a key that
+is waiting or approved. A rule in an answer also has `active`,
+`approved_24h` and `last_used_at`:
+
+```json
+{
+  "id": "01M9RCF6P0ZS2CQTZ4Q3DV8FW8",
+  "owner_id": "local",
+  "agent_id": "codex",
+  "kinds": ["create"],
+  "categories": ["style"],
+  "scopes": ["agent"],
+  "daily_cap": 5,
+  "expires_at": "2027-01-31T00:00:00Z",
+  "created_at": "2026-12-13T19:00:59.2Z",
+  "revoked_at": null,
+  "active": true,
+  "approved_24h": 0,
+  "last_used_at": null
+}
+```
+
+A rule outside these limits is refused with 400 `invalid`:
+
+```json
+{"error":{"code":"invalid","message":"invalid rule: kind \"delete\": want create or update; category \"boundary\": want style, preference, context or expectation; scope \"org\": want agent, workspace:* or user"}}
+```
+
+Revoking a rule that is already revoked is 409 `invalid_state`.
 
 ## Ledger
 

@@ -44,10 +44,10 @@ and manage the fallback snapshot ConfigMap and the leader-election Lease.
 ### Install
 
 ```sh
-helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.8 \
+helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.9 \
   --namespace ai-platform --create-namespace \
   --set mode=extproc \
-  --set image.tag=v0.1.8 \
+  --set image.tag=v0.1.9 \
   --set operator.enabled=true \
   --set operator.webhook.enabled=true
 ```
@@ -491,15 +491,15 @@ Verify an image before rolling it out:
 cosign verify \
   --certificate-identity-regexp '^https://github.com/vibed-project/routeD/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/vibed-project/routed:v0.1.8
+  ghcr.io/vibed-project/routed:v0.1.9
 ```
 
 Verify downloaded release files (chart package and SBOMs) against the
 release's `SHA256SUMS`:
 
 ```sh
-gh release download v0.1.8 -R vibed-project/routeD --dir routed-v0.1.8
-cd routed-v0.1.8 && sha256sum -c SHA256SUMS
+gh release download v0.1.9 -R vibed-project/routeD --dir routed-v0.1.9
+cd routed-v0.1.9 && sha256sum -c SHA256SUMS
 ```
 
 `SHA256SUMS` itself is not signed, so it detects corrupted or mismatched
@@ -526,9 +526,146 @@ before any body is read, returning the standard OpenAI error envelope on
 denial. `/healthz`, `/readyz` and `/metrics` stay open for probes and scrapers.
 
 End-user traffic is not authenticated here by design: those credentials belong
-to the gateway behind the router, as do rate limiting and quotas. See
+to the gateway behind the router, as do rate limiting and quotas. The one
+exception is opt-in: in a hiveD stack the forwarding path can require a Run
+token ([below](#run-tokens-on-the-forwarding-path)). See
 [ADR-0020](./adr/0020-decision-api-authentication-seam.md) and
 [ADR-0001](./adr/0001-decision-layer-not-gateway.md).
+
+## Run tokens on the forwarding path
+
+In a hiveD stack, routeD can require that every model call carries a Run
+(ADR-0028). It is off by default: a standalone router needs none of this and
+behaves as before.
+
+Give the router the Keeper's public keys, either by URL or from a file:
+
+| Flag | Environment | Meaning |
+|------|-------------|---------|
+| `--run-token-keys-url` | `ROUTED_RUN_TOKEN_KEYS_URL` | The Keeper's `https://<keeper>/.well-known/hived-keys.json` |
+| `--ca-file` | `ROUTED_CA_FILE` | PEM bundle of the private CA that signs the Keeper's or the PDP's certificate (see below) |
+| `--run-token-keys-file` | `ROUTED_RUN_TOKEN_KEYS_FILE` | One hex public key per line (hiveD's `HIVED_TRUSTED_KEYS_FILE` format), or a copy of `hived-keys.json`; re-read on the refresh interval, so a mounted `ConfigMap` rotates without a restart |
+| `--run-token-hive` | `ROUTED_RUN_TOKEN_HIVE` | Accept tokens of this hive only (recommended) |
+| `--run-token-keys-refresh-secs` | `ROUTED_RUN_TOKEN_KEYS_REFRESH_SECS` | Refresh interval, default 300; 0 disables it |
+| `--upstream-authorization-file` | `ROUTED_UPSTREAM_AUTHORIZATION_FILE` | The key routeD sends the gateway as `Authorization: Bearer <key>` |
+
+With the Helm chart, set them through `extraEnv` (and `extraVolumes` for a
+key file). Either key source turns the check on, and the router refuses to
+start if the keys cannot be read.
+
+What changes:
+
+- A request without a valid token gets `401` with the OpenAI error envelope.
+  The token must be a Keeper-signed PASETO v4.public Run token with
+  `iss: hived-keeper`, `use: run`, `aud: routed`, a valid `exp` and `nbf`
+  (60 seconds of skew), and a key the router trusts. Refusals appear in
+  `routed_requests_rejected_total{name="unauthenticated"}` and as one `warn`
+  log line with the reason class, never the token.
+- Each decision names the caller: `caller` in the decision JSON, the
+  decision journal and the span (`routed.caller.hive`, `.colony`, `.run`,
+  `.attempt`, `.agent`), and `hive`, `colony`, `run`, `attempt` on the
+  `routed.decision` log line. These are not metric labels.
+- The caller's `Authorization` header is not forwarded: it is routeD's
+  credential. If the gateway needs a key, set `--upstream-authorization-file`.
+- `/healthz`, `/readyz`, `/metrics`, `/v1/decide` and `/v1/feedback` are
+  unchanged.
+- Inline mode only. `--mode extproc` refuses to start with a key source set;
+  authenticate at Envoy there.
+
+Rotation: the Keeper publishes the old key until its tokens expire. A token
+that names an unknown key makes the router fetch early (at most every 15
+seconds), so a new key is picked up without waiting for the interval. A
+failed refresh keeps the previous keys. There is no per-token revocation; to
+cut access early, remove the signing key from the Keeper's key set.
+Tokens are bearer secrets, so put TLS in front of the router for any hop that
+leaves a host.
+
+## A central PDP (OpenID AuthZEN)
+
+Optional, off by default, and it needs the Run-token options above
+(ADR-0030). When an organisation runs a policy decision point, routeD can ask
+it which model tiers a Run, Colony or person may use. The PDP can only remove
+tiers from what the RoutingPolicy already allows; it can never add one.
+
+| Flag | Environment | Meaning |
+|------|-------------|---------|
+| `--pdp-url` | `ROUTED_PDP_URL` | Base URL; routeD calls `<url>/access/v1/evaluations`. Setting it turns the option on |
+| `--pdp-timeout-ms` | `ROUTED_PDP_TIMEOUT_MS` | Longest wait, default 500 |
+| `--pdp-cache-secs` | `ROUTED_PDP_CACHE_SECS` | How long an answer is reused, default 0 (off) |
+| `--pdp-credential-file` | `ROUTED_PDP_CREDENTIAL_FILE` | Bearer credential routeD presents to the PDP |
+
+For each forwarded request routeD sends one AuthZEN batch evaluation: the
+subject is the verified Run (hive, Colony, Run, attempt, agent, and the person
+in `onBehalfOf`), the action is `use`, and there is one `model_tier` resource
+per tier the matched policy could pick. Prompt content and tokens are never
+sent. A tier answered `false` is eliminated (`pdp.denied`); if nothing is left
+the request gets the `403` policy-block envelope with the PDP's reason.
+
+Failing closed: no answer within the timeout, an error, or a malformed answer
+denies every tier, so a PDP outage stops model traffic. Size the timeout and
+the cache for that. A cached answer is reused for the TTL, so a revocation
+applies within that time. The decision, journal, span and
+`routed.decision` log line record the result (`pdp`, `pdp_reason`). `/v1/decide`
+and pass-through requests do not consult the PDP.
+
+### A Keeper or PDP behind a private CA
+
+By default the key-set client (`--run-token-keys-url`) and the PDP client
+(`--pdp-url`) trust the public Mozilla roots built into the binary, and nothing
+else: `SSL_CERT_FILE` and the system trust store are not read. When the Keeper
+or the PDP has a certificate from a company CA or a service mesh, pass that CA
+as a PEM bundle with `--ca-file` (`ROUTED_CA_FILE`, ADR-0031).
+
+The bundle replaces the built-in roots for these two clients, it does not add
+to them. That keeps a private CA from widening trust to the public web, and it
+means both services must chain to a CA in the bundle: put every CA you need in
+one file. Mount the file with the chart's `extraVolumeMounts`. It is read once
+at startup; a missing file, a file without a certificate, or `--ca-file`
+without `--run-token-keys-url` or `--pdp-url` stops the router from starting.
+A server that does not chain to the bundle is unreachable, so the key set keeps
+its last good keys and the PDP denies every tier (fail closed, as before). The
+flag does not affect the snapshot client (`ROUTED_SNAPSHOT_TLS_DIR`), the
+upstream gateway, remote classifiers or artifact downloads.
+
+## SPIFFE workload identity
+
+On platforms that run SPIRE or another SPIFFE implementation, routeD can
+serve over mTLS with its X.509-SVID and authorize callers by SPIFFE ID
+(ADR-0029). It is off by default: a router without these settings serves
+plain HTTP exactly as before.
+
+| Flag | Environment | Meaning |
+|------|-------------|---------|
+| `--spiffe-socket` | `ROUTED_SPIFFE_SOCKET` | Workload API socket, `unix:///run/spiffe/sockets/agent.sock` or a path |
+| `--spiffe-trust-domain` | `ROUTED_SPIFFE_TRUST_DOMAIN` | The trust domain, for example `example.org` |
+| `--spiffe-allowed-ids` | `ROUTED_SPIFFE_ALLOWED_IDS` | Comma separated exact SPIFFE IDs allowed to call, all in the trust domain, for example `spiffe://example.org/hived/acme/keeper` |
+| `--spiffe-ready-timeout-secs` | `ROUTED_SPIFFE_READY_TIMEOUT_SECS` | How long startup waits for the first SVID (default 30) |
+
+With the Helm chart, set them through `extraEnv`, mount the agent's socket
+directory (the SPIFFE CSI driver, or a `hostPath`) with `extraVolumes` and
+`extraVolumeMounts`, and set `probeScheme: HTTPS`, because the port then
+speaks TLS. Register routeD with the agent as
+`spiffe://<trust-domain>/routed/<instance>`.
+
+What changes:
+
+- The inline listener serves TLS with the X.509-SVID. A client certificate is
+  optional at the handshake, but one that is presented must chain to the trust
+  domain's bundle; expired and foreign certificates are refused.
+- `/v1/decide` and `/v1/feedback` need an allowed identity: a client
+  certificate, or a JWT-SVID with audience `routed` as `Authorization: Bearer`.
+  The forwarded model API needs the client certificate. There `Authorization`
+  is the gateway's (or a Run token's, see above), so the SVID identifies the
+  hop and the Run token says for whom. A caller without an identity gets `401`,
+  one that is not on the allowlist `403`. `/healthz`, `/readyz` and `/metrics`
+  stay open.
+- Each decision records `spiffeId` (JSON, journal, span
+  `routed.caller.spiffe_id`, log field `spiffe_id`).
+- The SVID, the bundle and the JWT keys rotate as the agent pushes them; no
+  restart. If the agent goes away the router keeps the last good material and
+  retries. An SVID that expires meanwhile is refused by every peer. At startup
+  the router fails if no SVID arrives or the allowlist is empty.
+- Inline mode only: `--mode extproc` refuses to start with SPIFFE set.
 
 ## Operational checklist
 

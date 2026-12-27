@@ -104,23 +104,47 @@ claim at each sign-in:
 
 | Role | Can |
 |---|---|
-| member | edit their own profile, agents, grants and suggestions; read the org's entries and their team's entries |
-| team admin | as member, and edit their own team's entries |
+| member | edit their own profile, agents, grants and suggestions; read the org's entries and the entries of each of their teams |
+| team admin | as member, and edit the entries of the teams they are an admin of |
 | org admin | as member, edit org entries, read any team's entries, and disable or enable users (not themselves) |
 
-- A user belongs to at most one team. A group may map to only one team,
-  and a team admin is also a member of that team.
+- A user belongs to every team their groups map to, or to none. A group
+  may map to several teams, and a team admin is also a member of that
+  team.
 - Sign-in is refused when `allowed_groups` is set and the user is in
-  none of them, when their groups map to more than one team, or when an
-  org admin has disabled them.
+  none of them, or when an org admin has disabled them.
 - Sessions end 2 hours after the last request or 12 hours after sign-in,
   whichever comes first, or with **Sign out**. Roles are read at
   sign-in, so a changed group membership applies at the next sign-in.
 
 After sign-in, the UI shows **My profile** (your entries, with the
-org's and your team's read-only beside them), **Suggestions**,
+org's and your teams' read-only beside them, each team entry labelled
+with its team), **Suggestions**,
 **Agents** and **Who read what** for your own agents, **Organization**
 and **Team** for the shared entries, and **Users** for org admins.
+
+### Several teams
+
+If two of a user's teams set the same key in style, preference,
+expectation or context, and the user has no entry of their own for it,
+their agents get both entries. Each carries `team_id` and names the
+other in `conflict`, and the text an agent reads says so:
+
+```
+Style (how to talk to the user):
+- Terse. [team platform] (id 01MAW08PHH4GA64G4PGHVESTQG, version 1)
+  Conflicts with 01MAW08PHH4GA64G4PGM52HTHS from another of the user's teams; the user has not said which applies.
+- Friendly. [team data] (id 01MAW08PHH4GA64G4PGM52HTHS, version 1)
+  Conflicts with 01MAW08PHH4GA64G4PGHVESTQG from another of the user's teams; the user has not said which applies.
+```
+
+In **My profile** both entries are marked *conflicts with team …*, and
+**Settle with my own entry** opens a new entry with that key. The
+user's own entry shadows both, and the marks go away. A user in several
+teams picks the team on the **Team** tab, and can edit only the teams
+they are an admin of. Boundaries never conflict: every team's boundaries are delivered,
+and of comparable typed ones the strictest wins. Details:
+[ADR-0023](https://github.com/vibed-project/StewarD/blob/main/docs/adr/ADR-0023-several-teams-per-user.md).
 
 ## 5. Write org and team entries
 

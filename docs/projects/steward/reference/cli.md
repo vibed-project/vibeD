@@ -14,6 +14,7 @@ prints a summary; every command takes `-h` for its flags.
 | [`mcp`](#mcp) | Runs MCP over stdio for one client, or relays to a shared StewarD |
 | [`ui`](#ui) | Prints the link that logs you in to the web UI |
 | [`agents`](#agents) | Lists, approves, adds and revokes agents |
+| [`rules`](#rules) | Lists, adds and revokes approval rules for an agent's suggestions |
 | [`ledger verify`](#ledger-verify) | Recomputes the ledger hash chain, in the database or in an export file |
 | [`export`](#export) | Writes all your data as one JSON file |
 | [`import`](#import) | Brings an export into an empty profile |
@@ -24,7 +25,7 @@ prints a summary; every command takes `-h` for its flags.
 `ledger verify` finds a broken chain), 2 on a usage error such as an
 unknown flag.
 
-**`--db PATH`** is accepted by `serve`, `mcp`, `ui`, `agents`,
+**`--db PATH`** is accepted by `serve`, `mcp`, `ui`, `agents`, `rules`,
 `ledger verify`, `export`, `import` and `forget` and names the local database file. The default is
 `$XDG_DATA_HOME/steward/steward.db`, otherwise
 `~/Library/Application Support/steward/steward.db` on macOS and
@@ -107,7 +108,7 @@ stewardd agents revoke  AGENT [--key FINGERPRINT] [--db PATH]
 | `list` | A table of agents: status, keys, grant categories, reads, refused reads, last seen. `--json` prints all details. |
 | `approve AGENT` | Asks you to type the fingerprint of a waiting key and approves that key with the default grant. |
 | `add AGENT` | Asks you to type the agent id again, then creates an approved key for an HTTP client with the default grant and prints it once. |
-| `revoke AGENT` | Revokes all keys and the grant of the agent. With `--key FINGERPRINT`, only that key. |
+| `revoke AGENT` | Revokes all keys, the grant and the approval rule of the agent. With `--key FINGERPRINT`, only that key. |
 
 `approve` and `add` need you at a terminal and refuse otherwise:
 
@@ -118,6 +119,67 @@ stewardd: this needs you at a terminal: run it yourself, not through an agent or
 Examples of each are in the [Quickstart](../quickstart.md#4-approve-the-agent),
 [Connect MCP clients](../guides/connect-clients.md#connect-over-http) and
 [Manage agent access](../guides/manage-access.md).
+
+## rules
+
+An approval rule lets an agent's suggestions be approved without asking
+you, within limits you set: one agent, `create` and/or `update` (never
+delete), `style`, `preference`, `context` or `expectation` entries
+(never boundaries), entries that are not restricted, and at most a
+daily number. An agent has at most one rule; a new one replaces it.
+Acts on the local database only. The web UI's **Agents** tab sets the
+same rules, also in shared mode, and **Suggestions** undoes a change
+a rule made.
+
+A suggestion the rule covers is approved the moment the agent makes
+it, and the agent is told so. Anything else, and anything beyond the
+daily number, waits for you as before.
+
+```
+stewardd rules list   [AGENT] [--db PATH] [--json]
+stewardd rules add    AGENT --categories LIST [--kinds create,update] [--scopes agent]
+                      [--daily-cap 10] [--expires-in DURATION] [--db PATH]
+stewardd rules revoke AGENT [--db PATH]
+```
+
+| Subcommand | Does |
+|---|---|
+| `list` | A table of rules, newest first, revoked and expired ones included: status, kinds, categories, scopes, approvals in the last 24 hours against the cap, expiry, last use. `--json` prints all details. |
+| `add AGENT` | Shows what the rule allows, asks you to type the agent id again, then makes it the agent's rule. |
+| `revoke AGENT` | Revokes the agent's rule. Its suggestions wait for you again. |
+
+| Flag of `add` | Default | Values |
+|---|---|---|
+| `--categories` | (required) | `style`, `preference`, `context`, `expectation`, comma-separated |
+| `--kinds` | `create,update` | `create`, `update` |
+| `--scopes` | `agent` | `agent` (the agent's own scope), `workspace:*`, `user` |
+| `--daily-cap` | `10` | 1 to 50 approvals in any 24 hours |
+| `--expires-in` | none | A duration such as `30d` or `12h` |
+
+`add` needs you at a terminal, like `agents approve`, so an agent
+cannot approve its own suggestions in advance:
+
+```
+$ stewardd rules add codex --categories style,preference
+Suggestions from "codex" will be approved without asking you if they
+  - create or update an entry
+  - of category style or preference
+  - in its own scope (agent:codex)
+  - that is not restricted,
+up to 10 in any 24 hours. Boundaries and deletes always wait for you.
+
+This replaces the agent's current rule, if it has one.
+Type the agent id again to confirm: codex
+Rule 01M9RCFN066GJ7MK8F1XMGS8J1 is active for "codex"; stewardd rules revoke codex ends it.
+
+$ stewardd rules list
+AGENT  STATUS  KINDS           CATEGORIES         SCOPES  LAST 24H  EXPIRES  LAST USED
+codex  active  create, update  style, preference  agent   0/10      -        -
+```
+
+With `--scopes` including `user`, `add` warns first: a `user` entry
+reaches every agent, so whatever this agent is told can change what
+your other agents see.
 
 ## ledger verify
 

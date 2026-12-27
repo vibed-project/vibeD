@@ -2,6 +2,8 @@
 
 ## Status
 Accepted (2026-12-12). Decisions D15, D16 and D17 of the M4 plan.
+Amended by [ADR-0023](ADR-0023-several-teams-per-user.md) (M9): a user
+may be in several teams; "One team per user" below no longer holds.
 
 ## Context
 Up to M3 StewarD runs for one person: every row has `owner_id = "local"`

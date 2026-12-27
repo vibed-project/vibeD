@@ -13,7 +13,7 @@ v0.1.0. M1 (first colony) is complete: a Run executes end to end and survives
 losing its Cell. v0.2.0 shipped the first M1 work packages and
 [v0.3.0 the rest](#m1-shipped-in-v030). M2 is [in progress](#m2-in-progress):
 its Policy engine and approval gates shipped in v0.4.0, and the vibeD
-Executor is still to come.
+Executor, egress and hiveD's part of the stack's identity design in v0.5.0.
 
 ## M0: shipped in v0.1.0
 
@@ -139,12 +139,17 @@ Every work package in M1's scope shipped, the last of them in v0.3.0.
 its last checkpoint in a new Cell. Met: the acceptance test
 (`make test-acceptance`) checks it in CI.
 
-## M2: in progress
+## M2: done
 
-M2 has two parts. The first, the Policy engine and approval gates, is done
-and shipped in v0.4.0; see the `[0.4.0]` section of `CHANGELOG.md`, including
-what to change when upgrading from v0.3.x. The second, the vibeD Executor, is
-planned.
+M2 has two parts. The first, the Policy engine and approval gates, shipped in
+v0.4.0; see the `[0.4.0]` section of `CHANGELOG.md`, including what to change
+when upgrading from v0.3.x. The second, the vibeD Executor with egress
+granted by Policy and hiveD's part of the stack's identity design, shipped in
+v0.5.0; see the `[0.5.0]` section, including what to change when upgrading
+from v0.4.x. Every work package in M2's scope has now shipped.
+
+The next milestone is not chosen yet. Until it is, the list below stays out
+of scope.
 
 Shipped in v0.3.0: the `Policy` resource
 ([ADR-0009](https://github.com/vibed-project/hiveD/blob/main/docs/adr/ADR-0009-policy-language.md)).
@@ -171,9 +176,80 @@ sends it once, or `--deny` sends nothing and tells the model why; killing the
 Cell or restarting the Keeper while a call waits loses nothing and sends it at
 most once; and every refusal and decision is an Event.
 
-| Planned | What it will do |
-|---|---|
-| The vibeD Executor and lane hints | Run Cells in vibeD, under the contract of ADR-0003. ADR-0003 lists what it needs from vibeD (V1 to V12): among them a run-to-completion workload that reports its exit, deploying from an image, client labels, and secrets by reference. vibeD v0.7.0 has none of these, so it waits on vibeD. |
+Shipped in v0.5.0: **the vibeD Executor and lane hints.**
+`HIVED_EXECUTOR=vibed` runs each Cell as a vibeD job, under the contract of
+ADR-0003: one job per attempt, the bootstrap token as a job secret, egress
+only to the Keeper's and mindD's Services, and a Keeper that refuses to start
+against a vibeD without these. `Run.spec.executorHint` and
+`AgentVersion.spec.runtime.executor` choose the lane; vibeD's fast lane
+cannot run a Drone, so `fast` fails the Run. It needs vibeD v0.9.0 or later,
+the first vibeD release with jobs. The Executor
+contract runs against a real vibeD on Kind with `make test-vibed`, and in CI
+(the `vibeD` workflow) on changes to the Executor, on `main` and weekly. See
+[Running Cells in vibeD](./quickstart.md#running-cells-in-vibed).
+
+Shipped in v0.5.0: **egress granted by Policy.** An AgentVersion
+lists the external hosts it needs in `spec.runtime.egress`, and a Policy's new
+`egress` section allows or denies them. Unlike tools, egress is denied unless a
+Policy allows it. A Run asking for a host that is not granted fails at
+scheduling with a `PolicyDenied` Event; granted hosts reach the vibeD
+Executor, which sends them to vibeD's egress proxy. `local-docker` cannot
+enforce them, so such a Run fails there. See [Egress](./resources.md#egress).
+
+Shipped in v0.5.0: **token audiences.** Every token the Keeper
+issues names the one service it is for in `aud`, and the Keeper refuses a
+token for another. This is the first part of the stack-wide identity design
+(vibeD ADR-0003); the parts below build on it. Tokens without `aud`, from
+an older Keeper, are still accepted by the Keeper until they expire. The
+token contract other services verify against is on
+[Authentication](./authentication.md).
+
+Shipped in v0.5.0: **on whose behalf.** A Run that acts for a
+person carries `onBehalfOf` and `onBehalfOfIss` in its tokens, taken from
+the signed-in person who creates it or from `Agent.spec.onBehalfOf`, and
+fixed when the Run is created. See
+[On whose behalf](./authentication.md#on-whose-behalf).
+
+Shipped in v0.5.0: **Run-confined mindD tokens.** Each Run's mindD
+token is confined to its own keys and transcript session with mindD's
+`key_prefixes` claim, which makes Runs of one Colony unable to read each
+other's memory. It needs mindD v0.4.0 or later; v0.3.0 ignores the claim.
+
+Shipped in v0.5.0: **Tool credentials.** A Tool's `spec.credential`
+makes the Tool Broker send its server a Run token for the Tool's own
+audience, a Run token for a service the Keeper's configuration allows for
+that server, or a named secret. Cells never hold them. See
+[Tool credentials](./resources.md#tool-credentials).
+
+Shipped in v0.5.0: **operator sign-in with OIDC.** With
+`HIVED_OIDC_ISSUER` set, people sign in with `hived login` through the
+deployment's identity provider, get a Colony from a claim, and are recorded
+by `(iss, sub)` in the Runs they create and the Approvals they decide.
+Operator tokens stay for automation. See
+[People and automation](./authentication.md#people-and-automation-at-the-keeper).
+
+Shipped in v0.5.0, as an option: **SPIFFE workload identity.** The
+Keeper takes an SVID from the SPIFFE Workload API, and calls the tool
+servers, model providers and vibeD that the configuration lists over mTLS
+with it. Cells get none. See
+[SPIFFE workload identity](./authentication.md#spiffe-workload-identity).
+
+Shipped in v0.5.0, as an option: **a central PDP.** Tool and model
+decisions go through one AuthZEN-shaped seam, and a configured PDP can deny
+or hold what the Policies allow, never more; an unreachable PDP denies. See
+[A central PDP](./authentication.md#a-central-pdp).
+
+Shipped in v0.5.0: **the vibeD Executor without an API key.** With
+`HIVED_VIBED_AUTH=keeper` it presents the Keeper's own tokens to vibeD. See
+[Keeper tokens at vibeD](./authentication.md#keeper-tokens-at-vibed).
+
+Shipped in v0.5.0: **Run tokens for routeD.** With
+`HIVED_MODEL_AUTH=routed` the Model Gateway authenticates each model call to
+routeD as its Run. See [Run tokens at routeD](./authentication.md#run-tokens-at-routed).
+
+Shipped in v0.5.0: **Cells and a mindD with SPIFFE.** Cells use
+mindD's token-only port and check its SVID. See
+[mindD with SPIFFE](./authentication.md#mindd-with-spiffe).
 
 ## Explicitly out of scope until a later milestone
 
@@ -193,9 +269,9 @@ seems to require one of them should be flagged rather than built.
 | The run inspector UI | |
 | OpenAPI publication | |
 
-## Known limitations in v0.4.0
+## Known limitations in v0.5.0
 
-**Policies cover tools, models, limits and approvals only.** Egress, memory
+**Policies cover tools, models, limits, approvals and egress only.** Memory
 scopes, data classes, a call's arguments and spending in money are not Policy
 rules yet (a Policy caps tokens, not cost). A Run keeps the Policies it was
 first scheduled with; changing a Policy affects only Runs scheduled after.
@@ -206,6 +282,47 @@ approver role, and nothing notifies anyone that a call waits: list them with
 
 **A waiting Run keeps its Cell.** A call held for approval keeps the Run's
 Cell running until the decision, and the Run's time limit keeps counting.
+
+**Egress needs the vibeD Executor.** `local-docker` cannot enforce it, so a
+Run granted any external host fails there. Through vibeD, egress goes over
+its egress proxy, HTTP(S) only.
+
+**The vibeD Executor needs vibeD v0.9.0 or later** and runs only vibeD's
+general lane: `executorHint: fast` fails the Run. vibeD ends a job after its
+`jobs.maxActiveDeadline` (24h by default), so a longer Run loses its Cell and
+resumes from its last checkpoint.
+
+**Runs of one Colony share memory with mindD v0.3.0.** Run-confined mindD
+tokens keep Runs out of each other's memory only with mindD v0.4.0 or later.
+`deploy/compose` still pins mindD v0.3.0.
+
+**Without mindD, a Run keeps no memory.** A Keeper with no `HIVED_MIND_*`
+setting runs Runs without a checkpoint or transcript, so a Cell that replaces
+a lost one starts the Run over, and its tool calls can run again.
+
+**One OIDC issuer per Keeper.** People of one deployment sign in through one
+identity provider.
+
+The limitations of v0.4.0 and v0.3.0 below apply too, except where this page
+says they are fixed in v0.5.0 or v0.4.0.
+
+## Known limitations in v0.4.0
+
+**Policies cover tools, models, limits and approvals only.** Egress, memory
+scopes, data classes, a call's arguments and spending in money are not Policy
+rules yet (a Policy caps tokens, not cost). Egress rules came in v0.5.0.
+A Run keeps the Policies it was first scheduled with; changing a Policy
+affects only Runs scheduled after.
+
+**Any operator of a Colony may decide its Approvals.** There is no separate
+approver role, and nothing notifies anyone that a call waits: list them with
+`hived get approvals`.
+
+**A waiting Run keeps its Cell.** A call held for approval keeps the Run's
+Cell running until the decision, and the Run's time limit keeps counting.
+
+**A Keeper without mindD loses every Cell** in v0.4.x and older: the Drone
+exits before its first step. Fixed in v0.5.0.
 
 The limitations of v0.3.0 below apply too, except where this page says they
 are fixed in v0.4.0.

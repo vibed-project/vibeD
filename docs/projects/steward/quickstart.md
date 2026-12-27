@@ -12,6 +12,20 @@ for step 3, [Claude Code](https://docs.anthropic.com/en/docs/claude-code).
 Any other MCP client works too; see
 [Connect MCP clients](guides/connect-clients.md).
 
+:::tip See it work first
+The [stack demo](https://vibed.run/docs/getting-started/try-the-stack)
+has a chapter for StewarD. A narrow grant, a suggestion from an agent, a revocation, and the ledger
+that records them. You need no MCP client.
+
+```bash
+git clone https://github.com/vibed-project/vibeD.git
+vibeD/demo/demo.sh up steward
+vibeD/demo/demo.sh down    # removes it again
+```
+
+It needs Podman or Docker with Compose, curl and jq.
+:::
+
 ## 1. Start StewarD
 
 ```sh

@@ -108,13 +108,16 @@ and records the read with its purpose.
 (Shortened to two entries.) Entries come in category order (boundary,
 style, preference, expectation, context), then weakest scope first.
 `shadowed` lists entries this one replaced; `tightened` lists weaker
-typed boundaries this stricter one replaced.
+typed boundaries this stricter one replaced. With a
+[policy decision point](../guides/policy-decision-point.md), `withheld`
+lists the categories and scopes it kept back, for example
+`[{"category": "context", "scope": "user"}]`; without one it is absent.
 
 | `access.decision` | When | `entries` |
 |---|---|---|
 | `delivered` | approved key and active grant | the granted entries |
 | `pending` | the key waits for approval; `access.message` names the fingerprint | empty |
-| `denied` | no key, unknown or revoked key, or no active grant; `access.message` says which | empty |
+| `denied` | no key, unknown or revoked key, or no active grant; or a policy decision point denied a boundary or did not answer. `access.message` says which | empty |
 
 The text part renders the same, grouped by category, as shown in the
 [Quickstart](../quickstart.md#5-see-what-the-agent-gets).
@@ -192,9 +195,25 @@ update, so a suggestion never lowers a restricted entry by leaving it out.
 }
 ```
 
+If one of your [approval rules](cli.md#rules) covers the suggestion, it
+is approved at once. The output then says `approved` and names the
+written entry and its version:
+
+```json
+{
+  "proposal_id": "01M9RN34DH664B8K4NWKWJDVFE",
+  "status": "approved",
+  "entry_id": "01M9RH5NVM9NA4FXP5HGW95CZY",
+  "version": 4,
+  "message": "Approved by the user's rule: entry 01M9RH5NVM9NA4FXP5HGW95CZY is now at version 4. The user can still undo it; call resolve again to see the profile."
+}
+```
+
 Refusals are tool errors (`isError: true`) with a reason, for example
 when the agent has no grant, the entry is not visible to it, the draft
-is invalid, or 20 of its suggestions are already waiting. A new
+is invalid, or 20 of its suggestions are already waiting. If StewarD
+itself fails, the agent gets a general error and the details are in
+StewarD's log. A new
 suggestion for the same entry replaces the agent's earlier one.
 
 ## check_outcome

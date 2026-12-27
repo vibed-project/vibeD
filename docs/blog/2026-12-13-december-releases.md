@@ -1,6 +1,6 @@
 ---
 slug: december-releases
-title: "Four Releases, One Stack: vibeD v0.8.0, hiveD v0.4.0, routeD v0.1.8 and StewarD v0.1.0"
+title: "Stacked: vibeD v0.8.0, hiveD v0.4.0, routeD v0.1.8 and StewarD v0.1.0"
 authors: [vibed-team]
 tags: [release]
 draft: false

@@ -110,14 +110,11 @@ server:
 
 The gateway dials the local gRPC listener under the hood, preferring
 `server.grpc.tcp` and falling back to `server.grpc.uds` (a filesystem path is
-rewritten to a `unix://` target). Setting `server.http.addr` with no gRPC
-listener configured is a startup error.
+rewritten to a `unix://` target). With `server.grpc.tls` set, it calls the
+server in process instead, so it needs no certificate of its own.
 
-:::warning The gateway has no TLS
-The internal dial to the gRPC listener uses insecure credentials, so enabling
-`server.grpc.tls` while relying on the loopback gateway will break the
-gateway's own dial. The gateway listener itself also has no TLS option in this
-release. Terminate TLS at an ingress and keep the gateway on loopback or a
-private network. See [Security](../security.md) and
-[TLS and mTLS](../ops/tls.md).
+:::warning Plaintext by default
+The gateway serves plain HTTP unless `server.http.tls` is set. Turn it on, or
+terminate TLS in front, before the gateway is reachable from another host. See
+[TLS and mTLS](../ops/tls.md#the-httpjson-gateway).
 :::

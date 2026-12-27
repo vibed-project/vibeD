@@ -1,21 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1062" role="img" aria-labelledby="mindd-arch-title mindd-arch-desc">
 <title id="mindd-arch-title">mindD architecture</title>
-<desc id="mindd-arch-desc">Clients reach the mindd sidecar over gRPC or its HTTP/JSON gateway: the Go, Python and TypeScript SDKs, mindctl (whose mcp command serves LLM hosts over stdio), hiveD Runs with a token per Run, and the context plane, where mindd-ingest turns documents from a directory or an S3 bucket into artifacts and semantic passages and mindd-context answers Recall with the caller's token. Inside the sidecar every call passes recovery, observability, auth and policy interceptors, then a block service for kv, episodic, lease, graph, semantic or artifact, whose drivers store data in PostgreSQL, a filesystem or an S3-compatible store. Records point at their sources with derived_from. Metrics and traces go to Prometheus and OpenTelemetry. MCP over HTTP is planned, not built.</desc>
+<desc id="mindd-arch-desc">Clients reach the mindd sidecar over gRPC or its HTTP/JSON gateway: the Go, Python and TypeScript SDKs, mindctl (whose mcp command serves LLM hosts over stdio), hiveD Runs with a token per Run, and the context plane, where mindd-ingest turns documents from a directory, an S3 bucket, a git repository or HTTP pushes into artifacts and semantic passages and mindd-context answers Recall with the caller's token. Inside the sidecar every call passes recovery, observability, auth and policy interceptors, then a block service for kv, episodic, lease, graph, semantic or artifact, whose drivers store data in PostgreSQL, a filesystem or an S3-compatible store. Records point at their sources with derived_from. Metrics and traces go to Prometheus and OpenTelemetry. mindd-context also serves its tools over MCP on HTTP.</desc>
 <style>
   text { font-family: var(--ifm-font-family-base, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); }
   .own { fill: var(--ifm-background-surface-color, #ffffff); stroke: var(--stack-mindd, #3f74e0); stroke-width: 2; }
   .hived { fill: var(--ifm-color-emphasis-100, #f5f6f7); stroke: var(--stack-hived, #a8790a); stroke-width: 2; }
   .dim { fill: var(--ifm-color-emphasis-100, #f5f6f7); stroke: var(--ifm-color-emphasis-300, #dadde1); stroke-width: 1.5; }
   .boundary { fill: var(--stack-mindd-wash, rgba(63, 116, 224, 0.06)); stroke: var(--stack-mindd, #3f74e0); stroke-width: 2; }
-  .planned { fill: none; stroke: var(--stack-mindd, #3f74e0); stroke-width: 1.8; stroke-dasharray: 7 5; }
   .title { font-size: 17px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
   .accent { font-size: 17px; font-weight: 700; fill: var(--stack-mindd, #3f74e0); }
   .sub { font-size: 14px; font-weight: 700; fill: var(--ifm-font-color-base, #1c1e21); }
   .line { font-size: 12.5px; fill: var(--ifm-color-emphasis-800, #444950); }
   .caption { font-size: 12px; font-style: italic; fill: var(--ifm-color-emphasis-700, #606770); }
   .edge { fill: none; stroke: var(--ifm-color-emphasis-700, #606770); stroke-width: 1.8; }
-  .dashed { stroke-dasharray: 7 5; }
   .head { fill: var(--ifm-color-emphasis-700, #606770); stroke: none; }
   .elabel { font-size: 11.5px; font-weight: 600; fill: var(--ifm-color-emphasis-800, #444950); paint-order: stroke; stroke: var(--ifm-background-color, #ffffff); stroke-width: 4px; stroke-linejoin: round; }
   .legend { font-size: 12px; fill: var(--ifm-color-emphasis-800, #444950); }
@@ -56,7 +54,7 @@
 <text class="line" x="404" y="303">Vercel AI SDK</text>
 <rect class="boundary" x="585" y="150" width="395" height="222" rx="14"/>
 <text class="accent" x="600" y="172">Context plane</text>
-<text class="caption" x="722" y="365" text-anchor="middle">on main, not in a release yet</text>
+<text class="caption" x="722" y="365" text-anchor="middle">preview, since v0.4.0</text>
 <rect class="own" x="600" y="185" width="175" height="165" rx="10"/>
 <text class="title" x="614" y="213">mindd-context</text>
 <text class="line" x="614" y="235">Recall: gRPC, HTTP/JSON</text>
@@ -64,16 +62,16 @@
 <text class="line" x="614" y="269">episodic, kv</text>
 <text class="line" x="614" y="286">fused by rank (RRF),</text>
 <text class="line" x="614" y="303">packed to a budget</text>
-<rect class="planned" x="610" y="314" width="155" height="26" rx="8"/>
-<text class="line" x="687.5" y="331" text-anchor="middle">MCP over HTTP: planned</text>
+<text class="line" x="614" y="320">MCP over HTTP (/mcp)</text>
 <rect class="own" x="790" y="185" width="175" height="165" rx="10"/>
 <text class="title" x="804" y="213">mindd-ingest</text>
-<text class="line" x="804" y="235">connectors: fs, s3</text>
-<text class="line" x="804" y="252">text, Markdown, HTML,</text>
-<text class="line" x="804" y="269">PDF, DOCX, PPTX</text>
-<text class="line" x="804" y="286">→ artifact + passages</text>
-<text class="line" x="804" y="303">(+ graph), derived_from</text>
-<text class="line" x="804" y="320">state: kv, lease, audit</text>
+<text class="line" x="804" y="235">connectors: fs, s3,</text>
+<text class="line" x="804" y="252">git, push</text>
+<text class="line" x="804" y="269">text, Markdown, HTML,</text>
+<text class="line" x="804" y="286">PDF, DOCX, PPTX</text>
+<text class="line" x="804" y="303">→ artifact + passages</text>
+<text class="line" x="804" y="320">(+ graph), derived_from</text>
+<text class="line" x="804" y="337">state: kv, lease, audit</text>
 <rect class="boundary" x="20" y="442" width="795" height="434" rx="14"/>
 <rect class="own" x="40" y="462" width="140" height="54" rx="10"/>
 <text class="sub" x="54" y="484">HTTP gateway</text>
@@ -217,7 +215,5 @@
 <text class="elabel" x="650" y="890" text-anchor="start">embed</text>
 <text class="caption" x="40" y="1004">Every block also has an in-process memory driver for tests and dev. The narrow driver interface leaves room for Redis, Qdrant or a graph engine; none exist yet.</text>
 <path class="edge solid" d="M40,1038 L80,1038"/>
-<text class="legend" x="88" y="1042">works on main (the context plane is not released yet)</text>
-<path class="edge dashed" d="M440,1038 L480,1038"/>
-<text class="legend" x="488" y="1042">planned, not built yet</text>
+<text class="legend" x="88" y="1042">works in v0.4.0 (the context plane is a preview)</text>
 </svg>

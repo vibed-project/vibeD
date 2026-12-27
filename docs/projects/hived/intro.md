@@ -58,8 +58,8 @@ not synonyms.
 
 ## Status today
 
-**v0.4.0 is released.** It is the fourth tagged release. It completes M1 and
-the Policy half of M2, and it is pre-alpha. Be clear about what that means.
+**v0.5.0 is released.** It is the fifth tagged release. It completes M1 and
+carries the rest of M2's scope, and it is pre-alpha. Be clear about what that means.
 
 What works:
 
@@ -73,7 +73,7 @@ What works:
   colony-scoped requests must name a colony, writes check that the Colony and
   any referenced Agent or Run exist, and names must be DNS-1123 subdomains.
 - With an [executor configured](./quickstart.md#running-cells), a Scheduler
-  that creates Cells with `local-docker` and tracks their Runs, mindD tokens
+  that creates Cells with `local-docker` or, since v0.5.0, as vibeD jobs, and tracks their Runs, mindD tokens
   for them, the Model Gateway and the Tool Broker.
 - The Drone, `hived-drone`, which runs the agent loop inside a Cell and
   resumes a Run from its last checkpoint in a new Cell. With the compose
@@ -81,10 +81,16 @@ What works:
 - Child Runs: the Tool Broker serves `spawn_run`, `wait_run` and `AGENT`
   Tools.
 - The `hived` CLI: `apply`, `get`, `watch`, `events`, `run`, `logs` (with
-  `--follow`, across every attempt's Cell) and `version`.
+  `--follow`, across every attempt's Cell), `approve`, `version` and, since
+  v0.5.0, `login` and `logout`.
 - Policies, enforced in the Keeper: which tools and models a Run may use, its
-  limits, and approval gates that hold risky tool calls until `hived approve`
-  lets them through.
+  limits, approval gates that hold risky tool calls until `hived approve`
+  lets them through, and, since v0.5.0, which external hosts its Cells may
+  reach.
+- Since v0.5.0, hiveD's part of the stack's identity design: one audience per
+  token, `onBehalfOf`, Run-confined mindD tokens, per-Tool credentials and
+  sign-in with OIDC (`hived login`), and, as options, SPIFFE and a central
+  PDP. See [Authentication](./authentication.md).
 - `examples/hello-agent`, the smallest complete Agent, and the acceptance
   test, which kills Cells mid-run and checks that the Run resumes, and checks
   Policies and approvals end to end.
@@ -93,11 +99,11 @@ What works:
 
 What does not work yet:
 
-- Policies say nothing about egress, memory, a call's arguments or cost, and
-  any operator of a Colony may decide its Approvals. In v0.3.x Policies were
+- Policies say nothing about memory, a call's arguments or cost, and any
+  operator of a Colony may decide its Approvals. In v0.3.x Policies were
   stored but not enforced.
-- Cells run only with `local-docker`. The vibeD Executor is M2 and needs a
-  feature vibeD does not have yet.
+- The vibeD Executor needs vibeD v0.9.0 or later. With `local-docker` a Cell
+  gets no egress, so a Run whose AgentVersion asks for hosts fails there.
 - v0.1.0 had no authentication and `List` returned every Colony's resources
   when no colony was given. Do not expose a v0.1.0 Keeper to untrusted
   callers.

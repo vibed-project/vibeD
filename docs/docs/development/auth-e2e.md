@@ -7,7 +7,7 @@ title: Identity end-to-end test
 
 `testbed/auth-e2e/` checks [ADR-0003](../adr/ADR-0003-identity-across-the-stack.md) across the whole stack: vibeD, hiveD, routeD, mindD and StewarD together, with a real OIDC provider, a central PDP and SPIRE. Each project tests its own side; this suite checks that the sides fit, and that a token or identity meant for one service is refused by every other.
 
-It runs the projects' `main` images, because the work is not in a release yet. mindD and StewarD don't publish images from `main`, so it builds those two from a pinned commit the first time.
+It runs the released images: vibeD 0.9.0, hiveD v0.5.0, routeD v0.1.9, mindD v0.4.0 and StewarD 0.3.0. Set the image variables at the top of `auth.sh` to test other builds.
 
 ```bash
 testbed/auth-e2e/auth.sh all            # up, every stage, down
@@ -20,7 +20,7 @@ testbed/auth-e2e/auth.sh down           # remove everything it started
 
 ## What you need
 
-Podman or Docker with compose, kind, kubectl, helm, jq and curl. On rootless Podman, kind needs `systemd-run` (the script uses it). The first run pulls about 3 GB of images and builds mindD and StewarD (from pinned commits on `main`, into `~/.cache/vibed-auth-e2e`); later runs reuse them.
+Podman or Docker with compose, kind, kubectl, helm, jq and curl. On rootless Podman, kind needs `systemd-run` (the script uses it). The first run pulls about 3 GB of images; later runs reuse them.
 
 ## What it checks
 
@@ -49,5 +49,5 @@ Every `✓` is a check that can fail, and the run ends non-zero if any does.
 
 - The OIDC provider and the PDP are test doubles. They implement only what the projects use: authorization code with PKCE, password and device grants, and AuthZEN evaluations.
 - vibeD with SPIFFE is not covered. In kind it would need the SPIFFE CSI driver, and vibeD's own tests cover it.
-- routeD reaches the PDP over plain HTTP here: on `main` it trusts only the public roots built into it ([routeD#89](https://github.com/vibed-project/routeD/issues/89)). The other services use HTTPS with the test CA.
+- routeD reaches the PDP over plain HTTP here. Since v0.1.9 it can trust a private CA with `--ca-file`, but the suite does not use that yet. The other services use HTTPS with the test CA.
 - Credentials are for testing only. The Keeper holds your container engine's socket.

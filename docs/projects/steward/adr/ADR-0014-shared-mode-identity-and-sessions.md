@@ -65,7 +65,8 @@ its user and cannot approve itself or widen its grant. A stolen key
 reads what its grant allows until the user revokes it, as in local mode.
 Org admins cannot read users' data (ADR-0013). The operator of the
 deployment (database and IdP access) is trusted; encryption at rest is
-not part of M4.
+not part of M4 (decided later, in
+[ADR-0020](ADR-0020-encryption-at-rest.md)).
 
 ## Options considered
 - *Keep the admin token in shared mode.* One shared secret for every

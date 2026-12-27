@@ -20,10 +20,10 @@ import Architecture from './img/architecture.svg';
 An operator drives the Keeper with the `hived` CLI and an operator token:
 `apply` and `run` write resources through the API server, and `watch`,
 `events` and `logs --follow` stream back. When a Run is created and an
-[executor is configured](./quickstart.md#running-cells), the Scheduler asks the Executor for a Cell. Today that is `local-docker`, a
-container on Docker or Podman; a vibeD Executor is designed in ADR-0003 and
-not built, because it needs features vibeD does not have yet, which is why
-that edge is dashed. The Executor puts a short-lived
+[executor is configured](./quickstart.md#running-cells), the Scheduler asks the Executor for a Cell. That is
+`local-docker`, a container on Docker or Podman, or, since v0.5.0, `vibed`,
+which runs the Cell as a vibeD job, in a Kata microVM where vibeD has one; it
+needs vibeD v0.9.0 or later. The Executor puts a short-lived
 bootstrap token into the Cell. The Drone trades it at `DroneService` for the
 Run's manifest, its run token and a scoped mindD token, then runs the agent
 loop: model calls go to the Model Gateway, tool calls to the Tool Broker, and
@@ -36,10 +36,12 @@ usage in Postgres.
 Dotted edges are not wired in hiveD but work over standard APIs: the Model
 Gateway's provider can be any OpenAI-compatible endpoint, so routeD can sit in
 front of an LLM gateway, and StewarD accepts hiveD run tokens for agents a
-user has bound to their profile, though nothing in a Cell sends one to it yet.
-Policy and approvals (ADR-0009) are enforced in the Keeper since v0.4.0.
+user has bound to their profile, though nothing in a Cell sends one to it.
+Since v0.5.0 the Tool Broker can send it one as a
+[Tool credential](./resources.md#tool-credentials). Policy and approvals
+(ADR-0009) are enforced in the Keeper since v0.4.0.
 
-The diagram shows `main`. v0.1.0 implemented only the API server and the
+The diagram shows v0.5.0. v0.1.0 implemented only the API server and the
 Postgres-backed resource store, and accepted any token. The Drone and Tool
 Broker wire contracts are defined in `proto/hived/v1alpha1` so that building them does not require a
 breaking API change. The Model Gateway has no proto contract: it is plain
@@ -49,7 +51,9 @@ v0.2.0 adds the `Executor` interface, the `local-docker` Executor, a
 Scheduler, `DroneService`, the [Model Gateway](#model-gateway) and the
 [Tool Broker](#tool-broker).
 v0.3.0 adds the [Drone](#the-drone), so an agent runs end to end. See
-[How a Run is scheduled](#how-a-run-is-scheduled).
+[How a Run is scheduled](#how-a-run-is-scheduled). v0.4.0 adds Policies and
+approval gates, and v0.5.0 the vibeD Executor, egress granted by Policy and
+the [token contract](./authentication.md).
 
 ## The Keeper / Drone split
 
@@ -254,6 +258,10 @@ calls with no answer and repeats them with the same ids; the Broker answers a
 call it already ran from its record. A Cell that was replaced but is still
 running cannot overwrite the checkpoint, and stops.
 
+A Keeper without mindD sends a manifest with no memory. The Drone then keeps
+nothing: the Run runs to its end, but a replacement Cell starts it again from
+the beginning, asks the model afresh and may run its tools a second time.
+
 The Drone repeats a `wait_run` call while the child is not done, so the model
 does not spend steps on polling. It retries every Keeper call while the Keeper
 is away. On cancel, or when it finds it has been replaced, it exits without
@@ -392,18 +400,22 @@ system in three directories.
   variables the Drone bootstraps from, success reported by the Drone and not
   by the exit code, logs kept until the Cell is destroyed, and
   deny-by-default egress enforced by the Executor and never by the Drone. It
-  also lists what hiveD needs from vibeD before a vibeD Executor can be
-  built, such as a run-to-completion workload that reports its exit, deploys
-  from an image, and takes secrets by reference. vibeD v0.7.0 has none of
-  these yet.
+  also lists what hiveD needs from vibeD (V1 to V12), such as a
+  run-to-completion workload that reports its exit, deploys from an image,
+  and takes secrets by reference. vibeD's jobs, since vibeD v0.9.0,
+  have all of them, and hiveD's vibeD Executor (since v0.5.0) uses them: one job
+  per attempt, the bootstrap token as a job secret, and egress only to the
+  Keeper's and mindD's Services and to the external hosts a Policy grants.
 - **mindD** holds durable memory: `kv` for working state and checkpoints,
   `episodic` for the transcript and tool-call log, `semantic` for retrieval,
   `artifact` for large outputs, `lease` for coordination between sibling Runs.
-  ADR-0004 records the mapping and one honest gap: mindD scopes capability
-  tokens by a flat tenant string plus admin-predeclared namespace globs, not
-  by a per-run path, so under the interim mapping a leaked Run token can reach
-  sibling Runs' memory within the same colony. The `run/<runID>/` key prefix
-  is a naming convention, not a security boundary, until that changes.
+  ADR-0004 records the mapping. mindD scopes tokens by tenant (the Colony)
+  and predeclared namespaces; since v0.5.0, the Keeper also confines each
+  Run's token to its own `run/<uid>/` keys and transcript session with
+  mindD's `key_prefixes` claim. A mindD that enforces it, mindD v0.4.0 or
+  later, keeps sibling Runs out of each other's memory. Against mindD v0.3.0
+  the prefix is only a naming convention, and a leaked Run token can reach
+  sibling Runs' memory within the same Colony.
 
 Two more projects of the stack fit around hiveD without code in this
 repository:
@@ -440,7 +452,7 @@ internal/store/        Postgres resource store: apply/get/list/watch, migrations
 internal/api/          Keeper API handlers (connect-go), one file per kind
 internal/identity/     PASETO issuance and verification
 internal/scheduler/    drives Runs: Cells, attempts, cancel, timeouts
-internal/executor/     Executor interface, contract tests, fake and local-docker
+internal/executor/     Executor interface, contract tests, fake, local-docker and vibed
 internal/runs/         Run status reads and version-conditional writes
 internal/events/       the Events the Keeper appends
 internal/gateway/      Model Gateway: request checks, budget, providers

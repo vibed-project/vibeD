@@ -10,13 +10,18 @@ Every request to mindD carries a signed bearer token in the gRPC metadata key
 **who** is allowed to do **what**:
 
 - `tenant`, the top-level isolation boundary. Required.
-- `agent`, an informational id, useful in audit.
+- `agent`, an informational id: the workload that calls.
+- `sub`, optional: the principal the agent acts for, such as an end user
+  (`user:alice`) or a run (`run:42`). It is the agent when the token has none.
+  mindD reports it through `WhoAmI` and grants nothing by it.
 - `namespaces`, a list of glob patterns (for example `kv/scratchpad`,
   `kv/tool-*`).
 - `ops`, a list of permitted operations (`kv.put`, `episodic.append`, `*`).
 - `key_prefixes`, optional: confines the token to keys under given prefixes
   inside its namespaces (see [Key-prefix scope](#key-prefix-scope)).
 - `exp`, the expiration.
+- `nbf`, optional: the token is refused before this time. PASETO tokens get one
+  minute of allowance for clock skew, JWTs none.
 
 Two signature formats are supported: **PASETO v4.public** (the default) and
 **JWT** (HS256 or RS256). Both are pluggable behind a `TokenVerifier`
@@ -39,7 +44,10 @@ mindctl token issue \
 | `--tenant` | none, **required** | tenant the token acts as |
 | `--ns` | none, **required** | comma-separated namespace glob patterns |
 | `--agent` | empty | informational agent id |
+| `--subject` | the agent | the principal the agent acts for, for example `user:alice` |
 | `--ops` | `kv.get,kv.put,kv.delete,kv.scan` | comma-separated ops |
+| `--issuer` | the built-in issuer | issuer name, when signing with the key of one configured in [`auth.issuers`](#token-issuers) |
+| `--audience` | none | the `aud` claim: the service the token is for. See [Audience](#audience) |
 | `--ttl` | `1h` | token lifetime |
 | `--format` | `paseto` | `paseto` or `jwt` |
 | `--secret-key-hex` | `$MINDD_PASETO_SECRET_HEX` | PASETO signing key |
@@ -66,6 +74,76 @@ A bare verb such as `get` matches that verb in every block that has it,
 including blocks added later. Mint fully-qualified ops (`kv.get`) or block
 wildcards (`kv.*`) instead, and see [strict op matching](#strict-op-matching).
 :::
+
+## Token issuers
+
+The keys under `auth.paseto` or `auth.jwt` belong to the built-in issuer, whose
+tokens carry `iss: mindd` and may claim any tenant. Another system, such as an
+orchestrator or an identity provider, can mint tokens with its own key once it
+is listed:
+
+```yaml
+auth:
+  paseto: { public_key_hex: "<your key>" }
+  issuers:
+    - name: hived-keeper
+      paseto: { public_key_hexes: ["<keeper public key>"] }
+      tenants: ["colony-*"]
+      max_ttl: 1h
+```
+
+A token signed with that key is accepted only if:
+
+- its `iss` is the issuer's `name`. A key speaks for the issuer it is listed
+  under and no other, so two issuers cannot share one;
+- its `tenant` matches `tenants`: exact names, a prefix with a trailing `*`, or
+  `*` for any;
+- its lifetime, `exp` minus `iat`, is at most `max_ttl`. Both claims are
+  required.
+
+Anything else is `Unauthenticated`. An issuer may use PASETO or JWT whatever
+`auth.verifier` says. The limits cover tenant and lifetime only: within its
+tenants, an issuer can grant every namespace and op. Set `tenants` narrowly, and
+turn on [tenant isolation](./tenant-isolation.md) if issuers must not reach
+each other's data.
+
+Issuers reload on SIGHUP, so removing one ends its tokens at once. For tests,
+`mindctl token issue --issuer hived-keeper --secret-key-hex <its key>` mints
+as that issuer.
+
+### Audience
+
+An issuer that mints tokens for several services, such as hiveD's Keeper, puts
+the service each token is for in its `aud` claim. Set `audience` and mindD
+refuses a token minted for anything else, so a token a tool server received
+cannot be replayed against mindD:
+
+```yaml
+auth:
+  audience: mindd            # the built-in issuer's tokens
+  issuers:
+    - name: hived-keeper
+      audience: mindd        # this issuer's tokens
+      # ...
+```
+
+A token must then carry `aud` equal to the value, or a list that holds it;
+without `aud`, or for another audience, it is `Unauthenticated`. Unset, which
+is the default, `aud` is not looked at and every token works as before. Each
+issuer has its own setting; `auth.audience` covers only the built-in one. It
+reloads on SIGHUP. Turn it on once every issuer you trust sets `aud`.
+
+## What a token allows
+
+`Admin/WhoAmI` returns the verified claims of the token it is called with, and
+the token restrictions the server enforces. Any valid token may call it; it
+needs no op.
+
+```bash
+mindctl whoami
+```
+
+See [Admin](../blocks/admin.md#whoami).
 
 ## Strict op matching
 
@@ -116,6 +194,7 @@ What counts as the key, and what a confined token gets:
 | `lease` | the lease key | `Acquire`, `Renew`, `Release`, `Inspect` outside: `PermissionDenied` | `List` returns the leases under the prefixes only |
 | `artifact` | the artifact id | `Put`, `Get`, `Stat`, `Delete` outside: `PermissionDenied` | `List` returns the artifacts under the prefixes only, in id order |
 | `episodic` | the event's `session_id` | `Append` to a session outside, or with no session: `PermissionDenied`; `supersedes` only tombstones events of permitted sessions | `Range` returns events of permitted sessions only, and `limit` counts only those; `Range` naming a `session_id` outside is `PermissionDenied`; `Tail` passes permitted sessions only |
+| `graph` | node ids and edge ids; an edge is in scope only when its id **and both endpoints** are | `UpsertNodes`, `UpsertEdges` (id, `from`, `to`), `GetNode`, `DeleteNode`, `DeleteEdge` outside: `PermissionDenied`. `DeleteEdge` leaves an edge to an outside node alone (`existed: false`); `DeleteNode` is refused, even with `cascade`, while the node has an edge that is out of scope | `Neighbors` and `Traverse` (starting node must be in scope) neither return nor walk through anything out of scope, and their limits count only what is returned; `ListDerived` likewise |
 | `semantic` | the record id | `Upsert` of an id outside, of a record without an id, or superseding an id outside; `Get`, `MultiGet`, `Delete` outside: `PermissionDenied` | `Search` (every mode), `Scan` and `ListDerived` see only records under the prefixes; `top_k` and `limit` are filled from those |
 
 A listing that covers nothing the token may see is empty, not an error.
@@ -128,13 +207,6 @@ retention with a token the claim does not confine there.
 An `Append` whose `dedup_key` is already taken by an event of another session
 is refused, and the stored event is not returned.
 
-:::warning Not yet in graph
-The graph block does not enforce key prefixes yet. A token confined in a graph
-namespace is refused there with `PermissionDenied`, rather than reaching every
-node. Use `--key-prefix-for` to leave graph namespaces unconfined until it
-does.
-:::
-
 ## Ops that need a qualified grant
 
 A verb-only grant never matches the ops below, so a token minted with
@@ -145,7 +217,7 @@ block wildcard or `*`.
 |---|---|
 | `semantic.get` | `Semantic/Get` and `MultiGet`: reading records by id |
 | `semantic.scan` | `Semantic/Scan`: enumerating a namespace |
-| `admin.inspect` | the `Admin` service: introspection of every namespace (up to v0.3.0 a bare `inspect` reached it) |
+| `admin.inspect` | `Admin/ListNamespaces`: introspection of every namespace (up to v0.3.0 a bare `inspect` reached it) |
 
 Ops added in later releases follow the same rule.
 
@@ -163,6 +235,7 @@ Ops added in later releases follow the same rule.
 
 `ListDerived` uses an existing op in each block: `semantic.search` for
 `Semantic/ListDerived` and `graph.query` for `Graph/ListDerived`.
+`Admin/WhoAmI` needs no op.
 
 ## Authority chain
 
@@ -178,7 +251,7 @@ Failures map to gRPC codes:
 |---|---|
 | Header missing | `Unauthenticated` |
 | Bad signature, malformed token | `Unauthenticated` |
-| Token expired | `Unauthenticated` |
+| Token expired, or before its `nbf` | `Unauthenticated` |
 | Namespace not covered by scope | `PermissionDenied` |
 | Op not in scope | `PermissionDenied` |
 

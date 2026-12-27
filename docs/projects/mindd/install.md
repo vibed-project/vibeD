@@ -5,7 +5,7 @@ sidebar_position: 2
 
 # Install
 
-v0.3.0 is tagged. There are four ways to get `mindd` (the server) and
+v0.4.0 is tagged. There are four ways to get `mindd` (the server) and
 `mindctl` (the CLI), in rough order of how quickly they get you running.
 
 :::warning Before you deploy anything
@@ -20,23 +20,22 @@ private half is published in this repository. Generate your own with
 Multi-arch (`linux/amd64`, `linux/arm64`), published to GHCR on every tag:
 
 ```bash
-docker pull ghcr.io/vibed-project/mindd:v0.3.0
+docker pull ghcr.io/vibed-project/mindd:v0.4.0
 # or the moving tag
 docker pull ghcr.io/vibed-project/mindd:latest
 ```
 
 The image is distroless `nonroot` (UID/GID 65532, no shell, no package
-manager). It ships `mindd` and `mindctl` (and, from the next release,
-`mindd-ingest` and `mindd-context`; see [Ingest](./ops/ingest.md) and
-[Context](./ops/context.md)), expects a config mounted at
-`/etc/mindd/config.yaml`, and exposes 7777 (gRPC), 8080 (HTTP gateway) and
-9090 (metrics):
+manager). It ships `mindd`, `mindctl`, `mindd-ingest` and `mindd-context`
+(see [Ingest](./ops/ingest.md) and [Context](./ops/context.md)), expects a
+config mounted at `/etc/mindd/config.yaml`, and exposes 7777 (gRPC), 8080
+(HTTP gateway) and 9090 (metrics):
 
 ```bash
 docker run --rm \
   -p 7777:7777 -p 8080:8080 -p 9090:9090 \
   -v "$(pwd)/configs/example.yaml:/etc/mindd/config.yaml:ro" \
-  ghcr.io/vibed-project/mindd:v0.3.0
+  ghcr.io/vibed-project/mindd:v0.4.0
 ```
 
 See [Docker image](./deploy/docker.md) for the full layout and build args.
@@ -47,12 +46,12 @@ Each tag attaches cross-platform archives plus `checksums.txt` to the
 [GitHub Release](https://github.com/vibed-project/mindD/releases). Every
 archive contains **both** `mindd` and `mindctl`, because `mindctl` mints the
 tokens the `mindd` it ships with will accept, so the two should never be
-version-skewed. From the next release the archives also hold `mindd-ingest`,
-the [ingest](./ops/ingest.md) worker, and `mindd-context`, the
+version-skewed. Since v0.4.0 the archives also hold `mindd-ingest`, the
+[ingest](./ops/ingest.md) worker, and `mindd-context`, the
 [context](./ops/context.md) service, for the same reason. Platforms: linux, darwin and windows on amd64 and arm64.
 
 ```bash
-VERSION=0.3.0
+VERSION=0.4.0
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')     # linux | darwin
 ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 
@@ -69,7 +68,7 @@ The archives also carry `LICENSE`, `NOTICE`, `README.md`, `CHANGELOG.md` and
 
 ## Verify signatures
 
-Releases after v0.3.0 are signed with [Sigstore](https://www.sigstore.dev/)
+Releases since v0.4.0 are signed with [Sigstore](https://www.sigstore.dev/)
 cosign, keyless: the signing certificate is issued to this repository's
 release workflow at the release tag, and every signature is recorded in the
 public Rekor transparency log. There is no key to download. You need
@@ -101,19 +100,19 @@ workflow from that tag; it does not prove the tag's code is free of bugs.
 
 ## `go install`
 
-Needs Go 1.26 or newer for v0.3.0 (Go 1.27 for later releases). This builds from source at the tag, so there is no
+Needs Go 1.27 or newer. This builds from source at the tag, so there is no
 checksum step and no container runtime involved:
 
 ```bash
-go install github.com/vibed-project/mindD/cmd/mindd@v0.3.0
-go install github.com/vibed-project/mindD/cmd/mindctl@v0.3.0
+go install github.com/vibed-project/mindD/cmd/mindd@v0.4.0
+go install github.com/vibed-project/mindD/cmd/mindctl@v0.4.0
 ```
 
 Note the capital `D` in the module path. Binaries land in
 `$(go env GOPATH)/bin`.
 
 `go install` applies no linker flags, so the version is recovered from the
-module's build info instead: `mindd --version` reports `v0.3.0` rather than
+module's build info instead: `mindd --version` reports `v0.4.0` rather than
 `dev`.
 
 ## Build from source
@@ -125,8 +124,7 @@ make build            # produces bin/mindd, bin/mindctl, bin/mindd-ingest and bi
 ```
 
 `bin/mindd-ingest` is the [ingest](./ops/ingest.md) worker and
-`bin/mindd-context` the [context](./ops/context.md) service. Both are on `main`
-but not yet in a release.
+`bin/mindd-context` the [context](./ops/context.md) service.
 
 `make build` stamps the version, commit and build date from git. You only need
 [buf](https://buf.build/docs/installation) if you intend to regenerate the
@@ -160,8 +158,8 @@ yet, so neither package is on PyPI or npm; install them from `sdk/python` and
 ## Verify the install
 
 ```bash
-mindd --version      # mindd v0.3.0 (<commit>, <date>)
-mindctl version      # mindctl v0.3.0 (<commit>, <date>)
+mindd --version      # mindd v0.4.0 (<commit>, <date>)
+mindctl version      # mindctl v0.4.0 (<commit>, <date>)
 ```
 
 `mindd` takes a single required flag, `--config`. There is no default config

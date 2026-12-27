@@ -1,6 +1,6 @@
 ---
 slug: identity-releases
-title: "Five Releases, One Identity: vibeD v0.9.0, hiveD v0.5.0, mindD v0.4.0, routeD v0.1.9 and StewarD 0.3.0"
+title: "One Identity: vibeD v0.9.0, hiveD v0.5.0, mindD v0.4.0, routeD v0.1.9 and StewarD 0.3.0"
 authors: [vibed-team]
 tags: [release]
 draft: false

@@ -9,10 +9,10 @@ sidebar_position: 6
 It handles transport and credentials, and hands you the generated clients, so
 every RPC and field is available.
 
-No release includes it yet, so get it from `main`:
+It is part of the mindD module, so pin the release of the server you run:
 
 ```bash
-go get github.com/vibed-project/mindD/pkg/client@main
+go get github.com/vibed-project/mindD/pkg/client@v0.4.0
 ```
 
 ## Connect

@@ -46,3 +46,7 @@ implementation details do not get an ADR.
 | [0025](0025-feedback-journal-rotation.md) | Feedback journal rotation | Accepted |
 | [0026](0026-certificate-reload-without-restart.md) | Certificate reload without restart | Accepted |
 | [0027](0027-detector-models.md) | Dedicated PII and injection detector models | Accepted |
+| [0028](0028-run-token-authentication.md) | Run-token authentication on the forwarding path | Accepted |
+| [0030](0030-pdp-narrowing.md) | A central PDP may narrow model tiers per caller | Accepted |
+| [0029](0029-spiffe-workload-identity.md) | SPIFFE workload identity | Accepted |
+| [0031](0031-private-ca-for-outbound-clients.md) | A private CA for the key-set and PDP clients | Accepted |

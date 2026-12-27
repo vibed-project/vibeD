@@ -31,6 +31,27 @@ Both endpoints run the pluggable `Authenticator` before reading the body
 (ADR-0020). The default allows every caller; a denial returns `401` or `403`
 with the OpenAI error envelope.
 
+## Run tokens on the forwarding path
+
+Everything the inline ingress forwards (`/v1/chat/completions` and every other
+`/v1` path) can require a hiveD Run token, off by default. With a key source
+configured (see [Operations](./operations.md#run-tokens-on-the-forwarding-path))
+a request needs `Authorization: Bearer <run token>` with audience `routed`;
+anything else is refused with `401` and the OpenAI error envelope
+(`error.code: "unauthorized"`) before the body is read. `/v1/decide`,
+`/v1/feedback` and the health endpoints are not affected (ADR-0020). The
+decision records the caller in `caller` (ADR-0028).
+
+## SPIFFE callers
+
+With SPIFFE configured (see [Operations](./operations.md#spiffe-workload-identity))
+the router serves TLS. `/v1/decide` and `/v1/feedback` need an allowed SPIFFE
+identity: a client certificate (X.509-SVID), or `Authorization: Bearer
+<JWT-SVID>` with audience `routed`. Without one the answer is `401`, for an ID
+not on the allowlist `403`, both with the OpenAI error envelope. The forwarded
+model API needs the client certificate. The decision names the caller in
+`spiffeId` (ADR-0029).
+
 ## Request body limit
 
 `POST /v1/decide` and the inline proxy routes accept request bodies up to
@@ -92,6 +113,10 @@ document is on the span), `X-Routed-Estimated-Cost`.
 | `degraded` | []string | Classifiers that failed or timed out (`risk:missing` when no risk score was available but required) |
 | `notes` | []string | Ignored hints and headers (for example a downgrade attempt or a non-overridable policy override) |
 | `dryRun` | bool | `true` when `X-Routed-Dry-Run` was set (omitted when false) |
+| `pdp` | object | `{result, denied?, reason?, cached?}`: what the central PDP said (`allow`, `narrowed`, `deny` or `error`); present only when a PDP is configured and was asked. Denied tiers carry `eliminatedBy: "pdp.denied"` (ADR-0030) |
+| `caller` | object | `{hive, colony, run, attempt, agent?}` of the verified hiveD Run token; present only when run-token authentication is on and the request carried one (ADR-0028) |
+
+| `spiffeId` | string | The caller's SPIFFE ID from its verified X.509-SVID or JWT-SVID; present only when SPIFFE is configured (ADR-0029) |
 
 Every `eliminatedBy` value comes from a closed set: `hardConstraints.denyIfRiskScoreAbove`,
 `dataClass.allowedDataClasses`, `dataClass.requireJurisdiction`, `dataClass.forbidCloudActExposed`,

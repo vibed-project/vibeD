@@ -25,7 +25,7 @@ carries the Keeper's view of the Run):
 
 | type | when | payload |
 |---|---|---|
-| `RunScheduled` | PENDING → SCHEDULING; AgentVersion resolved, policy passed | `agent_version`, `executor` |
+| `RunScheduled` | PENDING → SCHEDULING; AgentVersion resolved, policy passed | `agent_version`, `executor`; `on_behalf_of` and `on_behalf_of_iss` when the Run acts for a person |
 | `CellProvisioned` | Executor returned a Cell handle | `cell_ref`, `attempt` |
 | `CellLost` | Cell exited or vanished without `Finish`, or heartbeats stopped | `cell_ref`, `attempt`, `reason` |
 | `RunTimedOut` | limits.timeout elapsed | `attempt`, `step` |
@@ -33,7 +33,7 @@ carries the Keeper's view of the Run):
 | `ToolCalled` | a Tool Broker call returned, was repeated, or was denied (ADR-0007) | `attempt`, `step`, `call_id`, `tool`, `outcome`, `is_error`, `replayed`, `latency_ms` |
 | `PolicyDenied` | a Policy refused a tool, a model or a limit (ADR-0009) | `attempt`, `what`, `subject`, `policy`, `reason` |
 | `ApprovalRequested` | a Policy holds a tool call for a person (ADR-0009) | `attempt`, `step`, `call_id`, `approval`, `tool`, `risk_class`, `policy`, `deadline` |
-| `ApprovalDecided` | an Approval was approved, denied or expired | `attempt`, `call_id`, `approval`, `decision`, `decided_by`, `reason` |
+| `ApprovalDecided` | an Approval was approved, denied or expired | `attempt`, `call_id`, `approval`, `decision`, `decided_by`, `reason`; `decided_by_iss` for a person |
 
 **Drone-emitted** (authenticated with the Run token; the Keeper's
 interceptor rejects any Event whose `colony`/`run` differ from the token's
@@ -101,8 +101,9 @@ Policy refuses something: the Scheduler for a denied model or a limit over a
 ceiling (the Run then fails) and, once per Run, for each declared tool a
 Policy takes away; the Tool Broker for a call to a denied tool; the Model
 Gateway for a call to a denied model. `what` is `tool`, `model` or `limit`,
-`subject` names what was refused, and `policy` and `reason` say which Policy
-and why. Arguments are not in it. `attempt` is 0 when the Run was refused
+or `egress` (since v0.5.0) when the Scheduler fails a Run for a host no Policy
+grants, `subject` names what was refused, and `policy` and `reason` say which
+Policy and why; `policy` is empty when no Policy allows egress at all. Arguments are not in it. `attempt` is 0 when the Run was refused
 before its first attempt. A Run token may not append it.
 
 ## Update: ApprovalRequested and ApprovalDecided
@@ -110,8 +111,18 @@ before its first attempt. A Run token may not append it.
 With approval gates (ADR-0009), the Tool Broker appends `ApprovalRequested`
 when a Policy holds a tool call, and `ApprovalDecided` is appended when the
 Approval is decided: by an operator through `ApprovalService.Decide`
-(`decided_by` is the operator token's subject), or by the Keeper when the
+(`decided_by` is the operator token's subject, or a signed-in person's OIDC
+subject with `decided_by_iss` their issuer, hiveD#74), or by the Keeper when the
 deadline passes or the Run ends (`decided_by` is `hived-keeper`, `decision` is
 `expired`). The held call's arguments are not in either payload; the
 Approval holds them and is purged with the call record. A Run token may not
 append either type.
+
+## Update: decisions by a central PDP (hiveD#76)
+
+With a central PDP configured (ADR-0009, "Update: the decision seam"), a
+`PolicyDenied` or `ApprovalRequested` it causes has `policy` set to
+`pdp:<name>`. A Policy's name is a DNS-1123 name and cannot contain a colon,
+so a reader tells the two apart without a new field. Allowed decisions are
+logged, not appended: `ToolCalled` already records every call that goes
+ahead.

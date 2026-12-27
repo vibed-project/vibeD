@@ -18,15 +18,11 @@ All three flow through the same gRPC instrumentation
 plus a thin in-process interceptor, so per-method latency, status codes, and
 trace-to-log correlation are automatic.
 
-:::warning No request is attributed to a principal
-The observability interceptor sits **above** auth in the chain
-(`recovery -> observability -> auth -> policy`), so the capability is not yet
-on the context when the span attributes and the access-log line are written.
-Neither carries a tenant, an agent, or a token id in this release.
-
-Practically: you can see *what* was called and *how it failed*, but not *who
-called it*. Correlate at the client, or in front of the sidecar, until this is
-fixed. Tracked as a known limitation; see [Security](../security.md).
+:::note Calls name their caller
+The access log and the spans carry the tenant, agent, subject and token id of
+every call with a verified token. A subject can identify a person
+(`user:alice`), so treat logs and traces as personal data if your tokens name
+people.
 :::
 
 ## Traces
@@ -66,7 +62,10 @@ Span attributes:
 
 - `rpc.method`, `rpc.system.name`, `rpc.response.status_code`, added by
   `otelgrpc`.
-- `mindd.method`, added by the observability interceptor.
+- `mindd.method`, `mindd.block`, `mindd.op` and `mindd.namespace`, added by the
+  observability interceptor.
+- `mindd.tenant`, `mindd.agent`, `mindd.subject`, `mindd.token_id` and
+  `mindd.issuer`, when the token was verified.
 
 ## Metrics
 
@@ -129,11 +128,15 @@ mindd_op_duration_seconds_count{block="semantic",op="semantic.search",op_class="
 Labels: `block`, `op`, `op_class` (`write` or `query`), `namespace`, and
 `code`. Only recognized building-block methods are recorded (health and
 reflection calls are skipped), so cardinality is bounded by
-`blocks x ops x namespaces x codes`. Streaming methods (`kv.scan`,
-`episodic.range`, `episodic.tail`, `artifact.put`, `artifact.get`,
-`artifact.list`) carry an **empty** `namespace`: it is not available at the
-interceptor boundary. That is the same gap that made namespace-scoped policy
-rules miss streaming RPCs on v0.1.0.
+`blocks x ops x namespaces x codes`. A streaming call takes its `namespace` from
+its first message (for `artifact.put`, its `init` part), so it is empty when the
+call is rejected before one arrives. Up to v0.3.0 every streaming method carried an empty
+`namespace`.
+
+`observability.metrics.tenant_label: true` adds a `tenant` label to this metric
+(empty for calls without a verified token). It is off by default because it
+multiplies the number of series by the number of tenants. Agent, subject and
+token id are never labels; find those in the access log.
 
 This makes the write-vs-query cost split queryable directly, for example p99
 query latency for one namespace:
@@ -229,12 +232,19 @@ slog JSON to **stderr**. The observability interceptor emits one access line
 per RPC:
 
 ```json
-{"msg":"rpc","method":"/mindd.kv.v1.KV/Put","code":"OK","latency":803875}
+{"msg":"rpc","method":"/mindd.kv.v1.KV/Put","code":"OK","latency":803875,"tenant":"acme","agent":"support-bot","subject":"user:alice","token_id":"t-17","issuer":"mindd","block":"kv","op":"kv.put","namespace":"scratchpad"}
 ```
 
-Those three fields are the whole line: method, gRPC status code, and latency in
-nanoseconds. As noted at the top of this page, there is no tenant, agent or
-token id. A failed call logs at WARN with the same shape.
+- `method`, the gRPC status `code` and `latency` in nanoseconds are always there.
+- `tenant`, `agent`, `subject`, `token_id` and `issuer` come from the verified
+  token, and an optional claim the token lacks is empty. A call whose token is
+  missing or rejected has none of them: unverified claims are not logged. Set
+  `--jti` when minting to be able to trace a token.
+- `block` and `op` are there for every block method, and `namespace` when the
+  request named one. It is what the caller asked for, not proof that it exists.
+
+A failed call logs at WARN with the same fields, so a denied request names who
+was denied.
 
 Failures from the auth, policy and recovery interceptors, and from drivers,
 carry their own log lines at WARN or ERROR, so `"level":"WARN"` finds denied
@@ -271,5 +281,5 @@ A few that fall out cheaply from the metrics above:
   policy rate-limits or caps firing, which signals either a misconfiguration or
   genuine abuse.
 - `rate(rpc_server_call_duration_seconds_count{rpc_response_status_code="Unauthenticated"}[5m]) > 0`,
-  expired or forged tokens. Worth watching given that the access log cannot tell
-  you who they came from.
+  expired or forged tokens. Worth watching, because the access log cannot name
+  the caller of an unverified token.

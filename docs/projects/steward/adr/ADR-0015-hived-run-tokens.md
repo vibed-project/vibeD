@@ -34,11 +34,24 @@ get their own profile.
   binding for its `(hive, colony, agent)`, and through it the owner,
   key and grant. The access event records `session_id = run` and
   `client = "hived:<agent>@<agentVersion>"`.
-- **On-behalf-of claim (proposed to hiveD).** If a token carries
-  `onBehalfOf`, it must equal the bound user's OIDC `sub` at the
-  deployment's issuer, or the read is `denied`. A token without it is
-  accepted under the binding alone.
-- SPIFFE IDs are not part of M4.
+- **On-behalf-of claims.** hiveD's contract names the person a Run
+  acts for with two claims, `onBehalfOf` (their OIDC `sub`) and
+  `onBehalfOfIss` (their OIDC `iss`), always both. A token with only
+  one of them is an unknown credential. If a token carries them, both
+  must equal the bound user's `subject` and `issuer`, or the read is
+  `denied`: a person is their `(iss, sub)`, never the subject alone. A
+  token without them is accepted under the binding alone.
+- **Audience (update, 2026-12-27).** hiveD's token contract (vibeD
+  ADR-0003) gives every Keeper token an `aud`: one string naming the one
+  service that may accept it. StewarD requires `aud = "steward"`. A
+  token without `aud`, with a list, or for another service (`hived`,
+  `routed`, `vibed`, `mindd`, `tool:<colony>/<tool>`) is an unknown
+  credential, so a token minted for a tool server or for mindD is
+  useless here. The audience is fixed, not configured: the Keeper
+  issues no other value for StewarD. This refuses tokens of Keepers
+  that predate the claim.
+- SPIFFE IDs are not part of M4. (Since added as an option:
+  [ADR-0021](ADR-0021-spiffe-workload-identity.md).)
 
 ## Limitation
 Without `onBehalfOf`, one bound hiveD agent serves exactly one user.
